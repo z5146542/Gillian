@@ -158,6 +158,13 @@ The concrete evaluator computes `UnsignedRightShift` with `Z.shift_right`, as it
 - **The combinators have no concrete memory**: `combinators/cmemory.ml` fails on every action.
 - **The transformer binaries have no bulk commands**: each passes an empty list of runners
   (`transformers/bin/t_c.ml:17`).
+- **A specification whose precondition is false is reported as verified** (measured): the
+  run says "Obtained 0 symbolic tests" and exits 0. In this instance a permission stated
+  twice for one block makes a precondition false, so `scripts/testVerif.sh` counts that line
+  as a failure.
+- **The combinators' default `get_failing_constraint` raises** "Implement here"
+  (`combinators/MyMonadicSMemory.ml:106`), so a memory built on them ends a run on the first
+  failed `assert` over memory unless it defines its own, as this instance does.
 
 ## 2. Gillian-C
 
@@ -184,6 +191,16 @@ comparators return `a - b` (`:10`, `:16`) and it admits any `a > c > b`. At `a =
 the first `pop` does not return `&a`. `gillian-c3` answers with those values. The test compiled
 with gcc 16.2 and given them fails the same assertion at `-O0` and at `-O2 -fwrapv`, and aborts
 under `-ftrapv`.
+
+**In verification, measured:** two specifications of `Gillian-C/examples/verification` hold
+only of unbounded integers, and `gillian-c` verifies them. `gillian-c3` fails each without a
+bound in its precondition and verifies it with one (`examples/verification/README.md`, edits
+1 and 3).
+
+- `sll.c`'s `listLength` returns `1 + listLength(x->next)` as an `int`, and is specified to
+  return the length of any list. The sum wraps at `INT_MAX`.
+- `vector.c`'s `vector_new_capacity` allocates `sizeof(int) * capacity` bytes for any
+  capacity. The product wraps at 64 bits, and the buffer is then smaller than specified.
 
 ### 2.2 Literals and `switch` labels lose their sign
 
@@ -230,6 +247,15 @@ an internal error (`lib/gilgen.ml:58`, `:131`).
 **Read.** `includes/gillian-c/gillian-c.h:7` defines it as `4294967295LU`, on a 64-bit
 architecture.
 
+**A consequence, measured:** `Gillian-C/examples/verification/array.c` verifies on `gillian-c`
+and its `push` overflows. The guard `SIZE_MAX / 2 - 1 < ar->capacity` (`:44`) is meant to stop
+a capacity whose double overflows. With the real `SIZE_MAX` it lets through capacities up to
+`2^63 - 2`, whose doubled byte size `capacity * 2 * sizeof(int)` wraps at 64 bits, so `malloc`
+and `memcpy` get wrapped sizes and the store after them is out of bounds. With the header's
+32-bit value the guard stops below `2^31`, which hides it. On `gillian-c3`,
+`examples/verification/array.c` without the capacity bound of its `push` fails at that store
+(`examples/verification/README.md`, edit 6).
+
 ### 2.8 The float generators assume an integer
 
 **Read.** `make_symb_gen` assumes GIL type `Int` for `symb_float` and `symb_single` as well
@@ -256,6 +282,18 @@ array that is not known to be all zeros read at a chunk no wider than its own.
 **Read.** `i__glob_set_var` zeroes a global with `mem_setZeros`, which produces a zeros node
 and sets no bounds (`prod_simple_mem_val`, `lib/SHeapTree.ml:1360`), so an access past the end
 of a global is not an error. The port allocates a global, which gives it its bound.
+
+### 2.12 `float(..)` in a points-to is a 4-byte float
+
+**Read.** `p -> float(e)` compiles to a `single` at `float32` of size 4
+(`lib/gil_logic_gen.ml:456`, `:501`), where a C `double` is 8 bytes at `float64`, and where
+`ARRAY`'s `float` is `float64` (`lib/annot_parser.mly:351`).
+
+### 2.13 No access checks its alignment
+
+**Read.** The alignment test of a load and of a store is commented out
+(`lib/SHeapTree.ml:1412`–`:1413`, `:1431`). The port keeps the test, so a points-to in its
+logic states that its pointer is aligned.
 
 ## 3. Not explained
 
