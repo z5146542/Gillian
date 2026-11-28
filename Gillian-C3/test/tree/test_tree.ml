@@ -400,10 +400,13 @@ let block_checks () =
   (* bounds *)
   check "produce a held bound vanishes" ""
     (states (produce alloc8 B.Bounds_pred [ i 8 ]));
-  check "consume a bound not held aborts"
-    "err (BlockTree.Make_unsealed.Abort \"bounds: not held\")"
+  check "consume a bound not held misses" "Sigs.Miss"
     (String.concat "|"
-       (List.map (res_str (fun _ -> "")) (consume empty B.Bounds_pred [])));
+       (List.map
+          (function
+            | Ok _ -> "ok"
+            | Error e -> Fmt.to_to_string Sigs.pp_failure (B.classify e))
+          (consume empty B.Bounds_pred [])));
   check "consume the bound" "ok bound=none tree=U[0,8) [8]"
     (String.concat "|"
        (List.map
@@ -445,13 +448,14 @@ let block_checks () =
     (states (produce sp (B.Node_pred Single) [ i 0; Expr.string "int32"; x ]));
   check "produce an empty window vanishes" ""
     (states (produce s0 (B.Node_pred Hole) [ i 4; i 4 ]));
-  (* consume: everything aborts, the last owned byte drops the tree *)
+  (* consume: a resource absent from the block misses, the last owned byte
+     drops the tree *)
   check "consume the last resource drops the tree" "ok bound=8 tree=none"
     (String.concat "|"
        (List.map
           (res_str (fun (s, _) -> state_str s))
           (consume s0 (B.Node_pred Single) [ i 0; Expr.string "int32" ])));
-  check "consume outside the tree aborts" "Sigs.Abort"
+  check "consume outside the tree misses" "Sigs.Miss"
     (String.concat "|"
        (List.map
           (function

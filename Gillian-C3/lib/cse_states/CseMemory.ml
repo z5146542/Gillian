@@ -29,6 +29,7 @@
 open Gil_syntax
 open Monadic
 module DR = Delayed_result
+module SS = Gillian.Utils.Containers.SS
 module Combinators = Gillian.Combinators
 module PMap = Combinators.PMap
 module Fix = Combinators.Fix
@@ -317,6 +318,65 @@ struct
         | [] -> true)
       (assertions s)
 
+  (** {1 Locations}
+
+      Gillian resolves a location through direct equalities alone
+      ([Delayed.resolve_loc]). Where that fails, the map's index check and the
+      value reader take a fresh location, which Gillian takes to differ from
+      every other ([MyUtils.get_loc], [MonadicSVal.of_gil_expr]). A location
+      that the path proves equal to a known one by other means, such as two
+      descriptions of one pointer related through list equalities, would then be
+      a second location, and the path false. So a location is first resolved
+      here, by entailment, against the locations the map holds and the path
+      names. The fresh location is left for what the path does not decide. Only
+      an entailed equality is used, so no state is added or dropped. *)
+
+  (* The map's keys and the locations the path condition names. *)
+  let known_locations s : Expr.t list Delayed.t =
+    let open Delayed.Syntax in
+    let+ pc = Delayed.leak_pc_copy () in
+    let add_locations acc f =
+      let acc = SS.fold (fun a acc -> Expr.ALoc a :: acc) (Expr.alocs f) acc in
+      SS.fold (fun l acc -> Expr.Lit (Loc l) :: acc) (Expr.clocs f) acc
+    in
+    let named = Engine.PFS.fold_left add_locations [] pc.Engine.Gpc.pfs in
+    let keys = Entries.fold (fun k _ acc -> k :: acc) s [] in
+    List.sort_uniq Expr.compare (keys @ named)
+
+  let resolve_location s (e : Expr.t) : Expr.t Delayed.t =
+    let open Delayed.Syntax in
+    match e with
+    | Expr.Lit _ | Expr.ALoc _ -> Delayed.return e
+    | _ -> (
+        let* resolved = Delayed.resolve_loc e in
+        match resolved with
+        | Some l -> Delayed.return (Expr.loc_from_loc_name l)
+        | None ->
+            let* candidates = known_locations s in
+            let rec first = function
+              | [] -> Delayed.return e
+              | k :: rest ->
+                  if%ent Expr.Infix.(e == k) then Delayed.return k
+                  else first rest
+            in
+            first candidates)
+
+  (* A pointer value's location, resolved as an index is. *)
+  let resolve_pointer s (v : Expr.t) : Expr.t Delayed.t =
+    let open Delayed.Syntax in
+    match v with
+    | Expr.EList [ l; o ] ->
+        let+ l' = resolve_location s l in
+        if Expr.equal l l' then v else Expr.EList [ l'; o ]
+    | _ -> Delayed.return v
+
+  let resolve_index s = function
+    | loc :: rest ->
+        let open Delayed.Syntax in
+        let+ loc = resolve_location s loc in
+        loc :: rest
+    | [] -> Delayed.return []
+
   (* Gillian-C's runtime passes the chunk first and the location second
      ([internals.gil] [i__loadv], [i__storev]); the map takes the location
      first and the block the chunk next. *)
@@ -336,9 +396,27 @@ struct
     | "dropperm", [ loc; perm ] -> Delayed.return [ loc; level_of_perm perm ]
     | _ -> Delayed.return args
 
+  (* Every location an action names: the index of a block action, a stored
+     pointer's location, and the move's two blocks. *)
+  let resolve_action_args s a args =
+    let open Delayed.Syntax in
+    match (a, args) with
+    | BaseAct _, loc :: chunk :: ofs :: v :: rest
+      when String.equal (action_to_str a) "store" ->
+        let* loc = resolve_location s loc in
+        let+ v = resolve_pointer s v in
+        loc :: chunk :: ofs :: v :: rest
+    | BaseAct _, _ -> resolve_index s args
+    | AddedAct Addition.Move, [ dst; dst_ofs; src; src_ofs; size ] ->
+        let* dst = resolve_location s dst in
+        let+ src = resolve_location s src in
+        [ dst; dst_ofs; src; src_ofs; size ]
+    | AddedAct _, _ -> Delayed.return args
+
   let[@inline] execute_action a s args =
     let open Delayed.Syntax in
     let* args = adapt_args (action_to_str a) args in
+    let* args = resolve_action_args s a args in
     let+ r = execute_action a s args in
     match (a, r) with
     | BaseAct _, Ok (s', _ :: rest) -> Ok (s', rest)
@@ -357,11 +435,20 @@ struct
   let[@inline] consume p s ins =
     let open Delayed.Syntax in
     let* ins = adapt_pred_args (pred_to_str p) ins in
+    let* ins = resolve_index s ins in
     consume p s ins
 
   let[@inline] produce p s args =
     let open Delayed.Syntax in
     let* args = adapt_pred_args (pred_to_str p) args in
+    let* args = resolve_index s args in
+    let* args =
+      match (pred_to_str p, args) with
+      | "single", [ loc; ofs; chunk; v ] ->
+          let+ v = resolve_pointer s v in
+          [ loc; ofs; chunk; v ]
+      | _ -> Delayed.return args
+    in
     produce p s args
 end
 

@@ -109,16 +109,17 @@ module Make (B : Sigs.BLOCK) :
         (** a miss: the bound is not held ([PE_valid_miss]) *)
     | Valid_pointer_args of Expr.t list  (** an error *)
     | Perm_not_held
-        (** an abort: consuming the permission where none is held
-            ([ex_consume_res]) *)
+        (** a miss: consuming the permission where none is held
+            ([ex_consume_res] aborts); a folded predicate may hold it, which the
+            matcher may unfold *)
     | Perm_consume_args of Expr.t list  (** an abort *)
     | Block of B.err_t
   [@@deriving show, yojson]
 
   let classify = function
-    | Perm_missing _ | Valid_pointer_no_bound -> Sigs.Miss
+    | Perm_missing _ | Valid_pointer_no_bound | Perm_not_held -> Sigs.Miss
     | Perm_too_low _ | Drop_perm_args _ | Valid_pointer_args _ -> Sigs.Error
-    | Drop_perm_symbolic _ | Perm_not_held | Perm_consume_args _ -> Sigs.Abort
+    | Drop_perm_symbolic _ | Perm_consume_args _ -> Sigs.Abort
     | Block e -> B.classify e
 
   type action = Tree of B.action | Drop_perm | Valid_pointer of bool
@@ -229,7 +230,7 @@ module Make (B : Sigs.BLOCK) :
     match pred with
     | Perm -> (
         (* [ex_consume_res]: the level comes back and the component is
-           left empty; nothing to consume is an abort *)
+           left empty; nothing to consume misses *)
         match (lvl, ins) with
         | _, _ :: _ -> DR.error (Perm_consume_args ins)
         | None, [] -> DR.error Perm_not_held

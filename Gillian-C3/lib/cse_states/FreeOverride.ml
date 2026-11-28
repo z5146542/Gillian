@@ -84,8 +84,10 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Window_freed
         (** an error: the move reaches a freed block ([fload_freed],
             [fstore_freed]) *)
-    | Freed_not_held
-        (** an abort: consuming [freed] where the block is not freed *)
+    | Freed_missing
+        (** a miss: consuming [freed] where the entry is absent; a folded
+            predicate may hold it, which the matcher may unfold *)
+    | Freed_not_held  (** an abort: consuming [freed] on a live block *)
     | Consume_on_freed
         (** an abort: consuming a live block's resource on a freed block *)
   [@@deriving show, yojson]
@@ -98,7 +100,7 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Free_too_low
     | Freed_valid_pointer_args _
     | Window_freed -> Sigs.Error
-    | Free_miss _ | Window_absent -> Sigs.Miss
+    | Free_miss _ | Window_absent | Freed_missing -> Sigs.Miss
     | Freed_not_held | Consume_on_freed -> Sigs.Abort
 
   type action = Free | Sub_action of P.action
@@ -202,7 +204,8 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     let open Delayed.Syntax in
     match (pred, s) with
     | Freed_pred, Freed -> DR.ok (Absent, [])
-    | Freed_pred, (Live _ | Absent) -> DR.error Freed_not_held
+    | Freed_pred, Absent -> DR.error Freed_missing
+    | Freed_pred, Live _ -> DR.error Freed_not_held
     | Sub_pred _, Freed -> DR.error Consume_on_freed
     | Sub_pred p, Live l ->
         let+ r = P.consume p l ins in

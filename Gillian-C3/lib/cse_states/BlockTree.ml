@@ -407,6 +407,12 @@ module Make_unsealed (N : Sigs.NODE) = struct
         (** A move's window not all owned: [["miss"; "cell"]]. *)
     | Out_of_bounds of { lo : Expr.t; hi : Expr.t }
         (** A window past the held bound. *)
+    | Missing_resource of { pred : string; window : (Expr.t * Expr.t) option }
+        (** A consume that finds its resource absent: no tree, a window not
+            inside the tree or not wholly owned, or no bound. Gillian-C's
+            [MissingResource] for a consume ([SHeapTree.ml:1255-1272]): the
+            resource may be held in a folded predicate, which the matcher may
+            unfold to find it. *)
     | Misaligned of { ofs : Expr.t; chunk : Chunk.t }
     | Unknown_chunk of string
     | Ill_shaped_args of string
@@ -414,7 +420,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
   [@@deriving show, yojson]
 
   let classify : err_t -> Sigs.failure = function
-    | Missing_cells _ | Missing_window _ -> Miss
+    | Missing_cells _ | Missing_window _ | Missing_resource _ -> Miss
     | Out_of_bounds _ | Misaligned _ | Unknown_chunk _ | Ill_shaped_args _ ->
         Error
     | Abort _ -> Abort
@@ -723,22 +729,34 @@ module Make_unsealed (N : Sigs.NODE) = struct
 
   (** {1 Consume}
 
-      ([CanonicalTree.v] [consume_res_c]); every failure aborts *)
+      ([CanonicalTree.v] [consume_res_c]): a resource absent from the block is a
+      miss ([Missing_resource]), any other failure aborts. CSE aborts on both; a
+      miss lets the matcher unfold a predicate that holds the resource, as
+      Gillian-C's consumers do. *)
 
   (** [cc_node]/[cc_node_all]: the window's end is fixed by the ins before the
-      cut ([srm_hi]); a window that is empty or not inside the tree aborts
-      ([cc_abort_window]); the window is framed with [remove_node] and
-      [of_children] (Gillian-C's [cons_node], SHeapTree.ml:852); the node layer
-      reads the resource off the framed window's node, a decline aborting; a
-      tree left owning nothing is dropped. *)
+      cut ([srm_hi]); an empty window aborts and a window not inside the tree
+      misses ([cc_abort_window]); the window is framed with [remove_node] and
+      [of_children] (Gillian-C's [cons_node], SHeapTree.ml:852); a window not
+      wholly owned misses; the node layer reads the resource off the framed
+      window's node, a decline aborting; a tree left owning nothing is dropped.
+  *)
   let consume_node p t ~lo ~ins : (t * Expr.t list, err_t) DR.t =
     let name = pred_to_str (Node_pred p) in
-    match t.root with
-    | None -> abort (name ^ ": the block holds no tree")
-    | Some root -> (
-        match N.rm_hi p ~lo ~ins with
-        | None -> abort (name ^ ": ill-formed ins")
-        | Some hi ->
+    match N.rm_hi p ~lo ~ins with
+    | None -> abort (name ^ ": ill-formed ins")
+    | Some hi -> (
+        let missing () =
+          DR.error (Missing_resource { pred = name; window = Some (lo, hi) })
+        in
+        (* A resource over an empty window is false, so no unfold finds it. *)
+        let absent () =
+          if%sat Expr.Infix.(lo < hi) then missing ()
+          else abort (name ^ ": the window is empty")
+        in
+        match t.root with
+        | None -> absent ()
+        | Some root ->
             let tlo, thi = root.span in
             if%sat Expr.Infix.(lo < hi && tlo <= lo && hi <= thi) then
               let* r = frame_inside ~rp:(Merge remove_node) root (lo, hi) in
@@ -746,21 +764,21 @@ module Make_unsealed (N : Sigs.NODE) = struct
               | Error d -> abort d
               | Ok (win, root') -> (
                   match win.node with
-                  | NotOwned _ -> abort (name ^ ": the window is not owned")
+                  | NotOwned _ -> missing ()
                   | Owned n -> (
                       let* outs = N.consume p n ~lo ~hi ~ins in
                       match outs with
                       | Error d -> abort d
                       | Ok outs -> DR.ok ({ t with root = root_of root' }, outs)
                       ))
-            else abort (name ^ ": the window is empty or not inside the tree"))
+            else absent ())
 
-  (** [cc_bounds]: the bound, when held; a bound not held aborts. *)
+  (** [cc_bounds]: the bound, when held; a bound not held misses. *)
   let consume pred t ins : (t * Expr.t list, err_t) DR.t =
     match (pred, ins) with
     | Bounds_pred, [] -> (
         match t.bound with
-        | None -> abort "bounds: not held"
+        | None -> DR.error (Missing_resource { pred = "bounds"; window = None })
         | Some n -> DR.ok ({ t with bound = None }, [ n ]))
     | Node_pred p, lo :: ins -> consume_node p t ~lo ~ins
     | _ -> abort (pred_to_str pred ^ ": ill-formed ins")
@@ -1016,14 +1034,16 @@ module Make_unsealed (N : Sigs.NODE) = struct
         [ typed VTypes.int_type Type.IntType ]
 
   let can_fix = function
-    | Missing_cells _ | Missing_window _ -> true
+    | Missing_cells _ | Missing_window _ | Missing_resource _ -> true
     | _ -> false
 
   (** The cells a miss lacks, one alternative per list, each with the types of
       the fresh variables it introduces: a load's cells as a [single] of a fresh
       value; a store's also as undefined bytes; a move's window as undefined
       bytes or a byte array of fresh contents ([BiAbductionInstance.v]
-      [miss_fixes]). *)
+      [miss_fixes]). A consume's miss offers none: the matcher recovers from it
+      by unfolding, and no fix stands in for a resource a specification asks
+      for. *)
   let get_fixes : err_t -> pred Fix.t list = function
     | Missing_cells { access; ofs; chunk; _ } -> (
         let singles =
@@ -1057,6 +1077,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
             Fix.types [ (xs, Type.ListType) ];
           ];
         ]
+    | Missing_resource _ -> []
     | _ -> []
 
   let get_recovery_tactic _ _ = Recovery_tactic.none
