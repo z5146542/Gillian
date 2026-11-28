@@ -1,0 +1,93 @@
+# Verification examples
+
+The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
+`scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds four small
+programs for forms the copies do not use.
+
+    Gillian-C3/scripts/testVerif.sh
+
+runs all of them. It fails if a run fails, or if a run obtains no symbolic test, which is how a
+specification with a false precondition passes vacuously.
+
+## How the logic differs from Gillian-C's
+
+- **A block's permission is stated once, by its own assertion.** A points-to, a struct, `ARRAY`,
+  `ZEROS` or `UNDEFS` states no permission:
+  - `MALLOCED(p, n)`, and with it `-m>` and `MARRAY`, states the block's bound `n` and the
+    permission `malloc` gives it, `Freeable`;
+  - `x -g> v` states the global's permission, at the level CompCert gives the global;
+  - any other block needs `PERM(p, level)`.
+
+  The level is an integer from 0 to 3, or one of `Nonempty`, `Readable`, `Writable`,
+  `Freeable`. A load needs `Readable` and a store `Writable`.
+- **A permission stated twice makes the assertion false**, since a permission is exclusive. A
+  precondition that states one twice therefore passes vacuously, with "Obtained 0 symbolic
+  tests", which the script reports as a failure.
+- **An integer states its range.** `int(e)` and `long(e)` state the range of their word, and a
+  struct's integer member the range of its type. An `ARRAY`'s elements state none, so a value
+  read from one is not known to be in range.
+- **A points-to states its alignment** and that its object lies in the address space. So
+  does `ARRAY`, and `MARRAY` with it: its offset is a multiple of the element's size, and its
+  elements end at or below `2^64`. `ZEROS` and `UNDEFS` state that their bytes end there, and
+  `MALLOCED(p, n)` that `n` is below `2^64`.
+- **An `ARRAY` does not describe undefined memory.** `UNDEFS` does, and `ZEROS` describes zeros.
+- **`ARRAY`, `ZEROS` and `UNDEFS` of size 0 own nothing.**
+- **Integers wrap**, as in CompCert, so a specification whose arithmetic can overflow states
+  the bound under which it holds.
+
+## Outcomes without the edits
+
+`gillian-c3 verify` on Gillian-C's unedited files:
+
+| program | outcome |
+| --- | --- |
+| `sll.c` | 9 of 10 specifications; `listLength` fails |
+| `dll.c`, `priQ.c`, `sort.c`, `batch.c` | all verify |
+| `vector.c` | 2 of 4; `vector_new_capacity` and `vector_realloc_buffer` fail |
+| `array.c` | `push` fails: no permission for `ar` (`Perm_missing`) |
+| `sll_a.c` + `sll_b.c` | 8 of 9; `listLength` fails |
+
+`dll.c`, `priQ.c`, `sort.c`, `batch.c`, `sll_a.c` and `sll.h` are copied unchanged.
+
+## The edits
+
+`diff -ru Gillian-C/examples/verification Gillian-C3/examples/verification` shows them.
+
+1. **`sll.c` and `sll_b.c`, `listLength`:** the precondition adds
+   `((len #alpha) <=# 2147483647)`. `return 1 + listLength(x->next)` wraps at `INT_MAX`, so
+   for a longer list the result is not the length the postcondition states.
+2. **`vector.c`, the predicate `vector`:** its second case
+   `MARRAY(#buffer, int, cap, #raw_content) * (#raw_content == alpha @ #rest)` becomes two
+   cases, each with `MALLOCED(#buffer, cap * 4) * ARRAY(#buffer, int, #size, alpha)` and a
+   tail. The tail is `UNDEFS(...)` in the first case and `ZEROS(...)` in the second.
+   `vector_new_capacity` leaves the tail as `malloc` left it, undefined, which an `ARRAY` does
+   not describe. `vector_realloc_buffer` leaves it as `calloc` left it, zeros.
+3. **`vector.c`, `vector_new_capacity`:** the precondition adds
+   `(#capacity <# 2305843009213693952)` (`2^61`). `malloc(sizeof(int) * capacity)` wraps at 64
+   bits for `capacity >= 2^62`, and the buffer is then smaller than the predicate says.
+4. **`vector.c`, `vector_realloc_buffer`:** the precondition adds `(0 <=# #nc)` and
+   `(#nc <# 2305843009213693952)`.
+   - The bound is needed for the reason of 3, and because `calloc`'s specification excludes a
+     product of `2^63` or more.
+   - `0 <=# #nc` is needed because `vector` is `nounfold`, so its fact `0 <= cap` is not
+     available at the call to `calloc`.
+5. **`array.c`, the predicate `valid_array`:** it adds `PERM(ar, #lvl) * (2 <=# #lvl)`. `ar`
+   is reached only by `->`, so nothing else states its permission, and `push` stores to it.
+6. **`array.c`, `valid_array` and `push`:** `valid_array` gains an out parameter `capacity`,
+   bounded by `2^61`, and `push`'s precondition requires `capacity < 2^60`.
+   - `push`'s guard `SIZE_MAX / 2 - 1 < ar->capacity` lets a capacity up to `2^63 - 2` through.
+     The doubled capacity times `sizeof(int)` then wraps, `malloc` and `memcpy` get wrapped
+     sizes, and the store after them is out of bounds: an overflow in the program.
+   - With Gillian-C's `SIZE_MAX` of `4294967295` the guard stopped below `2^31`, which hid it.
+   - The edit states the precondition under which `push` is correct, and leaves the code as it
+     is.
+
+## Checks
+
+| program | what it shows |
+| --- | --- |
+| `checks/char_field_range.c` | a `char` member read back through a struct predicate is the value the predicate holds |
+| `checks/global_points_to.c` | `-g>` gives a global's cell and permission: `Writable` for `g`, which `set_g` writes, and `Readable` for the `const` `k` |
+| `checks/float_points_to.c` | `float(..)` is a C `double`, and `PERM` states a block's permission |
+| `checks/array_window.c` | an element of an `ARRAY` of `int` at a symbolic offset and a symbolic index is written and read back: the array's alignment and fit keep the access from being misaligned or wrapping |

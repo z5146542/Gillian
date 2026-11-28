@@ -196,6 +196,8 @@ module CAssert = struct
         malloced : bool;
       }
     | Undefs of (CExpr.t * CExpr.t)
+    | Perm of (CExpr.t * CExpr.t)
+        (** The permission level of the block a pointer points into *)
     | Zeros of (CExpr.t * CExpr.t)
     | Star of t * t
     | Pure of CFormula.t
@@ -219,6 +221,7 @@ module CAssert = struct
         Fmt.pf fmt "@[<h>ZEROS(%a, %a)@]" CExpr.pp e1 CExpr.pp e2
     | Undefs (e1, e2) ->
         Fmt.pf fmt "@[<h>UNDEFS(%a, %a)@]" CExpr.pp e1 CExpr.pp e2
+    | Perm (e1, e2) -> Fmt.pf fmt "@[<h>PERM(%a, %a)@]" CExpr.pp e1 CExpr.pp e2
     | Star (a1, a2) -> Format.fprintf fmt "%a@ * %a" pp a1 pp a2
     | Pure f -> CFormula.pp fmt f
     | PointsTo { ptr; constr; typ } ->

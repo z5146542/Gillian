@@ -64,6 +64,8 @@ type gil_annots = {
   bispecs : BiSpec.t list;
   cenv : Ctypes.composite_env;
   imports : (string * bool) list;
+  global_levels : (string * Z.t) list;
+      (** The permission level of each global, as CompCert gives it *)
 }
 
 let empty =
@@ -75,6 +77,7 @@ let empty =
     lemmas = [];
     cenv = Maps.PTree.empty;
     imports = [];
+    global_levels = [];
   }
 
 let get_structs_not_annot struct_types =
@@ -115,6 +118,38 @@ let access_mode_by_value =
       | F64 -> Some Chunk.Mfloat64)
   | Tpointer (_, _) -> Some Chunk.Mptr
   | _ -> None
+
+(* The range of the value a C integer of type [typ] holds, as an [int] or a
+   [long] representative: a type narrower than [int] holds its own values; an
+   [int] or a [long] of either signedness holds the signed representative of
+   its word. *)
+let range_of_int_type =
+  let open Ctypes in
+  let signed b =
+    let h = Z.shift_left Z.one (Stdlib.( - ) b 1) in
+    (Z.neg h, Z.pred h)
+  in
+  let unsigned b = (Z.zero, Z.pred (Z.shift_left Z.one b)) in
+  function
+  | Tint (I8, Signed, _) -> Some (signed 8)
+  | Tint (I8, Unsigned, _) -> Some (unsigned 8)
+  | Tint (I16, Signed, _) -> Some (signed 16)
+  | Tint (I16, Unsigned, _) -> Some (unsigned 16)
+  | Tint (IBool, _, _) -> Some (Z.zero, Z.one)
+  | Tint (I32, _, _) -> Some (signed 32)
+  | Tlong _ -> Some (signed 64)
+  | _ -> None
+
+let int_range =
+  let h = Z.shift_left Z.one 31 in
+  (Z.neg h, Z.pred h)
+
+let long_range =
+  let h = Z.shift_left Z.one 63 in
+  (Z.neg h, Z.pred h)
+
+let range_asrt (lo, hi) e =
+  Asrt.Pure Expr.Infix.(Expr.int_z lo <= e && e <= Expr.int_z hi)
 
 let assert_of_member cenv members id typ =
   let open Ctypes in
@@ -157,7 +192,7 @@ let assert_of_member cenv members id typ =
       in
       [
         Constr.Core.array ~loc:pvloc ~ofs:(pvofs ++ fo) ~chunk ~size:n_e
-          ~sval_arr:pvmember ~perm:(Some Freeable);
+          ~sval_arr:pvmember;
       ]
   | _ ->
       let mk t v = Expr.list [ Expr.string t; v ] in
@@ -185,18 +220,19 @@ let assert_of_member cenv members id typ =
       in
       let ga_asrt =
         CoreP.single ~loc:pvloc ~ofs:(pvofs ++ fo) ~chunk ~sval:e_to_use
-          ~perm:(Some Freeable)
       in
-      [ getter_or_type_pred; ga_asrt ]
+      let range =
+        match range_of_int_type typ with
+        | Some r -> [ range_asrt r lvval ]
+        | None -> []
+      in
+      (getter_or_type_pred :: range) @ [ ga_asrt ]
 
 let assert_of_hole (low, high) =
   let pvloc = Expr.PVar loc_param_name in
   let pvoffs = Expr.PVar ofs_param_name in
   let num k = Expr.Lit (Int k) in
-  CoreP.hole ~loc:pvloc
-    ~low:(pvoffs ++ num low)
-    ~high:(pvoffs ++ num high)
-    ~perm:(Some Freeable)
+  CoreP.hole ~loc:pvloc ~low:(pvoffs ++ num low) ~high:(pvoffs ++ num high)
 
 let gen_pred_of_struct cenv ann struct_name =
   let pred_name = pred_name_of_struct struct_name in
@@ -256,7 +292,17 @@ let gen_pred_of_struct cenv ann struct_name =
     | _ -> failwith "Unsupported bitfield members"
   in
 
-  let holes = get_holes comp.co_members in
+  (* Padding after the last member is a hole too, so that the predicate covers
+     the whole struct. *)
+  let trailing =
+    match List.rev comp.co_members with
+    | Member_plain (id, t) :: _ ->
+        let end_last = Z.add (fo id) (sz t) in
+        let size = ValueTranslation.int_of_z comp.co_sizeof in
+        if Stdlib.( < ) end_last size then [ (end_last, size) ] else []
+    | _ -> []
+  in
+  let holes = get_holes comp.co_members @ trailing in
   let holes_asserts = List.map assert_of_hole holes in
   let def = holes_asserts @ def_without_holes in
   (* TODO (Alexis): How to handle changes in structs? *)
@@ -324,10 +370,10 @@ let trans_sval (sv : CSVal.t) : Asrt.t * Var.t list * Expr.t =
   match sv with
   | CSVal.Sint se ->
       let eg = tse se in
-      ([ tint eg ], [], mk int_type (tse se))
+      ([ tint eg; range_asrt int_range eg ], [], mk int_type (tse se))
   | Slong se ->
       let eg = tse se in
-      ([ tint eg ], [], mk long_type (tse se))
+      ([ tint eg; range_asrt long_range eg ], [], mk long_type (tse se))
   | Ssingle se ->
       let eg = tse se in
       ([ tnum eg ], [], mk single_type (tse se))
@@ -429,6 +475,21 @@ let rec trans_form : CFormula.t -> Asrt.t * Var.t list * Expr.t = function
       let a, v, fp = trans_form f in
       (a, v, ForAll (lvts, fp))
 
+(* The placement of [size] bytes at offset [ofs] of a block: they end at or
+   below [2^64], and, when [align] is above 1, [ofs] is a multiple of [align]. *)
+let placement ~align ~ofs ~size =
+  let open Expr.Infix in
+  let fit = Asrt.Pure (ofs + size <= Expr.int_z (Z.shift_left Z.one 64)) in
+  if Z.leq align Z.one then [ fit ]
+  else [ Asrt.Pure (Expr.imod ofs (Expr.int_z align) == Expr.zero_i); fit ]
+
+(* The offset [ptr] points at, with the placement of [size] bytes there. *)
+let window_placement ~ptr ~align ~size =
+  let loc = Expr.LVar (fresh_lvar ()) in
+  let ofs = Expr.LVar (fresh_lvar ()) in
+  Asrt.pred Internal_Predicates.ptr_get [ ptr; loc; ofs ] []
+  :: placement ~align ~ofs ~size
+
 let malloc_chunk_asrt loc beg_ofs struct_sz =
   Constr.Others.malloced ~ptr:(loc, beg_ofs) ~total_size:struct_sz
 
@@ -453,7 +514,7 @@ let trans_constr ?fname:_ ~(typ : CAssert.points_to_type) ann s c =
     | CSVal.Sint _ -> 4
     | Slong _ -> 8
     | Ssingle _ -> 4
-    | Sfloat _ -> 4
+    | Sfloat _ -> 8
     | Sptr _ | Sfunptr _ -> if Archi.ptr64 then 8 else 4
   in
   let sz x = sz x |> Z.of_int in
@@ -476,7 +537,12 @@ let trans_constr ?fname:_ ~(typ : CAssert.points_to_type) ann s c =
         let loc = Global_env.location_of_symbol symb in
         let loc = Expr.Lit (Loc loc) in
         let ofsv = Expr.int 0 in
-        ([], loc, ofsv)
+        let level =
+          match List.assoc_opt symb ann.global_levels with
+          | Some level -> Expr.int_z level
+          | None -> Fmt.failwith "%s is not a global variable" symb
+        in
+        ([ CoreP.perm ~loc ~level ], loc, ofsv)
     | _ ->
         let a_s, _, s_e = trans_expr s in
         let locv = gen_loc_var () in
@@ -485,6 +551,10 @@ let trans_constr ?fname:_ ~(typ : CAssert.points_to_type) ann s c =
         (pc :: a_s, locv, ofsv)
   in
   let to_assert, locv, ofsv = interpret_s ~typ s in
+  (* A [T *] points at a [T] that is aligned and inside the address space. *)
+  let placement ~align ~size =
+    placement ~align ~ofs:ofsv ~size:(Expr.int_z size)
+  in
   let malloc_chunk siz =
     if malloc then malloc_chunk_asrt locv ofsv siz else Asrt.Emp
   in
@@ -498,7 +568,7 @@ let trans_constr ?fname:_ ~(typ : CAssert.points_to_type) ann s c =
       let chunk, typ, asrtfn =
         match se with
         | Sint _ -> (Chunk.Mint32, int_type, tint)
-        | Sfloat _ -> (Chunk.Mfloat32, float_type, tnum)
+        | Sfloat _ -> (Chunk.Mfloat64, float_type, tnum)
         | Ssingle _ -> (Chunk.Mfloat32, single_type, tnum)
         | Slong _ -> (Chunk.Mint64, long_type, tint)
         | _ -> failwith "Impossible"
@@ -506,29 +576,35 @@ let trans_constr ?fname:_ ~(typ : CAssert.points_to_type) ann s c =
       let e = cse v in
       let sval = mk typ e in
       let siz = sz se in
-      let ga =
-        CoreP.single ~loc:locv ~ofs:ofsv ~chunk ~sval ~perm:(Some Freeable)
+      let ga = CoreP.single ~loc:locv ~ofs:ofsv ~chunk ~sval in
+      let range =
+        match se with
+        | Sint _ -> [ range_asrt int_range e ]
+        | Slong _ -> [ range_asrt long_range e ]
+        | _ -> []
       in
-      [ ga; asrtfn e; malloc_chunk siz ] @ to_assert
+      ([ ga; asrtfn e ] @ range @ [ malloc_chunk siz ])
+      @ placement ~align:siz ~size:siz
+      @ to_assert
   | ConsExpr (SVal (Sptr (sl, so))) ->
       let l = cse sl in
       let o = cse so in
       let chunk = Chunk.ptr in
       let siz = sz (Sptr (sl, so)) in
       let sval = mk_ptr l o in
-      let ga =
-        CoreP.single ~loc:locv ~ofs:ofsv ~chunk ~sval ~perm:(Some Freeable)
-      in
-      [ ga; tloc l; tint o; malloc_chunk siz ] @ to_assert
+      let ga = CoreP.single ~loc:locv ~ofs:ofsv ~chunk ~sval in
+      [ ga; tloc l; tint o; malloc_chunk siz ]
+      @ placement ~align:siz ~size:siz
+      @ to_assert
   | ConsExpr (SVal (Sfunptr fname)) ->
       let l = Global_env.location_of_symbol fname in
       let ptr = Expr.EList [ Expr.Lit (Loc l); Expr.zero_i ] in
       let chunk = Chunk.ptr in
       let siz = sz (Sfunptr fname) in
-      let ga_single =
-        CoreP.single ~loc:locv ~ofs:ofsv ~chunk ~sval:ptr ~perm:(Some Freeable)
-      in
-      [ ga_single; malloc_chunk siz ] @ to_assert
+      let ga_single = CoreP.single ~loc:locv ~ofs:ofsv ~chunk ~sval:ptr in
+      [ ga_single; malloc_chunk siz ]
+      @ placement ~align:siz ~size:siz
+      @ to_assert
   | ConsExpr _ ->
       Fmt.failwith "Constructor %a is not handled yet" CConstructor.pp c
   | ConsStruct (sname, el) ->
@@ -547,7 +623,17 @@ let trans_constr ?fname:_ ~(typ : CAssert.points_to_type) ann s c =
       let pr =
         Asrt.pred struct_pred (locv :: ofsv :: params_fields) [] :: more_asrt
       in
-      pr @ to_assert @ [ malloc_chunk siz ]
+      let align = ValueTranslation.int_of_z comp.Ctypes.co_alignof in
+      pr @ to_assert @ [ malloc_chunk siz ] @ placement ~align ~size:siz
+
+(* A permission level written by name, or any expression for it. *)
+let trans_level (e : CExpr.t) =
+  match e with
+  | SExpr (PVar "Nonempty") -> ([], [], Expr.int 0)
+  | SExpr (PVar "Readable") -> ([], [], Expr.int 1)
+  | SExpr (PVar "Writable") -> ([], [], Expr.int 2)
+  | SExpr (PVar "Freeable") -> ([], [], Expr.int 3)
+  | e -> trans_expr e
 
 let rec trans_asrt ~fname ~ann asrt =
   let a =
@@ -566,9 +652,14 @@ let rec trans_asrt ~fname ~ann asrt =
             [ Constr.Others.malloced_abst ~ptr ~total_size ]
           else []
         in
+        let elt = Chunk.size chunk in
+        let window =
+          let open Expr.Infix in
+          window_placement ~ptr ~align:(Z.of_int elt) ~size:(size * Expr.int elt)
+        in
         a1 @ a2 @ a3
         @ [ Constr.Others.array_ptr ~ptr ~chunk ~size ~content ]
-        @ malloc_p
+        @ window @ malloc_p
     | Malloced (e1, e2) ->
         let a1, _, ce1 = trans_expr e1 in
         let a2, _, ce2 = trans_expr e2 in
@@ -576,11 +667,19 @@ let rec trans_asrt ~fname ~ann asrt =
     | Zeros (e1, e2) ->
         let a1, _, ce1 = trans_expr e1 in
         let a2, _, ce2 = trans_expr e2 in
-        a1 @ a2 @ [ Constr.Others.zeros_ptr_size ~ptr:ce1 ~size:ce2 ]
+        a1 @ a2
+        @ [ Constr.Others.zeros_ptr_size ~ptr:ce1 ~size:ce2 ]
+        @ window_placement ~ptr:ce1 ~align:Z.one ~size:ce2
     | Undefs (e1, e2) ->
         let a1, _, ce1 = trans_expr e1 in
         let a2, _, ce2 = trans_expr e2 in
-        a1 @ a2 @ [ Constr.Others.undefs_ptr_size ~ptr:ce1 ~size:ce2 ]
+        a1 @ a2
+        @ [ Constr.Others.undefs_ptr_size ~ptr:ce1 ~size:ce2 ]
+        @ window_placement ~ptr:ce1 ~align:Z.one ~size:ce2
+    | Perm (e1, e2) ->
+        let a1, _, ptr = trans_expr e1 in
+        let a2, _, level = trans_level e2 in
+        a1 @ a2 @ [ Constr.Others.perm ~ptr ~level ]
     | Pure f ->
         let ma, _, fp = trans_form f in
         Pure fp :: ma
@@ -830,10 +929,26 @@ let add_trans_lemma filepath ann cl_lemma =
 let trans_annots clight_prog log_prog filepath =
   let open Ctypes in
   let structs_not_annot = get_structs_not_annot clight_prog.prog_types in
+  let global_levels =
+    List.filter_map
+      (fun (id, def) ->
+        match def with
+        | AST.Gvar v ->
+            let level =
+              match Globalenvs.Genv.perm_globvar v with
+              | Memtype.Nonempty -> 0
+              | Readable -> 1
+              | Writable -> 2
+              | Freeable -> 3
+            in
+            Some (true_name id, Z.of_int level)
+        | AST.Gfun _ -> None)
+      clight_prog.prog_defs
+  in
   let struct_annots =
     List.fold_left
       (gen_pred_of_struct clight_prog.prog_comp_env)
-      { empty with cenv = clight_prog.prog_comp_env }
+      { empty with cenv = clight_prog.prog_comp_env; global_levels }
       structs_not_annot
   in
   let with_preds =

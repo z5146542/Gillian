@@ -86,6 +86,7 @@
 %token ARRAY
 %token MALLOCED_ARRAY
 %token UNDEFS
+%token PERM
 %token ZEROS
 
 (* BinOps *)
@@ -378,6 +379,8 @@ assertion:
     { CAssert.Undefs (ptr, size)}
   | MALLOCED; LBRACE; ptr = expression; COMMA; ofs = expression; RBRACE
     { CAssert.Malloced(ptr, ofs) }
+  | PERM; LBRACE; ptr = expression; COMMA; level = expression; RBRACE
+    { CAssert.Perm (ptr, level) }
 (* Applications are written flat: the in/out split is a property of the
    definition and is derived from there. A `;` here is a syntax error. *)
   | pname = IDENTIFIER; LBRACE;
@@ -591,6 +594,7 @@ any_C_token:
   | UNFOLD
   | BRANCH
   | MALLOCED_ARRAY
+  | PERM
   | LSUB
   | INVARIANT
   | SYMB_EXEC

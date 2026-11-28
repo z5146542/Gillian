@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Verifies Gillian-C3's verification examples: the seven programs of Gillian-C's
+# scripts/testVerif.sh and the pair of its testMultifile.sh, as edited for this
+# instance (examples/verification/README.md), and the checks beside them.
+#
+# A run fails if gillian-c3 exits non-zero, or if it obtains no symbolic test:
+# a specification whose precondition is false passes vacuously, with "Obtained 0
+# symbolic tests".
+#
+# usage: Gillian-C3/scripts/testVerif.sh
+#        GILLIAN_C3=<command> overrides "dune exec -- gillian-c3".
+set -u
+
+HERE=$(cd "$(dirname "$0")/../examples/verification" && pwd)
+CMD=${GILLIAN_C3:-dune exec -- gillian-c3}
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+cp -r "$HERE"/. "$WORK"
+
+status=0
+run() {
+  local label=$1 dir=$2
+  shift 2
+  local out rc
+  out=$(cd "$WORK/$dir" && $CMD verify "$@" -l disabled 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "FAIL $label (exit $rc)"
+    status=1
+  elif grep -q "Obtained 0 symbolic tests" <<<"$out"; then
+    echo "FAIL $label (no symbolic test)"
+    status=1
+  else
+    echo "ok   $label"
+  fi
+}
+
+for p in sll dll priQ sort vector array batch; do
+  run "$p" . "$p.c"
+done
+run "sll_a + sll_b" . sll_a.c sll_b.c
+for c in char_field_range global_points_to float_points_to array_window; do
+  run "checks/$c" checks "$c.c"
+done
+
+exit $status

@@ -263,6 +263,7 @@ module Internal_Predicates = struct
   (* Arrays *)
 
   let malloced = Prefix.internal_preds ^ "malloced"
+  let perm = Prefix.internal_preds ^ "perm"
   let zeros_ptr_size = Prefix.internal_preds ^ "zeros_ptr_size"
   let undefs_ptr_size = Prefix.internal_preds ^ "undefs_ptr_size"
   let array_ptr = Prefix.internal_preds ^ "array_ptr"

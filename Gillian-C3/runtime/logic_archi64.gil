@@ -10,25 +10,34 @@ pred i__is_ptr_opt (e: List):
 
 pred i__is_ptr_to_int_opt (e: List):
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0i, "int32"; {{ "int", #i }}, "Freeable"),
+  <mem_single>(#l, 0i, "int32"; {{ "int", #i }}),
   (e == {{ "long", 0i }});
 
 pred i__is_ptr_to_float_opt (e: List):
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0i, "float32"; {{ "float", #i }}, "Freeable"),
+  <mem_single>(#l, 0i, "float32"; {{ "float", #i }}),
   (e == {{ "long", 0i }});
 
 pred i__is_ptr_to_long_opt (e: List):
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0i, "int64"; {{ "long", #i }}, "Freeable"),
+  <mem_single>(#l, 0i, "int64"; {{ "long", #i }}),
   (e == {{ "long", 0i }});
 
 pred i__is_ptr_to_single_opt (e: List):
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0i, "float32"; {{ "single", #i }}, "Freeable"),
+  <mem_single>(#l, 0i, "float32"; {{ "single", #i }}),
   (e == {{ "long", 0i }});
 
+(* A block's permission is stated once, by the assertion that owns the block:
+   [i__malloced] for a block [malloc] gave, [i__perm] otherwise. The levels are
+   0 (Nonempty) to 3 (Freeable). *)
+
+(* The block of a pointer at offset 0, with its bound and the permission
+   [malloc] gives it. The bound is below 2^64, as an object's size is. *)
 pred i__malloced(p: List; bytes: Int):
-  i__ptr(p, #l, 0i) *
-  <mem_single>(#l, -8i, "int64"; {{ "long", bytes }}, "Freeable") *
-  <mem_bounds>(#l; {{ -8i, bytes }});
+  i__ptr(p, #l, 0i) * <mem_bounds>(#l; bytes) *
+  (bytes i<# 18446744073709551616i) * <mem_perm>(#l; 3i);
+
+(* The permission of the block a pointer points into. *)
+pred i__perm(p: List; level: Int):
+  i__ptr(p, #l, #o) * <mem_perm>(#l; level);

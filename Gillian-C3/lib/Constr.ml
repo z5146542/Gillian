@@ -1,37 +1,29 @@
 open Gil_syntax
 
+(** The memory's core predicates, as the CSE stack names them. A window
+    predicate carries no permission: a block's permission is its own predicate,
+    [perm], stated once for the block. A block starts at 0, so its bound is one
+    number. *)
 module Core = struct
   let pred ga ins outs =
     let ga_name = LActions.str_ga ga in
     Asrt.CorePred (ga_name, ins, outs)
 
-  let single ~loc ~ofs ~chunk ~sval ~perm =
-    let chunk = Expr.Lit (String (ValueTranslation.string_of_chunk chunk)) in
-    let perm =
-      Expr.Lit (String (ValueTranslation.string_of_permission_opt perm))
-    in
-    pred Single [ loc; ofs; chunk ] [ sval; perm ]
+  let chunk_lit chunk =
+    Expr.Lit (String (ValueTranslation.string_of_chunk chunk))
 
-  let array ~loc ~ofs ~chunk ~size ~sval_arr ~perm =
-    let chunk = Expr.Lit (String (ValueTranslation.string_of_chunk chunk)) in
-    let perm =
-      Expr.Lit (String (ValueTranslation.string_of_permission_opt perm))
-    in
-    pred Array [ loc; ofs; size; chunk ] [ sval_arr; perm ]
+  let single ~loc ~ofs ~chunk ~sval =
+    pred Single [ loc; ofs; chunk_lit chunk ] [ sval ]
 
-  let hole ~loc ~low ~high ~perm =
-    let perm =
-      Expr.Lit (String (ValueTranslation.string_of_permission_opt perm))
-    in
-    pred Hole [ loc; low; high ] [ perm ]
+  let array ~loc ~ofs ~chunk ~size ~sval_arr =
+    pred Array [ loc; ofs; size; chunk_lit chunk ] [ sval_arr ]
 
-  let zeros ~loc ~low ~high ~perm =
-    let perm = Expr.string (ValueTranslation.string_of_permission_opt perm) in
-    pred Zeros [ loc; low; high ] [ perm ]
+  let hole ~loc ~low ~high = pred Hole [ loc; low; high ] []
+  let zeros ~loc ~low ~high = pred Zeros [ loc; low; high ] []
+  let bounds ~loc ~size = pred Bounds [ loc ] [ size ]
 
-  let bounds ~loc ~low ~high =
-    let bounds = Expr.EList [ low; high ] in
-    pred Bounds [ loc ] [ bounds ]
+  (** The block's permission level, from 0 ([Nonempty]) to 3 ([Freeable]). *)
+  let perm ~loc ~level = Asrt.CorePred ("mem_perm", [ loc ], [ level ])
 
   let freed ~loc = pred Freed [ loc ] []
 end
@@ -54,6 +46,8 @@ module Others = struct
     let loc, ofs = ptr in
     let size = Expr.int_z total_size in
     malloced_pred (Expr.list [ loc; ofs ]) size
+
+  let perm ~ptr ~level = pred Internal_Predicates.perm [ ptr; level ]
 
   let zeros_ptr_size ~ptr ~size =
     pred Internal_Predicates.zeros_ptr_size [ ptr; size ]

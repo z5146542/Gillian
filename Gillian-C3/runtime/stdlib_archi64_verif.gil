@@ -1,20 +1,27 @@
+(* [calloc] allocates a block of [n * sz] bytes holding zeros, with no
+   header, and its body is the one the other modes run. The size must not
+   overflow: a call whose product reaches 2^63 is outside the specification. *)
 spec i__calloc(vnelem, velsize)
       [[ (vnelem == {{ "long", #n }}) *
-         (velsize == {{ "long", #sz }}) ]]
+         (velsize == {{ "long", #sz }}) *
+         (0i i<=# #n) * (0i i<=# #sz) *
+         ((#n i* #sz) i<# 9223372036854775808i) ]]
       [[ (ret == {{ #loc, 0i }}) *
          types(#loc: Obj) *
-         (#bytes == #n i* #sz) *
-         <mem_zeros>(#loc, 0i, #bytes; "Freeable") *
-         <mem_single>(#loc, -8i, "int64"; {{ "long", #bytes }}, "Freeable" ) *
-         <mem_bounds>(#loc; {{ -8i, #bytes }}) ]]
+         (#bytes == #n i* #sz) * (#bytes == 0i) *
+         <mem_bounds>(#loc; #bytes) * <mem_perm>(#loc; 3i);
+         (ret == {{ #loc, 0i }}) *
+         types(#loc: Obj) *
+         (#bytes == #n i* #sz) * (0i i<# #bytes) *
+         <mem_zeros>(#loc, 0i, #bytes) *
+         <mem_bounds>(#loc; #bytes) * <mem_perm>(#loc; 3i) ]]
       normal
 proc i__calloc(vnelem, velsiz) {
       nelem := "i__alloc_size"(vnelem);
       elsiz := "i__alloc_size"(velsiz);
       sz := nelem i* elsiz;
-      bl := [mem_alloc](-8i, sz);
+      bl := [mem_alloc](0i, sz);
       b := l-nth(bl, 0i);
-      u := [mem_store]("int64", b, -8i, {{ "long", sz }});
       i := "i__init_to_zero"(b, 0i, sz);
       ret := {{ b, 0i }};
       return
