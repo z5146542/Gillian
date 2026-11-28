@@ -1,6 +1,6 @@
 ; Checks of the memory as the verifier uses it (lib/MonadicSMemory.ml over
-; lib/cse_states/): locations resolved through list equalities, and which
-; consumes the matcher may recover from.
+; lib/cse_states/): locations resolved through list equalities, which
+; consumes the matcher may recover from, and where an offset is wrapped.
 
 (executable
  (name test_memory)

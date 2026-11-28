@@ -6,7 +6,10 @@
      location, and a location the path leaves open is not;
    - a consume that finds its resource absent is a miss the matcher may recover
      from by unfolding, with no fix offered, and a consume over a resource of
-     another kind, over an empty window, or on a freed block, is not.
+     another kind, over an empty window, or on a freed block, is not;
+   - the boundary's wrap leaves an offset as it is where the path admits no
+     value outside [0, 2^64), a path false elsewhere included, and adds
+     nothing to the path.
    A check that fails prints FAIL and the program exits with 1. *)
 
 open Gil_syntax
@@ -258,6 +261,55 @@ let () =
   not_fixable "zeros on a freed block" "mem_zeros" freed [ a; i 0; i 4 ];
   not_fixable "perm on a freed block" "mem_perm" freed [ a ];
   not_fixable "bounds on a freed block" "mem_bounds" freed [ a ]
+
+(* {1 The boundary's wrap of an offset}
+
+   [CseMemory.wrap] gives the offset itself where the path admits no value
+   outside [0, 2^64), and its value modulo 2^64 otherwise; it adds nothing to
+   the path. The solver consults the facts connected to the offset, so a path
+   made false by facts about other variables answers from the offset's own
+   bounds: the case of a branch an unfold produces and its final check
+   drops. *)
+
+module Cm = C3gil_lib.Cse_states.CseMemory
+
+let () =
+  let x = lv "#x" in
+  let e = Expr.Infix.(x + i 8) in
+  let wrapped =
+    Expr.Infix.(
+      Expr.imod (Expr.imod e Cm.modulus_e + Cm.modulus_e) Cm.modulus_e)
+  in
+  let types = [ ("#x", Type.IntType); ("#a", Type.ListType) ] in
+  let wrap label ~facts expected =
+    match Delayed.resolve ~curr_pc:(pc_of ~types facts) (Cm.wrap e) with
+    | [ b ] ->
+        check
+          (label ^ ": the expected offset")
+          (Expr.equal (Branch.value b) expected);
+        check
+          (label ^ ": nothing added to the path")
+          (Expr.Set.is_empty (Branch.pc b).Pc.learned)
+    | l -> check (Fmt.str "%s: one branch, not %d" label (List.length l)) false
+  in
+  let bounded = Expr.Infix.[ i 0 <= x; x + i 32 < Cm.modulus_e ] in
+  (* an allocator equated with NULL and with a pointer, as in a case an unfold
+     of a byte buffer produces against the path *)
+  let elsewhere =
+    [
+      lv "#a" == Expr.EList [ s "long"; i 0 ];
+      lv "#a" == Expr.EList [ fresh_loc (); i 0 ];
+    ]
+  in
+  wrap "a path that does not bound the offset" ~facts:[] wrapped;
+  wrap "a path that bounds the offset" ~facts:bounded e;
+  wrap "a contradictory path that bounds the offset"
+    ~facts:(bounded @ elsewhere) e;
+  wrap "a path whose facts on the offset contradict each other"
+    ~facts:Expr.Infix.[ x < i 0; i 0 <= x ]
+    e;
+  wrap "a path contradictory elsewhere that does not bound the offset"
+    ~facts:elsewhere wrapped
 
 let () =
   Fmt.pr "%d checks, %d failures@." (!passes + !failures) !failures;

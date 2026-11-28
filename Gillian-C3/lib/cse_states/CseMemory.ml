@@ -20,11 +20,11 @@
     - The boundary ([PointerAllocMap.v], [Pointer_Address]): every offset, an
       allocation's size, the move's size and a stored pointer's offset are taken
       modulo 2^64, as CompCert's [Ptrofs] does, and the wrap is left out where
-      the value is known to lie in [\[0, 2^64)]. Gillian-C passes a pointer as a
-      location and an offset, so the location is the map's index and needs no
-      translation. The arguments are reordered from Gillian-C's runtime's to the
-      block's, and the index the map returns in front of an action's results is
-      dropped, as the C stack does ([C.ml]). *)
+      the path admits no value outside [\[0, 2^64)]. Gillian-C passes a pointer
+      as a location and an offset, so the location is the map's index and needs
+      no translation. The arguments are reordered from Gillian-C's runtime's to
+      the block's, and the index the map returns in front of an action's results
+      is dropped, as the C stack does ([C.ml]). *)
 
 open Gil_syntax
 open Monadic
@@ -38,17 +38,36 @@ module Recovery_tactic = Gillian.General.Recovery_tactic
 let modulus = Z.shift_left Z.one 64
 let modulus_e = Expr.int_z modulus
 
+(** Whether the path admits a value of [e] outside [\[0, 2^64)]: a
+    satisfiability check of the range's negation, as the runtime's [EXTERN_wrap]
+    makes ([External.ml]). It adds nothing to the path. The solver consults only
+    the facts connected to [e] through shared variables, so a path made false by
+    other facts answers from [e]'s own bounds. An entailment would simplify the
+    whole path and answer no where it finds the path false, as it does on a case
+    an unfold produces against the path before dropping it; the offsets of that
+    case would be wrapped, and no comparison of the tree over them reduces
+    without the solver. Where the solver cannot decide, the value may leave the
+    range. *)
+let may_leave_range (e : Expr.t) : bool Delayed.t =
+  let outside = Expr.Infix.(not (Expr.zero_i <= e && e < modulus_e)) in
+  Delayed.of_resolver (fun ~curr_pc ->
+      try Delayed.resolve ~curr_pc (Delayed.check_sat outside)
+      with Smt.SMT_unknown | Engine.Reduction.ReductionException _ ->
+        Delayed.resolve ~curr_pc (Delayed.return true))
+
 (** [ptrofs_z] ([PointerAllocMap.v]): the value modulo 2^64, in [\[0, 2^64)]. A
-    symbolic value is wrapped only where it may lie outside that range; the wrap
-    is written so that it is non-negative under a truncating modulus too. *)
+    symbolic value is wrapped only where the path admits a value outside that
+    range; the wrap is written so that it is non-negative under a truncating
+    modulus too. *)
 let wrap (e : Expr.t) : Expr.t Delayed.t =
+  let open Delayed.Syntax in
   match e with
   | Expr.Lit (Int z) -> Delayed.return (Expr.int_z (Z.erem z modulus))
   | _ ->
-      let open Expr.Infix in
-      if%ent Expr.zero_i <= e && e < modulus_e then Delayed.return e
-      else
-        Delayed.return (Expr.imod (Expr.imod e modulus_e + modulus_e) modulus_e)
+      let+ may_leave = may_leave_range e in
+      if may_leave then
+        Expr.Infix.(Expr.imod (Expr.imod e modulus_e + modulus_e) modulus_e)
+      else e
 
 let is_loc = function
   | Expr.Lit (Loc _) | Expr.ALoc _ -> true
