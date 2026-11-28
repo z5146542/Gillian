@@ -47,6 +47,12 @@ type t =
           ([Zero_Node.SMergedZ] and the slices [arr_slice] cuts): different
           chunks side by side, zeros beside a run they do not divide, or the two
           sides of a cut through one array element *)
+  | Sliced of { chunk : Chunk.t; elem : Expr.t; from : int; len : int }
+      (** bytes [\[from, from + len)] of the array element [elem] at [chunk], an
+          element whose kind a cut did not read ([Zero_Node.SSlicedZ] of the
+          one-element node, which [sarr_split] leaves): its cells are those of
+          the element under its kind, read when something reads them. Never the
+          whole element: [0 < len] and [len < size chunk] *)
 [@@deriving yojson]
 
 let rec pp fmt = function
@@ -59,6 +65,9 @@ let rec pp fmt = function
       Fmt.pf fmt "(%a : many %a)" Expr.pp values Chunk.pp chunk
   | Merged { left; lwidth; right } ->
       Fmt.pf fmt "@[<hov 1>[%a |%a| %a]@]" pp left Expr.pp lwidth pp right
+  | Sliced { chunk; elem; from; len } ->
+      Fmt.pf fmt "(bytes %d..%d of %a : %a)" from (from + len) Expr.pp elem
+        Chunk.pp chunk
 
 let ok = DR.ok
 let decline (msg : string) : ('a, decline) DR.t = DR.error msg
@@ -172,6 +181,11 @@ let elem_kind ch e : kind Delayed.t =
                 Delayed.return ~learned_types:[ (x, Type.ListType) ] KPtr
             | _ -> Delayed.return ~learned:[ is_ptr e ] KPtr)
 
+(** Whether [elem_kind] branches on the element [e] at [ch]: [e] is not
+    syntactic, and [ch] is a chunk a pointer fits. *)
+let kind_branches ch e =
+  Option.is_none (syntactic_kind e) && A.holds_pointers ch
+
 (** What a read answers: an integer, a pointer, a float, or undefined (CSE's
     [VNull] off a load, CompCert's [Vundef]). *)
 type read = RInt of Expr.t | RPtr of Expr.t | RFloat of Expr.t | RUndef
@@ -221,11 +235,13 @@ let undef_cells n = List.init n (fun _ -> UCell)
 
 (** The first [n] cells (a literal count) of a node [w] bytes wide
     ([Zero_Node.scells_br]). An array element of unknown kind is read under its
-    kind's branch ([elem_kind]). A merge whose left width is symbolic is read in
-    one branch per place its boundary can fall inside the window, and one where
-    it falls at or past the window's end: the pieces have positive widths. A
-    summary with no cells reads as undefined cells, which every reader treats as
-    CSE treats [UndefMixed]: a load reads undefined, a consume declines. *)
+    kind's branch ([elem_kind]), and so is the element a slice cuts, from the
+    slice's first byte ([scells_br] of [SSlicedZ a f]: [a]'s cells from [f]). A
+    merge whose left width is symbolic is read in one branch per place its
+    boundary can fall inside the window, and one where it falls at or past the
+    window's end: the pieces have positive widths. A summary with no cells reads
+    as undefined cells, which every reader treats as CSE treats [UndefMixed]: a
+    load reads undefined, a consume declines. *)
 let rec cells (t : t) ~(w : Expr.t) (n : int) : (cell list, decline) DR.t =
   match t with
   | Zeros -> ok (List.init n (fun _ -> Byte Expr.zero_i))
@@ -242,6 +258,9 @@ let rec cells (t : t) ~(w : Expr.t) (n : int) : (cell list, decline) DR.t =
                Delayed.map (elem_kind chunk e) (fun k -> value_cells chunk k e)))
       in
       Ok (take n (List.concat elems))
+  | Sliced { chunk; elem; from; len = _ } ->
+      let+ k = elem_kind chunk elem in
+      Ok (take n (drop from (value_cells chunk k elem)))
   | Merged { left; lwidth; right } -> (
       let wr = Expr.Infix.(w - lwidth) in
       let at k =
@@ -528,9 +547,15 @@ let seq_before_count
     ([Array_Node.arr_slice] through [arr_split]). A cut on a value boundary
     keeps the chunk: the two runs of values, Gillian-C's [SVArray.array_sub]. A
     cut inside value [j], [r] bytes in, keeps the values on either side at their
-    chunk and gives value [j]'s cells on each side as bytes ([cells_node]); the
-    bytes are not merged into the runs, which keeps a cut from reading the kind
-    of any value but the one it cuts. *)
+    chunk, and value [j]'s two sides:
+    - where its kind is unknown ([kind_branches]), as two slices of it, which
+      read no kind, as CSE's [Zero_Node.sarr_split] leaves a cut as slices of
+      the node and reads nothing;
+    - otherwise as its cells on each side, bytes ([cells_node]), which reading a
+      known kind does not branch on.
+
+    The sides are not merged into the runs, which keeps a cut from reading the
+    kind of any other value. *)
 let split_array ch xs ~w ~d : (t * t, decline) DR.t =
   let sc = A.size ch in
   let zsc = Z.of_int sc in
@@ -544,11 +569,19 @@ let split_array ch xs ~w ~d : (t * t, decline) DR.t =
   let inside r =
     let j = A.fdiv_nonneg Expr.Infix.(d - Expr.int r) zsc in
     let e = nth_e xs j in
-    let** cs =
-      Delayed.map (elem_kind ch e) (fun k -> Ok (value_cells ch k e))
+    let** before, after =
+      if kind_branches ch e then
+        ok
+          ( Sliced { chunk = ch; elem = e; from = 0; len = r },
+            Sliced { chunk = ch; elem = e; from = r; len = sc - r } )
+      else
+        let** cs =
+          Delayed.map (elem_kind ch e) (fun k -> Ok (value_cells ch k e))
+        in
+        let** before = bytes_node (take r cs) in
+        let++ after = bytes_node (drop r cs) in
+        (before, after)
     in
-    let** before = bytes_node (take r cs) in
-    let** after = bytes_node (drop r cs) in
     let** left =
       seq_after_count j
         (fun () -> sub_run ch xs ~from:Expr.zero_i ~len:j)
@@ -586,7 +619,9 @@ let split_array ch xs ~w ~d : (t * t, decline) DR.t =
     ([Defined_Node.ssplit], [Undefined_Node.ssplit]): zeros and undefined bytes
     split into themselves ([Zero_Node.sarr_split]); a single value into its
     bytes on either side, which a split keeps, unlike Gillian-C's [Node.split];
-    an array as [split_array]; a merge where the cut falls. *)
+    an array as [split_array]; a slice into two slices of the same element,
+    reading nothing ([sarr_split] of an [SSlicedZ], with the slice of a slice
+    flattened, GILLIAN_PORT.md §9.2 item 4); a merge where the cut falls. *)
 let rec split_at (t : t) ~(w : Expr.t) ~(d : Expr.t) : (t * t, decline) DR.t =
   match t with
   | Zeros -> ok (Zeros, Zeros)
@@ -599,6 +634,11 @@ let rec split_at (t : t) ~(w : Expr.t) ~(d : Expr.t) : (t * t, decline) DR.t =
           let++ r = bytes_node (drop k cs) in
           (l, r))
   | Array { chunk; values } -> split_array chunk values ~w ~d
+  | Sliced { chunk; elem; from; len } ->
+      at_literal_cut ~n:len d (fun k ->
+          ok
+            ( Sliced { chunk; elem; from; len = k },
+              Sliced { chunk; elem; from = from + k; len = len - k } ))
   | Merged { left; lwidth; right } -> (
       let wr = Expr.Infix.(w - lwidth) in
       let at_boundary () = ok (left, right) in
@@ -674,8 +714,9 @@ let zeros_beside ~zeros_left ~zw ~ch ~(run : t) ~(rw : Expr.t) : t Delayed.t =
     [Zero_Node.arr_merge] and [Array_Node.arr_merge]): zeros with zeros and
     undefined with undefined stay one; undefined beside anything else is the
     summary [Mixed]; two runs at one chunk are one run; zeros beside a run decay
-    at its chunk where they divide; anything else is kept side by side, read
-    through its cells. *)
+    at its chunk where they divide; anything else, slices included
+    ([Zero_Node.sarr_merge] keeps them as [SMergedZ]), is kept side by side,
+    read through its cells. *)
 let merge_w (left : t) (wl : Expr.t) (right : t) (wr : Expr.t) : t Delayed.t =
   match (left, right) with
   | Zeros, Zeros -> Delayed.return Zeros
@@ -1012,7 +1053,9 @@ let gil_of_sval_undelayed v = fst (SVal.to_gil_expr_undelayed v)
 (** The resources a leaf over [\[lo, hi)] is, each with where it starts: a zeros
     node is [zeros], an undefined one [undef], a single a [single] at its chunk,
     an array an [array] of its count, and a merge its two pieces'. A summary
-    with no cells is no leaf and has none. *)
+    with no cells is no leaf and has none. A slice has none either: no one
+    resource holds part of a value of unknown kind, and CSE does not export a
+    slice ([BiAbductionInstance.leaf_res]). *)
 let rec assertions (t : t) ~lo ~hi :
     (Expr.t * Sigs.node_pred * Expr.t list * Expr.t list) list =
   match t with
@@ -1029,12 +1072,16 @@ let rec assertions (t : t) ~lo ~hi :
   | Mixed ->
       failwith
         "Node.assertions: a summary of undefined and defined bytes is no leaf"
+  | Sliced _ ->
+      failwith
+        "Node.assertions: a slice of an array element of unknown kind is not \
+         exported"
 
 (** The pure facts that go with [assertions]: the types of a single's value, and
     the length of an array whose list is not literal. *)
 let rec assertions_others (t : t) ~lo ~hi : Asrt.atom list =
   match t with
-  | Zeros | Undef | Mixed -> []
+  | Zeros | Undef | Mixed | Sliced _ -> []
   | Single { value; _ } -> (
       match snd (SVal.to_gil_expr_undelayed value) with
       | [] -> []
@@ -1057,6 +1104,7 @@ let rec lvars = function
   | Zeros | Undef | Mixed -> SS.empty
   | Single { value; _ } -> NSVal.lvars value
   | Array { values; _ } -> Expr.lvars values
+  | Sliced { elem; _ } -> Expr.lvars elem
   | Merged { left; lwidth; right } ->
       SS.union (lvars left) (SS.union (Expr.lvars lwidth) (lvars right))
 
@@ -1064,6 +1112,7 @@ let rec alocs = function
   | Zeros | Undef | Mixed -> SS.empty
   | Single { value; _ } -> NSVal.alocs value
   | Array { values; _ } -> Expr.alocs values
+  | Sliced { elem; _ } -> Expr.alocs elem
   | Merged { left; lwidth; right } ->
       SS.union (alocs left) (SS.union (Expr.alocs lwidth) (alocs right))
 
@@ -1072,6 +1121,8 @@ let rec substitution ~le_subst = function
   | Single { chunk; value } ->
       Single { chunk; value = NSVal.substitution ~le_subst value }
   | Array { chunk; values } -> Array { chunk; values = le_subst values }
+  | Sliced { chunk; elem; from; len } ->
+      Sliced { chunk; elem = le_subst elem; from; len }
   | Merged { left; lwidth; right } ->
       Merged
         {
@@ -1084,5 +1135,6 @@ let rec is_concrete = function
   | Zeros | Undef | Mixed -> true
   | Single { value; _ } -> Expr.is_concrete (raw_of_sval value)
   | Array { values; _ } -> Expr.is_concrete values
+  | Sliced { elem; _ } -> Expr.is_concrete elem
   | Merged { left; lwidth; right } ->
       is_concrete left && Expr.is_concrete lwidth && is_concrete right

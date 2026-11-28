@@ -615,38 +615,82 @@ let () =
           };
       ])
 
-(* a cut inside one element of an array: only that element's kind is read *)
+(* a cut inside one element of unknown kind: the element is kept as two slices
+   and no kind is read (Zero_Node.sarr_split) *)
 let () =
   let a = N.Array { chunk = int64; values = edk } in
+  let e0 = Expr.list_nth edk 0 in
+  let sl from len = N.Sliced { chunk = int64; elem = e0; from; len } in
   let bs = run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3)) in
   check
-    "a cut inside element 0 of a 2-element int64 array: one branch per kind of \
-     element 0"
-    (List.length bs = 2);
-  List.iter
-    (fun b ->
-      match Branch.value b with
-      | Ok
-          ( _,
-            N.Merged
-              {
-                left = _;
-                lwidth;
-                right = N.Array { values = Expr.EList [ e1 ]; _ };
-              } ) ->
-          check "the right side keeps element 1 at int64"
-            (lwidth = i 5 && e1 = Expr.list_nth edk 1)
-      | _ -> check "the right side keeps element 1 at int64" false)
-    bs;
-  (* its assertions are two resources, at 3 and at 8 *)
+    "a cut inside element 0 of a 2-element int64 array: one branch, no kind \
+     read"
+    (List.length bs = 1);
   match values bs with
-  | Ok (_, right) :: _ ->
-      check "a merged leaf's assertions: two resources, the second at 8"
+  | [ Ok (left, right) ] -> (
+      check
+        "the left side is a slice of element 0; the right one beside element 1 \
+         at int64"
+        (left = sl 0 3
+        && right
+           = N.Merged
+               {
+                 left = sl 3 5;
+                 lwidth = i 5;
+                 right =
+                   N.Array
+                     {
+                       chunk = int64;
+                       values = Expr.EList [ Expr.list_nth edk 1 ];
+                     };
+               });
+      check "a slice cut again: two slices of the element, one branch"
+        (values (run (N.split (sl 3 5) ~lo:(i 3) ~hi:(i 8) ~at:(i 5)))
+        = [ Ok (sl 3 2, sl 5 3) ]);
+      match N.assertions right ~lo:(i 3) ~hi:(i 16) with
+      | _ -> check "a slice is not exported (CSE's leaf_res)" false
+      | exception Failure _ ->
+          check "a slice is not exported (CSE's leaf_res)" true)
+  | _ -> check "a cut inside element 0 of a 2-element int64 array" false
+
+(* a cut inside one element of known kind: the element's cells on each side,
+   and the merged leaf exports both of its resources *)
+let () =
+  let e1 = Expr.list_nth edk 1 in
+  let a = N.Array { chunk = int64; values = Expr.EList [ ptr 3; e1 ] } in
+  let frag k = Expr.EList [ loc; i ((3 * 8) + k) ] in
+  let frags a b =
+    N.Array
+      {
+        chunk = int8u;
+        values = Expr.EList (List.init (b - a) (fun k -> frag (a + k)));
+      }
+  in
+  match values (run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3))) with
+  | [ Ok (left, right) ] ->
+      check
+        "a cut inside a pointer element of an int64 array: one branch, its \
+         fragments on each side, element 1 at int64"
+        (left = frags 0 3
+        && right
+           = N.Merged
+               {
+                 left = frags 3 8;
+                 lwidth = i 5;
+                 right = N.Array { chunk = int64; values = Expr.EList [ e1 ] };
+               });
+      check "the merged leaf's assertions: two resources, the second at 8"
         (match N.assertions right ~lo:(i 3) ~hi:(i 16) with
-        | [ (s1, Sigs.Array, [ c1; _ ], _); (s2, Sigs.Array, [ c2; _ ], _) ] ->
-            s1 = i 3 && s2 = i 8 && c1 = i 5 && c2 = i 1
+        | [ (s1, Sigs.Array, [ c1; ch1 ], _); (s2, Sigs.Array, [ c2; ch2 ], _) ]
+          ->
+            s1 = i 3
+            && s2 = i 8
+            && c1 = i 5
+            && c2 = i 1
+            && ch1 = A.chunk_expr int8u
+            && ch2 = A.chunk_expr int64
         | _ -> false)
-  | _ -> check "a merged leaf's assertions" false
+  | _ -> check "a cut inside a pointer element of an int64 array" false
 
 (* assertions round-trip: producing a leaf's resources gives the leaf back *)
 let () =

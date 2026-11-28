@@ -74,6 +74,8 @@ let rec kind (n : Node.t) =
   | Mixed -> "M"
   | Single { chunk; _ } -> "S" ^ C3gil_lib.Chunk.to_string chunk
   | Array { chunk; _ } -> "A" ^ C3gil_lib.Chunk.to_string chunk
+  | Sliced { chunk; from; len; _ } ->
+      Fmt.str "B%s[%d,%d)" (C3gil_lib.Chunk.to_string chunk) from (from + len)
   | Merged { left; right; _ } -> "(" ^ kind left ^ "|" ^ kind right ^ ")"
 
 let node_str = function
