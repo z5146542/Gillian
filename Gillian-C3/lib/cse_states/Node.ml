@@ -149,6 +149,20 @@ let kind_admissible ch = function
   | KInt -> not (A.is_float_chunk ch)
   | KPtr -> A.holds_pointers ch
 
+(** [d], and everything after it in its branch, with a type environment of its
+    own. Gillian's reducer records in place the type of each variable a learned
+    fact uses in a typed position ([Pc.extend]), and the branches of one
+    computation share the environment of the state it started from
+    ([FINDINGS.md] §1.1). The two kinds of an element type it differently: an
+    integer branch's arithmetic records [Int], a pointer branch's [List].
+    Shared, the first such record reaches the other kind's branch, which then
+    either loses its satisfiable path or, holding the other type as a learned
+    type, raises when the engine takes it back ([Pc.to_gpc]: "Type_env update:
+    Conflict"). *)
+let own_type_env (d : 'a Delayed.t) : 'a Delayed.t =
+  Delayed.of_resolver (fun ~curr_pc ->
+      Delayed.resolve ~curr_pc:(Pc.copy curr_pc) d)
+
 (** The kind of the element [e] of an array at [ch], as [Ptr_Single] reads an
     element of unknown kind ([SVElem]). At the pointer and byte chunks the read
     branches on the integer test, and the other branch takes the element to be a
@@ -160,7 +174,7 @@ let kind_admissible ch = function
     third branch. At another chunk the element is an integer, and at a float
     chunk a number, the condition the producer of an array of literal count
     learns; a read learns it for an element of an array of symbolic count. Each
-    branch learns its own kind. *)
+    branch learns its own kind, in its own type environment ([own_type_env]). *)
 let elem_kind ch e : kind Delayed.t =
   match syntactic_kind e with
   | Some k -> Delayed.return k
@@ -170,16 +184,13 @@ let elem_kind ch e : kind Delayed.t =
           (if A.is_float_chunk ch then KFloat else KInt)
       else
         Delayed.branch_on (is_int e)
-          ~then_:(fun () -> Delayed.return KInt)
+          ~then_:(fun () -> own_type_env (Delayed.return KInt))
           ~else_:(fun () ->
-            (* A fact using a variable as a list makes Gillian's reducer
-               record the variable's type in the type environment the
-               sibling branches share; a bare variable is typed through the
-               branch's own learned types instead. *)
-            match e with
-            | LVar x ->
-                Delayed.return ~learned_types:[ (x, Type.ListType) ] KPtr
-            | _ -> Delayed.return ~learned:[ is_ptr e ] KPtr)
+            own_type_env
+              (match e with
+              | LVar x ->
+                  Delayed.return ~learned_types:[ (x, Type.ListType) ] KPtr
+              | _ -> Delayed.return ~learned:[ is_ptr e ] KPtr))
 
 (** Whether [elem_kind] branches on the element [e] at [ch]: [e] is not
     syntactic, and [ch] is a chunk a pointer fits. *)

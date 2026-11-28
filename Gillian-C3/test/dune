@@ -11,6 +11,19 @@
  (action
   (run %{exe:test_node.exe})))
 
+; A read of elements of unknown kind, each branch turned back into the engine's
+; path condition as the engine does.
+
+(executable
+ (name type_env_conflict)
+ (modules type_env_conflict)
+ (libraries c3gil_lib gillian fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:type_env_conflict.exe})))
+
 ; Four behaviours of Gillian, over GillianCore alone; not part of runtest.
 
 (executable
