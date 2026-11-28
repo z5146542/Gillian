@@ -1,0 +1,29 @@
+(******************************
+ ******************************
+ *******                *******
+ *******   AWS Strings  *******
+ *******                *******
+ ******************************
+ ******************************)
+
+(*
+   Because of the unusual layout of the aws_string structure,
+   the compiler gets confused and we have to write a custom
+   structure predicate that exposes a pointer to the last part.
+
+   The string is a block of its own, which malloc gave: the predicate states
+   the block's bound, below 2^64, and the permission malloc gives it.
+*)
+
+@internal
+pred m_struct_aws_string_exposing_pointer(ptr: List; allocator : List,
+                          len : List, bytes : List) :
+  i__ptr_to_0(ptr, #loc) *
+  i__is_ptr_opt(allocator) *
+  <mem_single>(#loc, 0i, "int64"; allocator) *
+  i__long(len, #i__len_v) *
+  <mem_single>(#loc, 8i, "int64"; {{ "long", #i__len_v }}) *
+  (bytes == {{ #loc, 16i }}) *
+  <mem_bounds>(#loc; #i__len_v i+ 17i) *
+  ((#i__len_v i+ 17i) i<# 18446744073709551616i) *
+  <mem_perm>(#loc; 3i);
