@@ -1,0 +1,349 @@
+(** A block that may be freed: CSE's [free_mm]
+    ([theories/Combinators/Freeable.v]) over the permission layer, with [free]
+    and a freed block's validity query decided by the free override
+    ([PermissionFree.v], [Permission_Free]).
+
+    An entry is absent, live, or freed. The rules, as [ShapedMemory.v]'s
+    [pfree_step] and [free_step] give them:
+    - [free] on a live block is an error below level 3; otherwise it frees the
+      block when the block is covered ([ShapedMemory.v] [covered]) and misses
+      when it is not, reporting what the block lacks: the permission, the bound,
+      and the runs of addresses holding no cell. On an absent block it misses,
+      reporting the permission and the bound; on a freed block it is a double
+      free. [free] takes no argument besides the block's location.
+    - every other action runs on the live block, or on the empty one where the
+      entry is absent. On a freed block it runs on the empty one too: an error
+      there stays that error, and a miss becomes a use-after-free error, except
+      the validity queries, which answer [false]. *)
+
+open Gil_syntax
+open Monadic
+module DR = Delayed_result
+module SS = Gillian.Utils.Containers.SS
+module Recovery_tactic = Gillian.General.Recovery_tactic
+module Combinators = Gillian.Combinators
+module Fix = Combinators.Fix
+
+(** What the map and the move above need of an entry. *)
+module type S = sig
+  include Combinators.MyMonadicSMemory.S
+
+  val classify : err_t -> Sigs.failure
+
+  (** A live block of the given size at the given level. *)
+  val alloc : level:int -> size:Expr.t -> t Delayed.t
+
+  (** A live block at level 3 holding zeros over its whole size. *)
+  val alloc_zeroed : size:Expr.t -> t Delayed.t
+
+  type subtree
+
+  (** The move's source window ([MoveEntry.v] [fload]): an absent block misses,
+      a freed one is an error. *)
+  val load_subtree : t -> lo:Expr.t -> hi:Expr.t -> (subtree, err_t) DR.t
+
+  (** The move's destination window ([MoveEntry.v] [fstore]). *)
+  val store_subtree : t -> lo:Expr.t -> subtree -> (t, err_t) DR.t
+
+  (** The fixes of a move's window operation that missed. *)
+  val window_fixes : err_t -> lo:Expr.t -> hi:Expr.t -> pred Fix.t list
+end
+
+module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
+  type t = Absent | Live of P.t | Freed [@@deriving yojson]
+
+  let pp fmt = function
+    | Absent -> Fmt.string fmt "ABSENT"
+    | Freed -> Fmt.string fmt "FREED"
+    | Live p -> P.pp fmt p
+
+  type err_t =
+    | Sub of P.err_t
+        (** the live block's own outcome ([Freeable.v] [lift_outs]) *)
+    | Use_after_free
+        (** an error: an action that misses on the empty block, on a freed one
+            ([CE_sub_r]) *)
+    | Double_free  (** an error ([CE_free_r]) *)
+    | Free_args of Expr.t list
+        (** an error: [free] takes no argument ([CE_free_len]) *)
+    | Free_too_low
+        (** an error: [free] on a block below level 3 ([OE_free_low]) *)
+    | Free_miss of { perm_missing : bool; report : Sigs.free_report }
+        (** a miss: [free] on a block that is not wholly held ([OE_free_miss],
+            [OE_free_absent], [PermissionFree.v] [miss_outs]) *)
+    | Freed_valid_pointer_args of Expr.t list
+        (** an error: a validity query on a freed block with ill-shaped
+            arguments ([OE_valid_freed_err]) *)
+    | Window_absent
+        (** a miss: the move reaches an absent block ([fload_absent],
+            [fstore_absent]) *)
+    | Window_freed
+        (** an error: the move reaches a freed block ([fload_freed],
+            [fstore_freed]) *)
+    | Freed_not_held
+        (** an abort: consuming [freed] where the block is not freed *)
+    | Consume_on_freed
+        (** an abort: consuming a live block's resource on a freed block *)
+  [@@deriving show, yojson]
+
+  let classify = function
+    | Sub e -> P.classify e
+    | Use_after_free
+    | Double_free
+    | Free_args _
+    | Free_too_low
+    | Freed_valid_pointer_args _
+    | Window_freed -> Sigs.Error
+    | Free_miss _ | Window_absent -> Sigs.Miss
+    | Freed_not_held | Consume_on_freed -> Sigs.Abort
+
+  type action = Free | Sub_action of P.action
+
+  let action_from_str = function
+    | "free" -> Some Free
+    | s -> Option.map (fun a -> Sub_action a) (P.action_from_str s)
+
+  let action_to_str = function
+    | Free -> "free"
+    | Sub_action a -> P.action_to_str a
+
+  let list_actions () =
+    (Free, [], [])
+    :: List.map
+         (fun (a, ins, outs) -> (Sub_action a, ins, outs))
+         (P.list_actions ())
+
+  type pred = Freed_pred | Sub_pred of P.pred [@@deriving yojson]
+
+  let pred_from_str = function
+    | "freed" -> Some Freed_pred
+    | s -> Option.map (fun p -> Sub_pred p) (P.pred_from_str s)
+
+  let pred_to_str = function
+    | Freed_pred -> "freed"
+    | Sub_pred p -> P.pred_to_str p
+
+  let list_preds () =
+    (Freed_pred, [], [])
+    :: List.map
+         (fun (p, ins, outs) -> (Sub_pred p, ins, outs))
+         (P.list_preds ())
+
+  let empty () = Absent
+
+  (* [ShapedMemory.v] [free_wrap]: a block holding nothing is the unit, which
+     the map does not store *)
+  let simplify p = if P.is_empty p then Absent else Live p
+
+  let lift_live r =
+    match r with
+    | Ok (p, outs) -> Ok (simplify p, outs)
+    | Error e -> Error (Sub e)
+
+  (* [pfree_step] on a live block: the level, then [covered] *)
+  let free_live p =
+    let open Delayed.Syntax in
+    match P.level p with
+    | None ->
+        let+ c = P.covered p in
+        let report =
+          match c with
+          | Ok () -> { Sigs.bound_missing = false; gaps = [] }
+          | Error report -> report
+        in
+        Error (Free_miss { perm_missing = true; report })
+    | Some e -> (
+        if%sat Expr.Infix.(e < Expr.int PermLayer.lvl_freeable) then
+          DR.error Free_too_low
+        else
+          let+ c = P.covered p in
+          match c with
+          | Ok () -> Ok (Freed, [])
+          | Error report -> Error (Free_miss { perm_missing = false; report }))
+
+  let[@inline] execute_action action s args =
+    let open Delayed.Syntax in
+    match (action, s) with
+    | Free, _ when args <> [] -> DR.error (Free_args args)
+    | Free, Live p -> free_live p
+    | Free, Absent ->
+        DR.error
+          (Free_miss
+             {
+               perm_missing = true;
+               report = { Sigs.bound_missing = true; gaps = [] };
+             })
+    | Free, Freed -> DR.error Double_free
+    | Sub_action a, Live p ->
+        let+ r = P.execute_action a p args in
+        lift_live r
+    | Sub_action a, Absent ->
+        let+ r = P.execute_action a (P.empty ()) args in
+        lift_live r
+    | Sub_action a, Freed when P.is_valid_pointer a -> (
+        (* [SOE_valid_freed]: a freed block is valid nowhere *)
+        match args with
+        | [ _ ] -> DR.ok (Freed, [ Expr.false_ ])
+        | _ -> DR.error (Freed_valid_pointer_args args))
+    | Sub_action a, Freed -> (
+        (* [CE_sub_r_err], [CE_sub_r]: the action on the empty block; its
+           error is kept, its miss is a use after free. The empty block never
+           succeeds, since every action needs the level or the bound. *)
+        let+ r = P.execute_action a (P.empty ()) args in
+        match r with
+        | Error e when P.classify e <> Sigs.Miss -> Error (Sub e)
+        | _ -> Error Use_after_free)
+
+  let[@inline] consume pred s ins =
+    let open Delayed.Syntax in
+    match (pred, s) with
+    | Freed_pred, Freed -> DR.ok (Absent, [])
+    | Freed_pred, (Live _ | Absent) -> DR.error Freed_not_held
+    | Sub_pred _, Freed -> DR.error Consume_on_freed
+    | Sub_pred p, Live l ->
+        let+ r = P.consume p l ins in
+        lift_live r
+    | Sub_pred p, Absent ->
+        let+ r = P.consume p (P.empty ()) ins in
+        lift_live r
+
+  let[@inline] produce pred s args =
+    let open Delayed.Syntax in
+    match (pred, s) with
+    | Freed_pred, Absent -> Delayed.return Freed
+    | Freed_pred, (Live _ | Freed) -> Delayed.vanish ()
+    | Sub_pred _, Freed -> Delayed.vanish ()
+    | Sub_pred p, Live l ->
+        let+ l' = P.produce p l args in
+        simplify l'
+    | Sub_pred p, Absent ->
+        let+ l' = P.produce p (P.empty ()) args in
+        simplify l'
+
+  let compose s1 s2 =
+    let open Delayed.Syntax in
+    match (s1, s2) with
+    | Absent, s | s, Absent -> Delayed.return s
+    | Live a, Live b ->
+        let+ c = P.compose a b in
+        simplify c
+    | _ -> Delayed.vanish ()
+
+  let is_exclusively_owned s e =
+    match s with
+    | Live p -> P.is_exclusively_owned p e
+    | Freed -> Delayed.return true
+    | Absent -> Delayed.return false
+
+  let is_empty = function
+    | Absent -> true
+    | Freed -> false
+    | Live p -> P.is_empty p
+
+  let is_concrete = function
+    | Live p -> P.is_concrete p
+    | Absent | Freed -> true
+
+  let alloc ~level ~size =
+    let open Delayed.Syntax in
+    let+ p = P.alloc ~level ~size in
+    Live p
+
+  let alloc_zeroed ~size =
+    let open Delayed.Syntax in
+    let+ p = P.alloc_zeroed ~size in
+    Live p
+
+  let instantiate args =
+    let p, outs = P.instantiate args in
+    (Live p, outs)
+
+  let substitution sub s =
+    let open Delayed.Syntax in
+    match s with
+    | Live p ->
+        let+ p' = P.substitution sub p in
+        Live p'
+    | s -> Delayed.return s
+
+  let lvars = function
+    | Live p -> P.lvars p
+    | _ -> SS.empty
+
+  let alocs = function
+    | Live p -> P.alocs p
+    | _ -> SS.empty
+
+  let lift_atom (p, ins, outs) = (Sub_pred p, ins, outs)
+
+  let assertions = function
+    | Live p -> List.map lift_atom (P.assertions p)
+    | Freed -> [ (Freed_pred, [], []) ]
+    | Absent -> []
+
+  let assertions_others = function
+    | Live p -> P.assertions_others p
+    | _ -> []
+
+  let get_recovery_tactic s e =
+    match (s, e) with
+    | Live p, Sub e -> P.get_recovery_tactic p e
+    | _ -> Recovery_tactic.none
+
+  let can_fix e = classify e = Sigs.Miss
+
+  let lift_fix (f : P.pred Fix.t) : pred Fix.t =
+    List.map
+      (function
+        | Fix.CorePred (p, ins, outs) -> Fix.CorePred (Sub_pred p, ins, outs)
+        | Fix.Types tys -> Fix.Types tys)
+      f
+
+  (* [BiAbductionInstance.v] [read_free] and [gaps_fixes]: the permission if
+     missing, the bound if missing, and each gap as undefined bytes or a byte
+     array, one alternative for every choice *)
+  let free_fixes ~perm_missing ~(report : Sigs.free_report) =
+    let whole =
+      (if perm_missing then P.perm_fix () else [])
+      @ if report.bound_missing then P.bounds_fix () else []
+    in
+    let rec gaps = function
+      | [] -> [ [] ]
+      | (lo, hi) :: rest ->
+          let tails = gaps rest in
+          List.concat_map
+            (fun f -> List.map (fun t -> f @ t) tails)
+            (P.cells_fixes ~lo ~hi)
+    in
+    List.map (fun g -> lift_fix (whole @ g)) (gaps report.gaps)
+
+  let get_fixes = function
+    | Sub e -> Fix.map_corepred lift_atom (P.get_fixes e)
+    | Free_miss { perm_missing; report } -> free_fixes ~perm_missing ~report
+    | _ -> []
+
+  type subtree = P.subtree
+
+  let load_subtree s ~lo ~hi =
+    match s with
+    | Live p -> DR.map_error (P.load_subtree p ~lo ~hi) (fun e -> Sub e)
+    | Absent -> DR.error Window_absent
+    | Freed -> DR.error Window_freed
+
+  let store_subtree s ~lo w =
+    match s with
+    | Live p ->
+        DR.map
+          (DR.map_error (P.store_subtree p ~lo w) (fun e -> Sub e))
+          (fun p' -> Live p')
+    | Absent -> DR.error Window_absent
+    | Freed -> DR.error Window_freed
+
+  (* An absent block's permission misses first, then its cells
+     ([BiAbductionInstance.v] [move_miss_fixes]). *)
+  let window_fixes e ~lo ~hi =
+    match e with
+    | Window_absent -> [ lift_fix (P.perm_fix ()) ]
+    | Sub e -> Fix.map_corepred lift_atom (P.window_fixes e ~lo ~hi)
+    | _ -> []
+end

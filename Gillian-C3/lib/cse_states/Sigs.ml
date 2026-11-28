@@ -1,0 +1,146 @@
+(** The interfaces between the layers of the CSE block-tree stack.
+
+    The stack is a port of the Rocq development in the CSE repository
+    ([bot_theories/]): a block is a tree over a node layer, and the memory is
+    built around the block from state combinators. Each layer is a functor over
+    the interface of the layer below, as its Rocq counterpart is, so a layer
+    compiles and is tested without the others. *)
+
+open Gil_syntax
+open Monadic
+module DR = Delayed_result
+module SS = Gillian.Utils.Containers.SS
+
+(** Why an operation declined. A decline is CSE's abort: the model has no answer
+    on this path. It is reported as an error that no fix repairs, and it never
+    makes a path vanish. *)
+type decline = string [@@deriving show, yojson]
+
+(** The resources of a node. Each describes one window [\[lo, hi)] of a block.
+    Their ins and outs here leave out the window's start [lo], which the tree
+    passes separately:
+
+    - [Single]: ins [[chunk]], outs [[value]];
+    - [Array]: ins [[count; chunk]], outs [[values]], a GIL list;
+    - [Hole]: ins [[hi]], no outs: undefined memory up to [hi];
+    - [Zeros]: ins [[hi]], no outs.
+
+    A resource over an empty window is false, not emp. *)
+type node_pred = Single | Array | Hole | Zeros [@@deriving show, yojson]
+
+(** What an owned tree node holds: CSE's [Owned_Node] at the CompCert
+    configuration. Values cross this interface as Gillian-C's GIL values
+    ([{{ "int", n }}], [{{ "long", n }}], [{{ loc, ofs }}], [undefined]).
+    Offsets and widths are GIL integers, in bytes. *)
+module type NODE = sig
+  type t [@@deriving yojson]
+
+  val pp : Format.formatter -> t -> unit
+
+  (** The content of a fresh block of the given size: undefined. *)
+  val init : size:Expr.t -> t
+
+  (** Whether a parent holding this content drops its children: all zeros or all
+      undefined, decided on the node's form with no solver call. *)
+  val folds : t -> bool
+
+  (** The two parts of a node over [\[lo, hi)] cut at [at], with [lo < at < hi].
+  *)
+  val split : t -> lo:Expr.t -> hi:Expr.t -> at:Expr.t -> (t * t, decline) DR.t
+
+  (** The node of two adjacent nodes, over [\[lo, mid)] and [\[mid, hi)]. *)
+  val merge :
+    left:t -> lo:Expr.t -> mid:Expr.t -> right:t -> hi:Expr.t -> t Delayed.t
+
+  (** The node a store of this value at this chunk builds. *)
+  val store : chunk:Chunk.t -> Expr.t -> (t, decline) DR.t
+
+  (** The value a load at this chunk reads off a node spanning exactly the
+      load's window [\[lo, hi)]. *)
+  val load :
+    t -> lo:Expr.t -> hi:Expr.t -> chunk:Chunk.t -> (Expr.t, decline) DR.t
+
+  (** Where a resource starting at [lo] ends, from its ins alone. [None] when
+      the ins are ill-formed. *)
+  val rm_hi : node_pred -> lo:Expr.t -> ins:Expr.t list -> Expr.t option
+
+  (** The node a resource describes and where it ends. Learns what the resource
+      assumes; vanishes where it is false. *)
+  val produce :
+    node_pred ->
+    lo:Expr.t ->
+    ins:Expr.t list ->
+    outs:Expr.t list ->
+    (t * Expr.t) Delayed.t
+
+  (** The outs of a resource read off a node spanning exactly [\[lo, hi)]. *)
+  val consume :
+    node_pred ->
+    t ->
+    lo:Expr.t ->
+    hi:Expr.t ->
+    ins:Expr.t list ->
+    (Expr.t list, decline) DR.t
+
+  (** The resources a leaf over [\[lo, hi)] is, as (start, resource, ins, outs)
+      with the ins leaving out the start, and the pure facts that go with them.
+      A leaf may be several resources: the two sides of a cut through one array
+      element keep the values beside the cut at their chunk and the cut value's
+      bytes beside them, which no one resource describes. *)
+  val assertions :
+    t ->
+    lo:Expr.t ->
+    hi:Expr.t ->
+    (Expr.t * node_pred * Expr.t list * Expr.t list) list
+
+  val assertions_others : t -> lo:Expr.t -> hi:Expr.t -> Asrt.atom list
+  val lvars : t -> SS.t
+  val alocs : t -> SS.t
+  val substitution : le_subst:(Expr.t -> Expr.t) -> t -> t
+  val is_concrete : t -> bool
+end
+
+(** What [free] lacks when it misses: whether the bound is held, and the runs of
+    addresses under it that hold no cell, lowest first. *)
+type free_report = { bound_missing : bool; gaps : (Expr.t * Expr.t) list }
+[@@deriving show, yojson]
+
+(** How a failure is classified, as CSE's outcomes are: a miss lacks a resource
+    and can be fixed by producing it; an error is the program's fault; an abort
+    is the model declining. *)
+type failure = Miss | Error | Abort [@@deriving show, yojson]
+
+(** One block: CSE's canonical block, a tree and a bound. A block spans
+    [\[0, bound)].
+
+    Its actions are [load] with arguments [[chunk; ofs]], answering [[value]],
+    and [store] with [[chunk; ofs; value]]. Its predicates are the node
+    resources with the window's start first in the ins ([single]:
+    [[ofs; chunk]]; [array]: [[ofs; count; chunk]]; [hole] and [zeros]:
+    [[lo; hi]]) and [bounds], with no ins and the size as its one out. *)
+module type BLOCK = sig
+  include Gillian.Combinators.MyMonadicSMemory.S
+
+  val classify : err_t -> failure
+
+  (** A fresh block of the given size: the bound and one undefined leaf, or the
+      bound alone when the size is zero. Branches on which. *)
+  val alloc : size:Expr.t -> t Delayed.t
+
+  val bound : t -> Expr.t option
+
+  (** [free]'s test: the bound is held and every address under it holds a cell.
+      Branches on whether the tree ends at the bound and, when the tree's start
+      is not a literal, on whether it starts at 0. *)
+  val covered : t -> (unit, free_report) result Delayed.t
+
+  (** A window of a block as the move carries it. *)
+  type subtree
+
+  (** The window [\[lo, hi)], which must be owned; the block is unchanged. *)
+  val load_subtree : t -> lo:Expr.t -> hi:Expr.t -> (subtree, err_t) DR.t
+
+  (** Overwrite the window of the subtree's width starting at [lo], which must
+      be owned. *)
+  val store_subtree : t -> lo:Expr.t -> subtree -> (t, err_t) DR.t
+end

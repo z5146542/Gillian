@@ -78,6 +78,15 @@
   printbox-text))
 
 (package
+ (name gillian-c3)
+ (synopsis "Gillian instantiation for C over the CSE block-tree memory")
+ (depends
+  (gillian
+   (= :version))
+  compcert
+  printbox-text))
+
+(package
  (name gillian-c2)
  (synopsis "Gillian instantiation for C based on CBMC as front-end")
  (depends

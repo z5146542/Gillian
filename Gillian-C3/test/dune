@@ -1,0 +1,19 @@
+; Checks of the CSE port's node layer (lib/cse_states/Node.ml), run
+; against Gillian's solver. `dune build @Gillian-C3/test/runtest` runs them.
+
+(executable
+ (name test_node)
+ (modules test_node)
+ (libraries c3gil_lib gillian gillian.ppx_sat.runtime fmt unix))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:test_node.exe})))
+
+; Four behaviours of Gillian, over GillianCore alone; not part of runtest.
+
+(executable
+ (name gillian_findings)
+ (modules gillian_findings)
+ (libraries gillian fmt))

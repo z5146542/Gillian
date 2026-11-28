@@ -1,4 +1,12 @@
-(dirs wisl GillianCore Gillian-JS Gillian-C Gillian-C2 transformers ppx_sat)
+(dirs
+ wisl
+ GillianCore
+ Gillian-JS
+ Gillian-C
+ Gillian-C2
+ Gillian-C3
+ transformers
+ ppx_sat)
 
 (env
  (static

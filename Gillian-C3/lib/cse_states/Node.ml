@@ -1,0 +1,1073 @@
+(** The owned content of a tree node: CSE's [Owned_Node] at the CompCert
+    configuration ([bot_theories/]: [Undefined_Node] over [Defined_Node] over
+    [Zero_Node] over [Array_Node] over [Ptr_Single] over [Int_Single]).
+
+    Values cross the interface as Gillian-C's GIL values ([{{ "int", n }}],
+    [{{ "long", n }}], [{{ loc, ofs }}], [undefined]) and are read with
+    Gillian-C's [MonadicSVal]. Inside a node an integer is held as stored and
+    means its wrap at the node's chunk ([IntSingle.svalue_srel]); array elements
+    are raw, integers as numbers and pointers as [{{ loc, ofs }}], as in
+    Gillian-C's [SVArray]. *)
+
+open Gil_syntax
+open Monadic
+module DR = Delayed_result
+module SS = Gillian.Utils.Containers.SS
+module NSVal = SVal
+module SVal = MonadicSVal
+module A = ByteArith
+open Delayed.Syntax
+open DR.Syntax
+
+type decline = Sigs.decline
+
+(** A node over a range [\[lo, hi)]. A node does not record its own width: every
+    operation is given the node's range, so a run of zeros, an undefined run and
+    an array take their extent from it, as Gillian-C's [mem_val] does. Only a
+    merge of two pieces records where its left piece ends, which the range alone
+    does not say. *)
+type t =
+  | Zeros  (** every byte zero ([Zero_Node.Zeros]) *)
+  | Undef  (** every byte undefined ([undefined_node UndefTotally]) *)
+  | Mixed
+      (** undefined bytes beside other content, as a summary with no cells that
+          reads undefined ([undefined_node UndefMixed], Gillian-C's
+          [Undef Partially]); a parent's node, never a leaf *)
+  | Single of { chunk : Chunk.t; value : SVal.t }
+      (** one value filling its chunk ([Array_Node.single_node]): an integer
+          ([SVint], [SVlong] at the 64-bit chunk) as stored, a whole pointer at
+          the pointer chunk, or a float at its own chunk; never [SUndefined] *)
+  | Array of { chunk : Chunk.t; values : Expr.t }
+      (** a run of values at one chunk ([Array_Node.array_node]): a GIL list
+          whose length is the range's width over the chunk's. At the pointer
+          chunk an element may be a pointer, at the byte chunk a fragment value
+          ([ByteArith.frag_value]) *)
+  | Merged of { left : t; lwidth : Expr.t; right : t }
+      (** two adjacent pieces no single form holds, the left [lwidth] bytes wide
+          ([Zero_Node.SMergedZ] and the slices [arr_slice] cuts): different
+          chunks side by side, zeros beside a run they do not divide, or the two
+          sides of a cut through one array element *)
+[@@deriving yojson]
+
+let rec pp fmt = function
+  | Zeros -> Fmt.string fmt "ZEROS"
+  | Undef -> Fmt.string fmt "UNDEF"
+  | Mixed -> Fmt.string fmt "MIXED UNDEF"
+  | Single { chunk; value } ->
+      Fmt.pf fmt "(%a : %a)" SVal.pp value Chunk.pp chunk
+  | Array { chunk; values } ->
+      Fmt.pf fmt "(%a : many %a)" Expr.pp values Chunk.pp chunk
+  | Merged { left; lwidth; right } ->
+      Fmt.pf fmt "@[<hov 1>[%a |%a| %a]@]" pp left Expr.pp lwidth pp right
+
+let ok = DR.ok
+let decline (msg : string) : ('a, decline) DR.t = DR.error msg
+let init ~size:_ = Undef
+
+(** A parent holding all zeros or all undefined content drops its children
+    ([Undefined_Fold_Symbolic.sfolds]: by constructor). *)
+let folds = function
+  | Zeros | Undef -> true
+  | _ -> false
+
+(* ------------------------------------------------------------------ *)
+(* Values                                                              *)
+(* ------------------------------------------------------------------ *)
+
+type kind = KInt | KPtr | KFloat
+
+let kind_of_sval : SVal.t -> kind = function
+  | SVint _ | SVlong _ -> KInt
+  | Sptr _ -> KPtr
+  | SVfloat _ | SVsingle _ -> KFloat
+  | SUndefined -> invalid_arg "Node.kind_of_sval: undefined"
+
+(** The raw element of a value, as Gillian-C's [SVArray.singleton] writes it. *)
+let raw_of_sval : SVal.t -> Expr.t = function
+  | SVint e | SVlong e | SVfloat e | SVsingle e -> e
+  | Sptr (l, o) -> EList [ Expr.loc_from_loc_name l; o ]
+  | SUndefined -> Lit Undefined
+
+(** The value a node holds for the raw element [e] of known kind [k] at [ch]. *)
+let sval_of_raw ch k e : SVal.t =
+  match k with
+  | KInt -> if A.is_pointer_chunk ch then SVlong e else SVint e
+  | KFloat -> (
+      match A.norm_chunk ch with
+      | Mfloat32 -> SVsingle e
+      | _ -> SVfloat e)
+  | KPtr -> (
+      match A.ptr_parts e with
+      | (ALoc l | Lit (Loc l)), o -> Sptr (l, o)
+      | _ -> invalid_arg "Node.sval_of_raw: not a syntactic pointer")
+
+let is_int e = Expr.Infix.(Expr.typeof e == Expr.type_ IntType)
+let is_num e = Expr.Infix.(Expr.typeof e == Expr.type_ NumberType)
+let is_ptr e = SVal.Patterns.obj e
+
+let syntactic_kind : Expr.t -> kind option = function
+  | Lit (Int _) -> Some KInt
+  | Lit (Num _) -> Some KFloat
+  | EList [ (ALoc _ | Lit (Loc _)); _ ] | Lit (LList [ Loc _; Int _ ]) ->
+      Some KPtr
+  | _ -> None
+
+(** Element [k] of the list [xs]: of a sublist [l-sub(l, s, n)], element [s + k]
+    of [l], which a solver reads more easily; only positions inside the node are
+    read, so [k < n]. *)
+let nth_e (xs : Expr.t) (k : Expr.t) : Expr.t =
+  match xs with
+  | LstSub (l, s, _) -> Expr.list_nth_e l Expr.Infix.(s + k)
+  | _ -> Expr.list_nth_e xs k
+
+let nth xs k = nth_e xs (Expr.int k)
+
+(** The facts a producer can learn of an element [e] of an array at [ch]
+    ([Ptr_Single.selem_pc]): an integer at an integer chunk, a number at a float
+    chunk. At the pointer and byte chunks CSE's condition is a disjunction, an
+    integer or a pointer value; Gillian's reducer types a variable once per
+    formula, so that disjunction would read as its pointer side alone. It is not
+    learned there: each reading decides the element's kind in its own branch
+    ([elem_kind]). *)
+let elem_facts ch e =
+  if A.is_float_chunk ch then [ is_num e ]
+  else if A.holds_pointers ch then []
+  else [ is_int e ]
+
+(** Whether a syntactic element is admissible at [ch]. *)
+let kind_admissible ch = function
+  | KFloat -> A.is_float_chunk ch
+  | KInt -> not (A.is_float_chunk ch)
+  | KPtr -> A.holds_pointers ch
+
+(** The kind of the element [e] of an array at [ch], as [Ptr_Single] reads an
+    element of unknown kind ([SVElem]). At the pointer and byte chunks the read
+    branches on the integer test, and the other branch takes the element to be a
+    pointer value (at the byte chunk, a fragment's). That assumption stands in
+    for the condition CSE's producer publishes for every element there, an
+    integer or a pointer ([Ptr_Single.selem_pc] through [AN.selems_pc]), which
+    [elem_facts] cannot learn: CSE's [array] resource is false for an element
+    that is neither, so no state an array describes holds one, and no read has a
+    third branch. At another chunk the element is an integer, and at a float
+    chunk a number, the condition the producer of an array of literal count
+    learns; a read learns it for an element of an array of symbolic count. Each
+    branch learns its own kind. *)
+let elem_kind ch e : kind Delayed.t =
+  match syntactic_kind e with
+  | Some k -> Delayed.return k
+  | None ->
+      if not (A.holds_pointers ch) then
+        Delayed.return ~learned:(elem_facts ch e)
+          (if A.is_float_chunk ch then KFloat else KInt)
+      else
+        Delayed.branch_on (is_int e)
+          ~then_:(fun () -> Delayed.return KInt)
+          ~else_:(fun () ->
+            (* A fact using a variable as a list makes Gillian's reducer
+               record the variable's type in the type environment the
+               sibling branches share; a bare variable is typed through the
+               branch's own learned types instead. *)
+            match e with
+            | LVar x ->
+                Delayed.return ~learned_types:[ (x, Type.ListType) ] KPtr
+            | _ -> Delayed.return ~learned:[ is_ptr e ] KPtr)
+
+(** What a read answers: an integer, a pointer, a float, or undefined (CSE's
+    [VNull] off a load, CompCert's [Vundef]). *)
+type read = RInt of Expr.t | RPtr of Expr.t | RFloat of Expr.t | RUndef
+
+(** A read as a Gillian-C value at the chunk it was read at: an integer is an
+    [int], or a [long] at the 64-bit chunk ([of_chunk_and_expr]). *)
+let gil_of_read ch : read -> Expr.t Delayed.t = function
+  | RInt e -> SVal.to_gil_expr (sval_of_raw ch KInt e)
+  | RPtr p -> Delayed.return p
+  | RFloat e -> SVal.to_gil_expr (sval_of_raw ch KFloat e)
+  | RUndef -> Delayed.return (Expr.Lit Undefined)
+
+let gil_of_sval (v : SVal.t) : Expr.t Delayed.t = SVal.to_gil_expr v
+
+(* ------------------------------------------------------------------ *)
+(* Cells                                                               *)
+(* ------------------------------------------------------------------ *)
+
+(** One byte of content ([Undefined_Node.cell] over [Ptr_Single.cell]): an
+    integer byte, fragment [i] of the pointer [p], or an undefined byte. *)
+type cell = Byte of Expr.t | Frag of Expr.t * Expr.t | UCell
+
+let rec take n = function
+  | x :: r when n > 0 -> x :: take (n - 1) r
+  | _ -> []
+
+let rec drop n = function
+  | _ :: r when n > 0 -> drop (n - 1) r
+  | l -> l
+
+(** The cells of one value of kind [k] at [ch], in address order
+    ([Ptr_Single.single_cells], [ssingle_cell]): an integer's bytes; a whole
+    pointer's fragments [0 .. 7]; a fragment value's one fragment; a float's
+    bytes are undefined, as Gillian-C reads a float at any other chunk. *)
+let value_cells ch k raw : cell list =
+  match k with
+  | KInt -> List.map (fun b -> Byte b) (A.bytes_of_int raw ch)
+  | KPtr ->
+      if A.is_pointer_chunk ch then
+        List.init A.pointer_width (fun i -> Frag (raw, Expr.int i))
+      else
+        let p, i = A.frag_of_value raw in
+        [ Frag (p, i) ]
+  | KFloat -> List.init (A.size ch) (fun _ -> UCell)
+
+let undef_cells n = List.init n (fun _ -> UCell)
+
+(** The first [n] cells (a literal count) of a node [w] bytes wide
+    ([Zero_Node.scells_br]). An array element of unknown kind is read under its
+    kind's branch ([elem_kind]). A merge whose left width is symbolic is read in
+    one branch per place its boundary can fall inside the window, and one where
+    it falls at or past the window's end: the pieces have positive widths. A
+    summary with no cells reads as undefined cells, which every reader treats as
+    CSE treats [UndefMixed]: a load reads undefined, a consume declines. *)
+let rec cells (t : t) ~(w : Expr.t) (n : int) : (cell list, decline) DR.t =
+  match t with
+  | Zeros -> ok (List.init n (fun _ -> Byte Expr.zero_i))
+  | Undef | Mixed -> ok (undef_cells n)
+  | Single { chunk; value } ->
+      ok (take n (value_cells chunk (kind_of_sval value) (raw_of_sval value)))
+  | Array { chunk; values } ->
+      let sc = A.size chunk in
+      let nelems = (n + sc - 1) / sc in
+      let+ elems =
+        Delayed.all
+          (List.init nelems (fun j ->
+               let e = nth values j in
+               Delayed.map (elem_kind chunk e) (fun k -> value_cells chunk k e)))
+      in
+      Ok (take n (List.concat elems))
+  | Merged { left; lwidth; right } -> (
+      let wr = Expr.Infix.(w - lwidth) in
+      let at k =
+        if n <= k then cells left ~w:lwidth n
+        else
+          let** a = cells left ~w:lwidth k in
+          let++ b = cells right ~w:wr (n - k) in
+          a @ b
+      in
+      match A.lit_int_opt lwidth with
+      | Some k -> at k
+      | None ->
+          let rec try_k k =
+            if k >= n then cells left ~w:lwidth n
+            else
+              Delayed.branch_on
+                Expr.Infix.(lwidth == Expr.int k)
+                ~then_:(fun () ->
+                  let** a = cells left ~w:(Expr.int k) k in
+                  let++ b = cells right ~w:wr (n - k) in
+                  a @ b)
+                ~else_:(fun () -> try_k (k + 1))
+          in
+          try_k 1)
+
+(** The node a run of cells cut out of one value is ([Array_Node.cells_node]):
+    the byte-chunk array of their values (a byte, or a fragment's value), a lone
+    byte as a single, and undefined cells undefined. *)
+let bytes_node (cs : cell list) : (t, decline) DR.t =
+  if cs = [] then decline "Node: an empty run of cells"
+  else if List.for_all (fun c -> c = UCell) cs then ok Undef
+  else if List.exists (fun c -> c = UCell) cs then
+    decline "Node: a run of undefined bytes beside defined ones in one value"
+  else
+    let value = function
+      | Byte b -> b
+      | Frag (p, i) -> A.frag_value p i
+      | UCell -> assert false
+    in
+    match cs with
+    | [ Byte b ] -> ok (Single { chunk = A.byte_chunk; value = SVint b })
+    | _ ->
+        ok (Array { chunk = A.byte_chunk; values = EList (List.map value cs) })
+
+(** The number of values at chunk size [sc] in [w] bytes. *)
+let count_of (w : Expr.t) (sc : int) : Expr.t =
+  if sc = 1 then w else A.fdiv_nonneg w (Z.of_int sc)
+
+(** The node holding the run [xs] of [count] values at [ch]: a single where it
+    is one syntactic value ([Array_Node.values_node]), an array otherwise. *)
+let arr_node ch (xs : Expr.t) (count : Expr.t) : t =
+  match (count, xs) with
+  | Lit (Int z), EList [ e ] when Z.equal z Z.one -> (
+      match syntactic_kind e with
+      | Some k when kind_admissible ch k && k <> KPtr ->
+          Single { chunk = ch; value = sval_of_raw ch k e }
+      | Some KPtr when A.is_pointer_chunk ch ->
+          Single { chunk = ch; value = sval_of_raw ch KPtr e }
+      | _ -> Array { chunk = ch; values = xs })
+  | _ -> Array { chunk = ch; values = xs }
+
+(* ------------------------------------------------------------------ *)
+(* Decoding                                                            *)
+(* ------------------------------------------------------------------ *)
+
+(** Whether [e] surely lies in the chunk's range, with no solver call. *)
+let surely_in_range ch (e : Expr.t) =
+  match e with
+  | Lit (Int _) -> Expr.equal (A.wrap ch e) e
+  | _ -> Chunk.equal (A.norm_chunk ch) A.byte_chunk && A.is_visible_byte e
+
+(** One stored integer read whole at a chunk of its width
+    ([Int_Single.ssingle_load]): the value as stored where it lies in the
+    chunk's range, and its wrap elsewhere. A literal is wrapped outright. *)
+let read_int_whole (e : Expr.t) (ch : Chunk.t) : read Delayed.t =
+  if surely_in_range ch e then Delayed.return (RInt e)
+  else
+    match e with
+    | Lit (Int _) -> Delayed.return (RInt (A.wrap ch e))
+    | _ ->
+        Delayed.branch_on (A.in_range ch e)
+          ~then_:(fun () -> Delayed.return (RInt e))
+          ~else_:(fun () -> Delayed.return (RInt (A.wrap ch e)))
+
+(** A chunk's worth of cells decoded at an integer chunk
+    ([Ptr_Single.scells_decode]): bytes read as their integer, wrapped; the
+    eight fragments of one pointer in order read as that pointer at the pointer
+    chunk, under the condition that they are, and as undefined under its
+    negation; any other mix, and any undefined byte, reads undefined. *)
+let decode_int (cs : cell list) (ch : Chunk.t) : read Delayed.t =
+  let ret = Delayed.return in
+  if List.exists (fun c -> c = UCell) cs then ret RUndef
+  else
+    let bytes =
+      List.filter_map
+        (function
+          | Byte b -> Some b
+          | _ -> None)
+        cs
+    in
+    let frags =
+      List.filter_map
+        (function
+          | Frag (p, i) -> Some (p, i)
+          | _ -> None)
+        cs
+    in
+    if List.length bytes = List.length cs then
+      ret (RInt (A.int_of_bytes bytes ch))
+    else if
+      List.length frags = List.length cs
+      && A.is_pointer_chunk ch
+      && List.length frags = A.pointer_width
+    then
+      let p0 = fst (List.hd frags) in
+      let conds =
+        List.concat
+          (List.mapi
+             (fun j (p, i) ->
+               List.filter
+                 (fun c -> not (Expr.equal c Expr.true_))
+                 Expr.Infix.[ p == p0; i == Expr.int j ])
+             frags)
+      in
+      match conds with
+      | [] -> ret (RPtr p0)
+      | _ ->
+          Delayed.branch_on (Expr.conjunct conds)
+            ~then_:(fun () -> ret (RPtr p0))
+            ~else_:(fun () -> ret RUndef)
+    else ret RUndef
+
+(* ------------------------------------------------------------------ *)
+(* Load                                                                *)
+(* ------------------------------------------------------------------ *)
+
+let zero_of_chunk ch =
+  if A.is_float_chunk ch then Expr.Lit (Num 0.) else Expr.zero_i
+
+(** What a load at [ch] reads off a node [w] bytes wide, [w] being [ch]'s width
+    ([Defined_Node.snode_load], [Undefined_Node.snode_load]). One value of the
+    chunk's width is read whole ([Zero_Node.sload_raw]); any other node is read
+    through its cells ([sload_window]). A float is read only at its own chunk,
+    and reads undefined anywhere else, as Gillian-C's. *)
+let load_read (t : t) ~(w : Expr.t) (ch : Chunk.t) : (read, decline) DR.t =
+  let okd x = Delayed.map x Result.ok in
+  let n = A.size ch in
+  if A.is_float_chunk ch then
+    match t with
+    | Zeros -> ok (RFloat (zero_of_chunk ch))
+    | Single { chunk; value = SVfloat e | SVsingle e }
+      when Chunk.equal (A.norm_chunk chunk) ch -> ok (RFloat e)
+    | Array { chunk; values } when Chunk.equal chunk ch ->
+        let e = nth values 0 in
+        okd (Delayed.map (elem_kind ch e) (fun _ -> RFloat e))
+    | _ -> ok RUndef
+  else
+    match t with
+    | Undef | Mixed -> ok RUndef
+    | Zeros -> ok (RInt Expr.zero_i)
+    | Single { chunk; value } when A.size chunk = n -> (
+        match value with
+        | SVint e | SVlong e -> okd (read_int_whole e ch)
+        | Sptr _ when A.is_pointer_chunk ch -> ok (RPtr (raw_of_sval value))
+        | _ -> ok RUndef)
+    | Array { chunk; values } when A.size chunk = n ->
+        let e = nth values 0 in
+        okd
+          (let* k = elem_kind chunk e in
+           match k with
+           | KInt -> read_int_whole e ch
+           | KPtr when A.is_pointer_chunk ch && A.is_pointer_chunk chunk ->
+               Delayed.return (RPtr e)
+           | KPtr | KFloat -> Delayed.return RUndef)
+    | _ ->
+        let** cs = cells t ~w n in
+        okd (decode_int cs ch)
+
+let load t ~lo ~hi ~chunk =
+  let ch = A.norm_chunk chunk in
+  let** r = load_read t ~w:Expr.Infix.(hi - lo) ch in
+  Delayed.map (gil_of_read ch r) Result.ok
+
+(* ------------------------------------------------------------------ *)
+(* Store                                                               *)
+(* ------------------------------------------------------------------ *)
+
+(** The node a store of [sv] at [ch] builds ([Undefined_Node.node_store] over
+    [Ptr_Single.encode]): an integer at any integer chunk, held as given; a
+    pointer at the pointer chunk; a float at its own chunk; anything else, a
+    pointer at another chunk included, undefined bytes, as CompCert's
+    [encode_val] writes [Undef]. Null is the integer 0. *)
+let node_of_sval (ch : Chunk.t) (sv : SVal.t option) : t =
+  let ch = A.norm_chunk ch in
+  match sv with
+  | None | Some SUndefined -> Undef
+  | Some (SVint e | SVlong e) ->
+      if A.is_float_chunk ch then Undef
+      else Single { chunk = ch; value = sval_of_raw ch KInt e }
+  | Some (Sptr _ as p) ->
+      if A.is_pointer_chunk ch then Single { chunk = ch; value = p } else Undef
+  | Some (SVfloat _ as f) ->
+      if Chunk.equal ch Mfloat64 then Single { chunk = ch; value = f }
+      else Undef
+  | Some (SVsingle _ as f) ->
+      if Chunk.equal ch Mfloat32 then Single { chunk = ch; value = f }
+      else Undef
+
+(** The branches of reading a GIL value ([MonadicSVal.of_gil_expr]) play the
+    part of CSE's type tests in [Ptr_Single.sencode]; a value Gillian-C has no
+    reading for stores undefined bytes. *)
+let store_node ch (v : Expr.t) : t Delayed.t =
+  let+ sv = SVal.of_gil_expr v in
+  node_of_sval ch sv
+
+let store ~chunk v = Delayed.map (store_node chunk v) Result.ok
+
+(* ------------------------------------------------------------------ *)
+(* Split                                                               *)
+(* ------------------------------------------------------------------ *)
+
+let is_zero_expr e = Expr.equal e Expr.zero_i
+
+(** The run [\[from, from + len)] of an array at [ch], as a node. A run of one
+    value names that element ([l-nth]) rather than a sublist of one. *)
+let sub_run ch (xs : Expr.t) ~(from : Expr.t) ~(len : Expr.t) =
+  match A.lit_int_opt len with
+  | Some 1 -> arr_node ch (Expr.EList [ nth_e xs from ]) len
+  | _ -> arr_node ch (Expr.list_sub ~lst:xs ~start:from ~size:len) len
+
+(** [f k] for the literal [k] that [d] is, in [\[1, n)]: one branch per
+    candidate where [d] is symbolic ([Zero_Node.sload_sym]'s residue split, made
+    at the cut). *)
+let at_literal_cut ~n (d : Expr.t) (f : int -> ('a, decline) DR.t) :
+    ('a, decline) DR.t =
+  match A.lit_int_opt d with
+  | Some k ->
+      if 0 < k && k < n then f k
+      else decline "Node.split: a cut outside the node"
+  | None ->
+      let rec go k =
+        if k >= n then decline "Node.split: a cut outside the node"
+        else
+          Delayed.branch_on
+            Expr.Infix.(d == Expr.int k)
+            ~then_:(fun () -> f k)
+            ~else_:(fun () -> go (k + 1))
+      in
+      go 1
+
+(** [left] then [right], dropping [left] where its count [c] is zero. *)
+let seq_after_count
+    (c : Expr.t)
+    (left : unit -> t)
+    ~(lwidth : Expr.t)
+    (right : t) : (t, decline) DR.t =
+  if is_zero_expr c then ok right
+  else
+    match A.lit_int c with
+    | Some _ -> ok (Merged { left = left (); lwidth; right })
+    | None ->
+        Delayed.branch_on
+          Expr.Infix.(c == Expr.zero_i)
+          ~then_:(fun () -> ok right)
+          ~else_:(fun () -> ok (Merged { left = left (); lwidth; right }))
+
+(** [left] then [right], dropping [right] where its count [c] is zero. *)
+let seq_before_count
+    (left : t)
+    ~(lwidth : Expr.t)
+    (c : Expr.t)
+    (right : unit -> t) : (t, decline) DR.t =
+  if is_zero_expr c then ok left
+  else
+    match A.lit_int c with
+    | Some _ -> ok (Merged { left; lwidth; right = right () })
+    | None ->
+        Delayed.branch_on
+          Expr.Infix.(c == Expr.zero_i)
+          ~then_:(fun () -> ok left)
+          ~else_:(fun () -> ok (Merged { left; lwidth; right = right () }))
+
+(** The two windows [\[0, d)] and [\[d, w)] of an array of [n] values at [ch]
+    ([Array_Node.arr_slice] through [arr_split]). A cut on a value boundary
+    keeps the chunk: the two runs of values, Gillian-C's [SVArray.array_sub]. A
+    cut inside value [j], [r] bytes in, keeps the values on either side at their
+    chunk and gives value [j]'s cells on each side as bytes ([cells_node]); the
+    bytes are not merged into the runs, which keeps a cut from reading the kind
+    of any value but the one it cuts. *)
+let split_array ch xs ~w ~d : (t * t, decline) DR.t =
+  let sc = A.size ch in
+  let zsc = Z.of_int sc in
+  let n = count_of w sc in
+  let aligned () =
+    let j = A.fdiv_nonneg d zsc in
+    ok
+      ( sub_run ch xs ~from:Expr.zero_i ~len:j,
+        sub_run ch xs ~from:j ~len:Expr.Infix.(n - j) )
+  in
+  let inside r =
+    let j = A.fdiv_nonneg Expr.Infix.(d - Expr.int r) zsc in
+    let e = nth_e xs j in
+    let** cs =
+      Delayed.map (elem_kind ch e) (fun k -> Ok (value_cells ch k e))
+    in
+    let** before = bytes_node (take r cs) in
+    let** after = bytes_node (drop r cs) in
+    let** left =
+      seq_after_count j
+        (fun () -> sub_run ch xs ~from:Expr.zero_i ~len:j)
+        ~lwidth:Expr.Infix.(j * Expr.int sc)
+        before
+    in
+    let rest = Expr.Infix.(n - j - Expr.one_i) in
+    let++ right =
+      seq_before_count after
+        ~lwidth:(Expr.int (sc - r))
+        rest
+        (fun () -> sub_run ch xs ~from:Expr.Infix.(j + Expr.one_i) ~len:rest)
+    in
+    (left, right)
+  in
+  if sc = 1 then aligned ()
+  else
+    match A.lit_int d with
+    | Some dz ->
+        let r = Z.to_int (Z.erem dz zsc) in
+        if r = 0 then aligned () else inside r
+    | None ->
+        let rec by_residue r =
+          if r >= sc then
+            decline "Node.split: a cut whose residue is no value of [0, size)"
+          else
+            Delayed.branch_on
+              Expr.Infix.(A.fmod_nonneg d zsc == Expr.int r)
+              ~then_:(fun () -> if r = 0 then aligned () else inside r)
+              ~else_:(fun () -> by_residue (r + 1))
+        in
+        by_residue 0
+
+(** The cut of a node [w] bytes wide at [d] bytes in, [0 < d < w]
+    ([Defined_Node.ssplit], [Undefined_Node.ssplit]): zeros and undefined bytes
+    split into themselves ([Zero_Node.sarr_split]); a single value into its
+    bytes on either side, which a split keeps, unlike Gillian-C's [Node.split];
+    an array as [split_array]; a merge where the cut falls. *)
+let rec split_at (t : t) ~(w : Expr.t) ~(d : Expr.t) : (t * t, decline) DR.t =
+  match t with
+  | Zeros -> ok (Zeros, Zeros)
+  | Undef -> ok (Undef, Undef)
+  | Mixed -> decline "Node.split: a summary of undefined and defined bytes"
+  | Single { chunk; value } ->
+      let cs = value_cells chunk (kind_of_sval value) (raw_of_sval value) in
+      at_literal_cut ~n:(A.size chunk) d (fun k ->
+          let** l = bytes_node (take k cs) in
+          let++ r = bytes_node (drop k cs) in
+          (l, r))
+  | Array { chunk; values } -> split_array chunk values ~w ~d
+  | Merged { left; lwidth; right } -> (
+      let wr = Expr.Infix.(w - lwidth) in
+      let at_boundary () = ok (left, right) in
+      let in_left () =
+        let++ l1, l2 = split_at left ~w:lwidth ~d in
+        (l1, Merged { left = l2; lwidth = Expr.Infix.(lwidth - d); right })
+      in
+      let in_right () =
+        let++ r1, r2 = split_at right ~w:wr ~d:Expr.Infix.(d - lwidth) in
+        (Merged { left; lwidth; right = r1 }, r2)
+      in
+      match (A.lit_int d, A.lit_int lwidth) with
+      | Some a, Some b ->
+          let c = Z.compare a b in
+          if c = 0 then at_boundary ()
+          else if c < 0 then in_left ()
+          else in_right ()
+      | _ ->
+          if Expr.equal d lwidth then at_boundary ()
+          else
+            Delayed.branch_on
+              Expr.Infix.(d == lwidth)
+              ~then_:at_boundary
+              ~else_:(fun () ->
+                Delayed.branch_on
+                  Expr.Infix.(d < lwidth)
+                  ~then_:in_left ~else_:in_right))
+
+let split t ~lo ~hi ~at =
+  let* d = Delayed.reduce Expr.Infix.(at - lo) in
+  let* w = Delayed.reduce Expr.Infix.(hi - lo) in
+  split_at t ~w ~d
+
+(* ------------------------------------------------------------------ *)
+(* Merge                                                               *)
+(* ------------------------------------------------------------------ *)
+
+let run_values = function
+  | Single { value; _ } -> Expr.EList [ raw_of_sval value ]
+  | Array { values; _ } -> values
+  | _ -> invalid_arg "Node.run_values"
+
+(** Zeros [zw] bytes wide beside a run at [ch] ([Zero_Node.zeros_at]): where
+    [ch]'s width divides [zw], they are that many zero values at [ch] and the
+    merge is one run ([l-repeat], where Gillian-C uses a fresh list under a
+    quantified constraint); otherwise the two stay side by side. *)
+let zeros_beside ~zeros_left ~zw ~ch ~(run : t) ~(rw : Expr.t) : t Delayed.t =
+  let sc = A.size ch in
+  let zsc = Z.of_int sc in
+  let joined () =
+    let zeros = Expr.list_repeat (zero_of_chunk ch) (A.fdiv_nonneg zw zsc) in
+    let values =
+      if zeros_left then Expr.list_cat zeros (run_values run)
+      else Expr.list_cat (run_values run) zeros
+    in
+    Delayed.return (Array { chunk = ch; values })
+  in
+  let apart () =
+    Delayed.return
+      (if zeros_left then Merged { left = Zeros; lwidth = zw; right = run }
+       else Merged { left = run; lwidth = rw; right = Zeros })
+  in
+  if sc = 1 then joined ()
+  else
+    match A.lit_int zw with
+    | Some z -> if Z.equal (Z.erem z zsc) Z.zero then joined () else apart ()
+    | None ->
+        Delayed.branch_on
+          Expr.Infix.(A.fmod_nonneg zw zsc == Expr.zero_i)
+          ~then_:joined ~else_:apart
+
+(** The node of two adjacent nodes ([Undefined_Node.merge] over
+    [Zero_Node.arr_merge] and [Array_Node.arr_merge]): zeros with zeros and
+    undefined with undefined stay one; undefined beside anything else is the
+    summary [Mixed]; two runs at one chunk are one run; zeros beside a run decay
+    at its chunk where they divide; anything else is kept side by side, read
+    through its cells. *)
+let merge_w (left : t) (wl : Expr.t) (right : t) (wr : Expr.t) : t Delayed.t =
+  match (left, right) with
+  | Zeros, Zeros -> Delayed.return Zeros
+  | Undef, Undef -> Delayed.return Undef
+  | (Undef | Mixed), _ | _, (Undef | Mixed) -> Delayed.return Mixed
+  | ( (Single { chunk = c1; _ } | Array { chunk = c1; _ }),
+      (Single { chunk = c2; _ } | Array { chunk = c2; _ }) )
+    when Chunk.equal c1 c2 ->
+      Delayed.return
+        (Array
+           {
+             chunk = c1;
+             values = Expr.list_cat (run_values left) (run_values right);
+           })
+  | Zeros, (Single { chunk; _ } | Array { chunk; _ }) ->
+      zeros_beside ~zeros_left:true ~zw:wl ~ch:chunk ~run:right ~rw:wr
+  | (Single { chunk; _ } | Array { chunk; _ }), Zeros ->
+      zeros_beside ~zeros_left:false ~zw:wr ~ch:chunk ~run:left ~rw:wl
+  | _ -> Delayed.return (Merged { left; lwidth = wl; right })
+
+let merge ~left ~lo ~mid ~right ~hi =
+  merge_w left Expr.Infix.(mid - lo) right Expr.Infix.(hi - mid)
+
+(* ------------------------------------------------------------------ *)
+(* Resources                                                           *)
+(* ------------------------------------------------------------------ *)
+
+let chunk_of_ins_expr e =
+  match A.chunk_of_expr e with
+  | Some ch -> Some (A.norm_chunk ch)
+  | None -> None
+
+(** Where a resource starting at [lo] ends, from its ins
+    ([Defined_Node.ssingle_hi], [sarray_hi], [snamed_hi]). *)
+let rm_hi (pred : Sigs.node_pred) ~lo ~(ins : Expr.t list) : Expr.t option =
+  let open Expr.Infix in
+  match (pred, ins) with
+  | Single, [ c ] ->
+      Option.map (fun ch -> lo + Expr.int (A.size ch)) (chunk_of_ins_expr c)
+  | Array, [ count; c ] ->
+      Option.map
+        (fun ch -> lo + (Expr.int (A.size ch) * count))
+        (chunk_of_ins_expr c)
+  | (Hole | Zeros), [ hi ] -> Some hi
+  | _ -> None
+
+(** What a producer assumes of an array's byte elements beyond [elem_facts]:
+    nothing, as CSE, where an element at the byte chunk denotes its wrap
+    ([Int_Single.elem_srel]). Gillian-C's [SVArray.learn_chunk] assumes each is
+    in [[0, 255]]. *)
+let byte_range_facts (_ch : Chunk.t) (_xs : Expr.t) (_count : Expr.t) :
+    Expr.t list =
+  []
+
+(** The facts an array of [count] elements [xs] at [ch] is produced under
+    ([Defined_Node.sfixed_of_rm], [skind_of_rm]): it is not empty, its length is
+    [count], and at a literal count each element's [elem_facts]
+    ([AN.selems_pc]). At a symbolic count an element's kind is learned when it
+    is read ([elem_kind]); the list is one untyped list, of no single kind.
+    [None] where a syntactic fact is false: a literal element the chunk does not
+    admit. *)
+let array_facts ch (xs : Expr.t) (count : Expr.t) : Expr.t list option =
+  let literal_list =
+    match xs with
+    | EList l -> Some (List.length l)
+    | Lit (LList l) -> Some (List.length l)
+    | _ -> None
+  in
+  match A.lit_int_opt count with
+  | Some k when k <= 0 -> None
+  | Some k -> (
+      let len_ok, len_fact =
+        match literal_list with
+        | Some m -> (m = k, [])
+        | None -> (true, [ Expr.Infix.(Expr.list_length xs == count) ])
+      in
+      if not len_ok then None
+      else
+        let elems = List.init k (fun i -> nth xs i) in
+        let rec conds acc = function
+          | [] -> Some (List.rev acc)
+          | e :: r -> (
+              match syntactic_kind (e : Expr.t) with
+              | Some kd -> if kind_admissible ch kd then conds acc r else None
+              | None -> (
+                  match e with
+                  | Lit _ -> None
+                  | _ -> conds (List.rev_append (elem_facts ch e) acc) r))
+        in
+        match conds [] elems with
+        | Some cs -> Some (len_fact @ cs @ byte_range_facts ch xs count)
+        | None -> None)
+  | None ->
+      Some
+        (Expr.Infix.[ Expr.zero_i < count; Expr.list_length xs == count ]
+        @ byte_range_facts ch xs count)
+
+let produce
+    (pred : Sigs.node_pred)
+    ~lo
+    ~(ins : Expr.t list)
+    ~(outs : Expr.t list) : (t * Expr.t) Delayed.t =
+  let open Expr.Infix in
+  match (pred, ins, outs) with
+  | Single, [ c ], [ v ] -> (
+      match chunk_of_ins_expr c with
+      | Some ch ->
+          let hi = lo + Expr.int (A.size ch) in
+          Delayed.map (store_node ch v) (fun n -> (n, hi))
+      | None -> Delayed.vanish ())
+  | Array, [ count; c ], [ xs ] -> (
+      match chunk_of_ins_expr c with
+      | Some ch -> (
+          let hi = lo + (Expr.int (A.size ch) * count) in
+          match array_facts ch xs count with
+          | Some learned -> Delayed.return ~learned (arr_node ch xs count, hi)
+          | None -> Delayed.vanish ())
+      | None -> Delayed.vanish ())
+  | Hole, [ hi ], [] -> Delayed.return ~learned:[ lo < hi ] (Undef, hi)
+  | Zeros, [ hi ], [] -> Delayed.return ~learned:[ lo < hi ] (Zeros, hi)
+  | _ -> Delayed.vanish ()
+
+(** The values of a node [w] bytes wide as one list at [ch], where it is a run
+    at [ch] ([Zero_Node.sarray_vals]): its own list; zeros, inside a merge, as
+    zero values where [ch]'s width divides them; a merge of such pieces as their
+    lists joined ([l+]). [None] where it is not. *)
+let rec array_vals (t : t) ~(w : Expr.t) (ch : Chunk.t) :
+    Expr.t option Delayed.t =
+  let sc = A.size ch in
+  let zsc = Z.of_int sc in
+  match t with
+  | Single { chunk; value } when Chunk.equal chunk ch ->
+      Delayed.return (Some (Expr.EList [ raw_of_sval value ]))
+  | Array { chunk; values } when Chunk.equal chunk ch ->
+      Delayed.return (Some values)
+  | Zeros -> (
+      let some () =
+        Delayed.return
+          (Some (Expr.list_repeat (zero_of_chunk ch) (A.fdiv_nonneg w zsc)))
+      in
+      match A.lit_int w with
+      | Some z ->
+          if Z.equal (Z.erem z zsc) Z.zero then some () else Delayed.return None
+      | None ->
+          if sc = 1 then some ()
+          else
+            Delayed.branch_on
+              Expr.Infix.(A.fmod_nonneg w zsc == Expr.zero_i)
+              ~then_:some
+              ~else_:(fun () -> Delayed.return None))
+  | Merged { left; lwidth; right } -> (
+      let* a = array_vals left ~w:lwidth ch in
+      match a with
+      | None -> Delayed.return None
+      | Some a -> (
+          let+ b = array_vals right ~w:Expr.Infix.(w - lwidth) ch in
+          match b with
+          | None -> None
+          | Some b -> Some (Expr.list_cat a b)))
+  | _ -> Delayed.return None
+
+let undefined_decline what =
+  decline ("Node.consume: " ^ what ^ " over memory holding undefined bytes")
+
+(** A single at [ch] read off a node [w] bytes wide, [w] being [ch]'s width, up
+    to cells ([Zero_Node.spayload_c] under [Defined_Node.ssingle_branches_by],
+    the OX reading): a single at [ch] gives its value; one element of a run at
+    [ch] gives the element, read by its kind, where a fragment at the byte chunk
+    declines since no store builds one; any other node gives its cells decoded
+    at [ch], declining where they decode to undefined ([sstore_decoded]).
+    Undefined memory declines ([Undefined_Node]: no single is read off an
+    undefined leaf). *)
+let consume_single (t : t) ~(w : Expr.t) (ch : Chunk.t) :
+    (Expr.t list, decline) DR.t =
+  let out d = Delayed.map d (fun e -> Ok [ e ]) in
+  let n = A.size ch in
+  match t with
+  | Undef | Mixed -> undefined_decline "single"
+  | Single { chunk; value } when Chunk.equal chunk ch -> out (gil_of_sval value)
+  | Single { chunk; value = SVint e | SVlong e }
+    when A.size chunk = n && not (A.is_float_chunk ch) ->
+      out (gil_of_read ch (RInt (A.wrap ch e)))
+  | Array { chunk; values } when Chunk.equal chunk ch -> (
+      let e = nth values 0 in
+      let* k = elem_kind ch e in
+      match k with
+      | KInt -> out (gil_of_read ch (RInt e))
+      | KFloat -> out (gil_of_read ch (RFloat e))
+      | KPtr ->
+          if A.is_pointer_chunk ch then out (Delayed.return e)
+          else
+            decline
+              "Node.consume: single over a pointer fragment, which no store \
+               builds")
+  | Zeros when A.is_float_chunk ch ->
+      out (gil_of_read ch (RFloat (zero_of_chunk ch)))
+  | _ -> (
+      if A.is_float_chunk ch then
+        decline "Node.consume: a float single read through cells"
+      else
+        let** cs = cells t ~w n in
+        let* r = decode_int cs ch in
+        match r with
+        | RUndef ->
+            decline
+              "Node.consume: single over cells that decode to undefined \
+               (undefined bytes, or pointer fragments that are no one pointer)"
+        | r -> out (gil_of_read ch r))
+
+(** The raw elements a run of cells is at [ch] ([Zero_Node.scells_array_c]): at
+    the byte chunk each cell's value (a byte, or a fragment's value); at a wider
+    chunk each [size ch] cells decoded; [None] where a cell or a group is
+    undefined. *)
+let elements_of_cells (cs : cell list) (ch : Chunk.t) :
+    Expr.t list option Delayed.t =
+  if Chunk.equal ch A.byte_chunk then
+    Delayed.return
+      (List.fold_right
+         (fun c acc ->
+           match (c, acc) with
+           | _, None -> None
+           | Byte b, Some l -> Some (b :: l)
+           | Frag (p, i), Some l -> Some (A.frag_value p i :: l)
+           | UCell, Some _ -> None)
+         cs (Some []))
+  else
+    let sc = A.size ch in
+    let rec groups = function
+      | [] -> []
+      | l -> take sc l :: groups (drop sc l)
+    in
+    let+ reads =
+      Delayed.all (List.map (fun g -> decode_int g ch) (groups cs))
+    in
+    List.fold_right
+      (fun r acc ->
+        match (r, acc) with
+        | _, None -> None
+        | RInt v, Some l -> Some (v :: l)
+        | RPtr p, Some l -> Some (p :: l)
+        | (RFloat _ | RUndef), Some _ -> None)
+      reads (Some [])
+
+(** An array at [ch] read off a node [w] bytes wide, up to cells
+    ([Zero_Node.sarray_payload_c] under [sarray_branches_by], the OX reading): a
+    run at [ch], or a merge of runs and dividing zeros, gives its list
+    ([array_vals]); otherwise, at a literal width, its cells read at [ch]
+    ([scells_array_c]). Zeros on their own are read as a run of zero values only
+    through their cells, at a literal width ([sarray_payload] refuses them,
+    [scells_array_c] reads them). *)
+let consume_array (t : t) ~(w : Expr.t) (ch : Chunk.t) :
+    (Expr.t list, decline) DR.t =
+  let through_cells () =
+    match A.lit_int_opt w with
+    | None ->
+        decline "Node.consume: an array read through cells at a symbolic width"
+    | Some wn -> (
+        if wn mod A.size ch <> 0 then
+          decline
+            "Node.consume: an array whose width is no multiple of its chunk"
+        else if A.is_float_chunk ch then
+          match t with
+          | Zeros ->
+              ok
+                [
+                  Expr.EList
+                    (List.init (wn / A.size ch) (fun _ -> zero_of_chunk ch));
+                ]
+          | _ -> decline "Node.consume: a float array read through cells"
+        else
+          let** cs = cells t ~w wn in
+          let* els = elements_of_cells cs ch in
+          match els with
+          | Some l -> ok [ Expr.EList l ]
+          | None ->
+              decline
+                "Node.consume: array over cells that decode to undefined \
+                 (undefined bytes, or pointer fragments that are no one \
+                 pointer)")
+  in
+  match t with
+  | Undef | Mixed -> undefined_decline "array"
+  | Zeros -> through_cells ()
+  | _ -> (
+      let* v = array_vals t ~w ch in
+      match v with
+      | Some xs -> ok [ xs ]
+      | None -> through_cells ())
+
+let consume (pred : Sigs.node_pred) (t : t) ~lo ~hi ~(ins : Expr.t list) :
+    (Expr.t list, decline) DR.t =
+  let w = Expr.Infix.(hi - lo) in
+  match (pred, ins) with
+  | Hole, [ _ ] -> (
+      match t with
+      | Undef -> ok []
+      | _ -> decline "Node.consume: undef over memory that is not all undefined"
+      )
+  | Zeros, [ _ ] -> (
+      match t with
+      | Zeros -> ok []
+      | _ -> decline "Node.consume: zeros over a node that is not a zeros node")
+  | Single, [ c ] -> (
+      match chunk_of_ins_expr c with
+      | Some ch -> consume_single t ~w ch
+      | None -> decline "Node.consume: single with no chunk name")
+  | Array, [ _; c ] -> (
+      match chunk_of_ins_expr c with
+      | Some ch -> consume_array t ~w ch
+      | None -> decline "Node.consume: array with no chunk name")
+  | _ -> decline "Node.consume: ill-formed ins"
+
+(* ------------------------------------------------------------------ *)
+(* Assertions                                                          *)
+(* ------------------------------------------------------------------ *)
+
+let gil_of_sval_undelayed v = fst (SVal.to_gil_expr_undelayed v)
+
+(** The resources a leaf over [\[lo, hi)] is, each with where it starts: a zeros
+    node is [zeros], an undefined one [undef], a single a [single] at its chunk,
+    an array an [array] of its count, and a merge its two pieces'. A summary
+    with no cells is no leaf and has none. *)
+let rec assertions (t : t) ~lo ~hi :
+    (Expr.t * Sigs.node_pred * Expr.t list * Expr.t list) list =
+  match t with
+  | Zeros -> [ (lo, Zeros, [ hi ], []) ]
+  | Undef -> [ (lo, Hole, [ hi ], []) ]
+  | Single { chunk; value } ->
+      [ (lo, Single, [ A.chunk_expr chunk ], [ gil_of_sval_undelayed value ]) ]
+  | Array { chunk; values } ->
+      let count = count_of Expr.Infix.(hi - lo) (A.size chunk) in
+      [ (lo, Array, [ count; A.chunk_expr chunk ], [ values ]) ]
+  | Merged { left; lwidth; right } ->
+      let mid = Expr.Infix.(lo + lwidth) in
+      assertions left ~lo ~hi:mid @ assertions right ~lo:mid ~hi
+  | Mixed ->
+      failwith
+        "Node.assertions: a summary of undefined and defined bytes is no leaf"
+
+(** The pure facts that go with [assertions]: the types of a single's value, and
+    the length of an array whose list is not literal. *)
+let rec assertions_others (t : t) ~lo ~hi : Asrt.atom list =
+  match t with
+  | Zeros | Undef | Mixed -> []
+  | Single { value; _ } -> (
+      match snd (SVal.to_gil_expr_undelayed value) with
+      | [] -> []
+      | tys -> [ Asrt.Types tys ])
+  | Array { chunk; values } -> (
+      match values with
+      | EList _ | Lit (LList _) -> []
+      | _ ->
+          let count = count_of Expr.Infix.(hi - lo) (A.size chunk) in
+          [ Asrt.Pure Expr.Infix.(Expr.list_length values == count) ])
+  | Merged { left; lwidth; right } ->
+      let mid = Expr.Infix.(lo + lwidth) in
+      assertions_others left ~lo ~hi:mid @ assertions_others right ~lo:mid ~hi
+
+(* ------------------------------------------------------------------ *)
+(* Variables and substitution                                          *)
+(* ------------------------------------------------------------------ *)
+
+let rec lvars = function
+  | Zeros | Undef | Mixed -> SS.empty
+  | Single { value; _ } -> NSVal.lvars value
+  | Array { values; _ } -> Expr.lvars values
+  | Merged { left; lwidth; right } ->
+      SS.union (lvars left) (SS.union (Expr.lvars lwidth) (lvars right))
+
+let rec alocs = function
+  | Zeros | Undef | Mixed -> SS.empty
+  | Single { value; _ } -> NSVal.alocs value
+  | Array { values; _ } -> Expr.alocs values
+  | Merged { left; lwidth; right } ->
+      SS.union (alocs left) (SS.union (Expr.alocs lwidth) (alocs right))
+
+let rec substitution ~le_subst = function
+  | (Zeros | Undef | Mixed) as t -> t
+  | Single { chunk; value } ->
+      Single { chunk; value = NSVal.substitution ~le_subst value }
+  | Array { chunk; values } -> Array { chunk; values = le_subst values }
+  | Merged { left; lwidth; right } ->
+      Merged
+        {
+          left = substitution ~le_subst left;
+          lwidth = le_subst lwidth;
+          right = substitution ~le_subst right;
+        }
+
+let rec is_concrete = function
+  | Zeros | Undef | Mixed -> true
+  | Single { value; _ } -> Expr.is_concrete (raw_of_sval value)
+  | Array { values; _ } -> Expr.is_concrete values
+  | Merged { left; lwidth; right } ->
+      is_concrete left && Expr.is_concrete lwidth && is_concrete right

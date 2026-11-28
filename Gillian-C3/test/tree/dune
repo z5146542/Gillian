@@ -1,0 +1,22 @@
+; Tests of the CSE block tree (C3gil_lib.Cse_states.BlockTree): test_tree
+; over a small node of literal positions, real_node_tree over the real node.
+
+(executables
+ (names test_tree real_node_tree)
+ (libraries
+  gillian
+  gillian.ppx_sat.runtime
+  c3gil_lib
+  ppx_deriving_yojson.runtime)
+ (preprocess
+  (pps gillian.ppx_sat ppx_deriving.std ppx_deriving_yojson)))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./test_tree.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./real_node_tree.exe)))

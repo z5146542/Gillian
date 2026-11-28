@@ -1,0 +1,12 @@
+#internal
+
+proc i__calloc(vnelem, velsiz) {
+      nelem := "i__alloc_size"(vnelem);
+      elsiz := "i__alloc_size"(velsiz);
+      sz := nelem i* elsiz;
+      bl := [mem_alloc](0i, sz);
+      b := l-nth(bl, 0i);
+      i := "i__init_to_zero"(b, 0i, sz);
+      ret := {{ b, 0i }};
+      return
+};

@@ -1,0 +1,380 @@
+#internal
+
+proc i__unop_longofint (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: ret := {{ "long", l-nth(i, 1i) }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+(* EXTERN_wrap(s, m, h, k) is s modulo m in [-h, m - h), for s + k >= 0
+   (External.ml). A long lies in [-2^63, 2^63) and an int in [-2^31, 2^31). *)
+proc i__unop_intoflong (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "long" ] ctn und;
+  ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 4294967296i, 2147483648i, 9223372039002259456i);
+       ret := {{ "int", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+(* A float converts to an integer by truncation, and a value outside the
+   integer type's range is undefined in C. The range is tested on the float.
+   EXTERN_ftoi (External.ml) truncates a literal; a symbolic float's truncation
+   is a fresh integer t bounded by it: t <= f < t + 1 when f >= 0, and
+   t - 1 < f <= t otherwise. *)
+proc i__unop_intoffloat (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "float" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-2147483649. < f) and (f < 2147483648.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       ret := {{ "int", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a float outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_intofsingle (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "single" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-2147483649. < f) and (f < 2147483648.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       ret := {{ "int", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a single outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_longofintu (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 4294967296i, 0i, 4294967296i);
+       ret := {{ "long", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_singleoflongu (i) {
+       goto [ l-nth(i, 0i) = "long" ] ctn und;
+  ctn: u := extern EXTERN_wrap(l-nth(i, 1i), 18446744073709551616i, 0i, 18446744073709551616i);
+       ret := {{ "single", as_num u }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_singleofint (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: ret := {{ "single", as_num l-nth(i, 1i) }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_singleoffloat (i) {
+       goto [ l-nth(i, 0i) = "float" ] ctn und;
+  ctn: ret := {{ "single", l-nth(i, 1i) }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_floatofsingle (i) {
+       goto [ l-nth(i, 0i) = "single" ] ctn und;
+  ctn: ret := {{ "float", l-nth(i, 1i) }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_longoffloat (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "float" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-9223372036854775808. <= f) and (f < 9223372036854775808.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       ret := {{ "long", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a float outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_longofsingle (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "single" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-9223372036854775808. <= f) and (f < 9223372036854775808.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       ret := {{ "long", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a single outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_longuofsingle (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "single" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-1. < f) and (f < 18446744073709551616.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       t := extern EXTERN_wrap(t, 18446744073709551616i, 9223372036854775808i, 9223372036854775808i);
+       ret := {{ "long", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a single outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_floatofint (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: ret := {{ "float", as_num l-nth(i, 1i) }};
+       return;
+  und: fail[cast]("Cannot use floatofint on something that is not an int")
+};
+
+proc i__unop_floatofintu (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: u := extern EXTERN_wrap(l-nth(i, 1i), 4294967296i, 0i, 4294967296i);
+       ret := {{ "float", as_num u }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_negl (i) {
+       goto [ l-nth(i, 0i) = "long" ] ctn und;
+  ctn: v := extern EXTERN_wrap(i- l-nth(i, 1i), 18446744073709551616i, 9223372036854775808i, 27670116110564327424i);
+       ret := {{ "long", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+(* EXTERN_wrap(s, m, h, k) is s modulo m in [-h, m - h), for s + k >= 0
+   (External.ml). An int lies in [-2^31, 2^31), so its negation lies in
+   (-2^31, 2^31] and k = 2^32 + 2^31 suffices; for the casts below,
+   k = 2^31 + h. *)
+proc i__unop_negint (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: v := extern EXTERN_wrap(i- l-nth(i, 1i), 4294967296i, 2147483648i, 6442450944i);
+       ret := {{ "int", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_cast8signed (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 256i, 128i, 2147483776i);
+       ret := {{ "int", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_cast8unsigned (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 256i, 0i, 2147483648i);
+       ret := {{ "int", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_cast16signed (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 65536i, 32768i, 2147516416i);
+       ret := {{ "int", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_cast16unsigned (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 65536i, 0i, 2147483648i);
+       ret := {{ "int", v }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_intuoffloat (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "float" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-1. < f) and (f < 4294967296.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       t := extern EXTERN_wrap(t, 4294967296i, 2147483648i, 2147483648i);
+       ret := {{ "int", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a float outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_intuofsingle (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "single" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-1. < f) and (f < 4294967296.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       t := extern EXTERN_wrap(t, 4294967296i, 2147483648i, 2147483648i);
+       ret := {{ "int", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a single outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_longuoffloat (i) {
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "float" ] ctn und;
+  ctn: f := l-nth(i, 1i);
+       goto [ (-1. < f) and (f < 18446744073709551616.) ] inr oor;
+  inr: c := extern EXTERN_ftoi(f);
+       goto [ l-nth(c, 0i) = "ok" ] lit sym;
+  lit: t := l-nth(c, 1i);
+       goto fin;
+  sym: t := fresh_svar();
+       assume_type (t, Int);
+       goto [ 0. <= f ] pos neg;
+  pos: assume (((as_num t) <= f) and (f < ((as_num t) + 1.)));
+       goto fin;
+  neg: assume ((((as_num t) - 1.) < f) and (f <= (as_num t)));
+  fin: skip;
+       t := extern EXTERN_wrap(t, 18446744073709551616i, 9223372036854775808i, 9223372036854775808i);
+       ret := {{ "long", t }};
+       return;
+  oor: fail[undefined_behaviour]("conversion of a float outside the range of the integer type");
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_singleofintu (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: u := extern EXTERN_wrap(l-nth(i, 1i), 4294967296i, 0i, 4294967296i);
+       ret := {{ "single", as_num u }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_floatoflong (i) {
+       goto [ l-nth(i, 0i) = "long" ] ctn und;
+  ctn: ret := {{ "float", as_num l-nth(i, 1i) }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_floatoflongu (i) {
+       goto [ l-nth(i, 0i) = "long" ] ctn und;
+  ctn: u := extern EXTERN_wrap(l-nth(i, 1i), 18446744073709551616i, 0i, 18446744073709551616i);
+       ret := {{ "float", as_num u }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_singleoflong (i) {
+       goto [ l-nth(i, 0i) = "long" ] ctn und;
+  ctn: ret := {{ "single", as_num l-nth(i, 1i) }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_notint (i) {
+       goto [ l-nth(i, 0i) = "int" ] ctn und;
+  ctn: ret := {{ "int", (i- l-nth(i, 1i)) i- 1i }};
+       return;
+  und: ret := undefined;
+       return
+};
+
+proc i__unop_notl (i) {
+       goto [ l-nth(i, 0i) = "long" ] ctn und;
+  ctn: ret := {{ "long", (i- l-nth(i, 1i)) i- 1i }};
+       return;
+  und: ret := undefined;
+       return
+};

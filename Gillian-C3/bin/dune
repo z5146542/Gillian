@@ -1,0 +1,5 @@
+(executable
+ (name gillian_c3)
+ (public_name gillian-c3)
+ (package gillian-c3)
+ (libraries c3gil_lib gillian))

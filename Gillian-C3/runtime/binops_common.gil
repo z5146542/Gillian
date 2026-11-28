@@ -1,0 +1,492 @@
+#internal
+
+proc i__binop_cmpl_le(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) i<= l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using long comparison operator for non-long elements")
+};
+
+proc i__binop_cmpl_lt(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) i< l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using long comparison operator for non-long elements")
+};
+
+proc i__binop_cmpl_ge(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: ret := "i__value_of_bool"(not (l-nth(v1, 1i) i< l-nth(v2, 1i)));
+        return;
+  unde: fail[comparison]("Using long comparison operator for non-long elements")
+};
+
+proc i__binop_cmpl_eq(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) = l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using long comparison operator for non-long elements")
+};
+
+proc i__binop_cmpl_ne(v1, v2) {
+      ir := "i__binop_cmpl_eq"(v1, v2);
+      ret := "i__neg_bool_value"(ir);
+      return
+};
+
+proc i__binop_cmpu_gt(v1, v2) {
+      ir := "i__binop_cmpu_le"(v1, v2);
+      ret := "i__neg_bool_value"(ir);
+      return
+};
+
+proc i__binop_cmpfs_ge(v1, v2) {
+        goto [ l-nth(v1, 0i) = "single" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "single" ] blon unde;
+  blon: ret := "i__value_of_bool"(not (l-nth(v1, 1i) < l-nth(v2, 1i)));
+        return;
+  unde: fail[comparison]("Using single comparison operator for non-single elements")
+};
+
+proc i__binop_cmpfs_le(v1, v2) {
+        goto [ l-nth(v1, 0i) = "single" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "single" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) <= l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using single comparison operator for non-single elements")
+};
+
+proc i__binop_cmpu_ne(v1, v2) {
+        ir := "i__binop_cmpu_eq"(v1, v2);
+        ret := "i__neg_bool_value"(ir);
+        return
+};
+
+proc i__binop_cmplu_ne(v1, v2) {
+      ir := "i__binop_cmplu_eq"(v1, v2);
+      ret := "i__neg_bool_value"(ir);
+      return
+};
+
+proc i__binop_cmp_gt(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) i> l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using int comparison operator for non-int elements")
+};
+
+proc i__binop_cmp_ge(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) i>= l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using int comparison operator for non-int elements")
+};
+
+proc i__binop_cmp_le(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) i<= l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using int comparison operator for non-int elements")
+};
+
+proc i__binop_cmp_lt(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) i< l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using int comparison operator for non-int elements")
+};
+
+proc i__binop_cmp_eq(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v1, 1i) = l-nth(v2, 1i));
+        return;
+  unde: fail[comparison]("Using int comparison operator for non-int elements")
+};
+
+proc i__binop_cmp_ne(v1, v2) {
+        ir := "i__binop_cmp_eq"(v1, v2);
+        ret := "i__neg_bool_value"(ir);
+        return
+};
+
+(* EXTERN_wrap(s, m, h, k) is s modulo m in [-h, m - h), for s + k >= 0
+   (External.ml). The product of two longs lies in [-2^126, 2^126]. *)
+proc i__binop_mull(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: v := extern EXTERN_wrap(l-nth(v1, 1i) i* l-nth(v2, 1i), 18446744073709551616i, 9223372036854775808i, 85070591730234615875067023894796828672i);
+        ret := {{ "long", v }};
+        return;
+  unde: fail[operator]("Using *l operator for non-long elements")
+};
+
+proc i__binop_divlu(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: goto [ l-nth(v2, 1i) = 0i ] dz nz;
+  nz:   x := extern EXTERN_wrap(l-nth(v1, 1i), 18446744073709551616i, 0i, 18446744073709551616i);
+        y := extern EXTERN_wrap(l-nth(v2, 1i), 18446744073709551616i, 0i, 18446744073709551616i);
+        v := extern EXTERN_wrap(x i/ y, 18446744073709551616i, 9223372036854775808i, 9223372036854775808i);
+        ret := {{ "long", v }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  unde: fail[operator]("Using /lu operator for non-long elements")
+};
+
+proc i__binop_divl(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: x := l-nth(v1, 1i);
+        y := l-nth(v2, 1i);
+        goto [ y = 0i ] dz nz;
+  nz:   goto [ (x = -9223372036854775808i) and (y = -1i) ] dov ok;
+  ok:   goto [ 0i i<= x ] xp xn;
+  xp:   goto [ 0i i< y ] pp pn;
+  pp:   ret := {{ "long", x i/ y }};
+        return;
+  pn:   ret := {{ "long", i- (x i/ (i- y)) }};
+        return;
+  xn:   goto [ 0i i< y ] np nn;
+  np:   ret := {{ "long", i- ((i- x) i/ y) }};
+        return;
+  nn:   ret := {{ "long", (i- x) i/ (i- y) }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  dov:  fail[undefined_behaviour]("signed division overflow: the minimum divided by -1");
+  unde: fail[operator]("Using /l operator for non-long elements")
+};
+
+proc i__binop_modlu(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: goto [ l-nth(v2, 1i) = 0i ] dz nz;
+  nz:   x := extern EXTERN_wrap(l-nth(v1, 1i), 18446744073709551616i, 0i, 18446744073709551616i);
+        y := extern EXTERN_wrap(l-nth(v2, 1i), 18446744073709551616i, 0i, 18446744073709551616i);
+        v := extern EXTERN_wrap(x i% y, 18446744073709551616i, 9223372036854775808i, 9223372036854775808i);
+        ret := {{ "long", v }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  unde: fail[operator]("Using %lu operator for non-long elements")
+};
+
+proc i__binop_mod(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: x := l-nth(v1, 1i);
+        y := l-nth(v2, 1i);
+        goto [ y = 0i ] dz nz;
+  nz:   goto [ (x = -2147483648i) and (y = -1i) ] dov ok;
+  ok:   goto [ 0i i<= x ] xp xn;
+  xp:   goto [ 0i i< y ] pp pn;
+  pp:   ret := {{ "int", x i% y }};
+        return;
+  pn:   ret := {{ "int", x i% (i- y) }};
+        return;
+  xn:   goto [ 0i i< y ] np nn;
+  np:   ret := {{ "int", i- ((i- x) i% y) }};
+        return;
+  nn:   ret := {{ "int", i- ((i- x) i% (i- y)) }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  dov:  fail[undefined_behaviour]("signed division overflow: the minimum divided by -1");
+  unde: fail[operator]("Using i% operator for non-int elements")
+};
+
+proc i__binop_mulfs(v1, v2) {
+        goto [ l-nth(v1, 0i) = "single" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "single" ] blon unde;
+  blon: ret := {{ "single", l-nth(v1, 1i) * l-nth(v2, 1i) }};
+        return;
+  unde: fail[operator]("Using *s operator for non-long elements")
+};
+
+(* EXTERN_wrap(s, m, h, k) is s modulo m in [-h, m - h), for s + k >= 0
+   (External.ml). The product of two ints lies in [-2^62, 2^62]. *)
+proc i__binop_mul(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: v := extern EXTERN_wrap(l-nth(v1, 1i) i* l-nth(v2, 1i), 4294967296i, 2147483648i, 4611686020574871552i);
+        ret := {{ "int", v }};
+        return;
+  unde: fail[operator]("Using i* operator for non-int elements")
+};
+
+proc i__binop_xor(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: r := extern EXTERN_bitwise("xor", l-nth(v1, 1i), l-nth(v2, 1i), 32i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "int", l-nth(r, 1i) }};
+        return;
+  uns:  fail[unsupported]("^ on symbolic operands, other than & with a mask 2^k - 1");
+  unde: fail[operator]("Using ^ operator for non-int elements")
+};
+
+(* Division and remainder truncate, as C's. GIL's concrete i/ and i% truncate
+   and the solver's are Euclidean; the two agree on non-negative operands, so
+   the signed forms branch on the signs and divide magnitudes, and the unsigned
+   forms divide the unsigned readings (EXTERN_wrap with h = 0, External.ml). A
+   zero divisor, and the minimum divided by -1, are undefined in C. *)
+proc i__binop_div(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: x := l-nth(v1, 1i);
+        y := l-nth(v2, 1i);
+        goto [ y = 0i ] dz nz;
+  nz:   goto [ (x = -2147483648i) and (y = -1i) ] dov ok;
+  ok:   goto [ 0i i<= x ] xp xn;
+  xp:   goto [ 0i i< y ] pp pn;
+  pp:   ret := {{ "int", x i/ y }};
+        return;
+  pn:   ret := {{ "int", i- (x i/ (i- y)) }};
+        return;
+  xn:   goto [ 0i i< y ] np nn;
+  np:   ret := {{ "int", i- ((i- x) i/ y) }};
+        return;
+  nn:   ret := {{ "int", (i- x) i/ (i- y) }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  dov:  fail[undefined_behaviour]("signed division overflow: the minimum divided by -1");
+  unde: fail[operator]("Using /lu operator for non-int elements")
+};
+
+(* EXTERN_bitwise (External.ml) computes two literals, and an & with a
+   literal mask -1, 0 or 2^k - 1; it declines anything else, which the solver
+   cannot express. *)
+proc i__binop_and(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: r := extern EXTERN_bitwise("and", l-nth(v1, 1i), l-nth(v2, 1i), 32i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "int", l-nth(r, 1i) }};
+        return;
+  uns:  fail[unsupported]("& on symbolic operands, other than & with a mask 2^k - 1");
+  unde: fail[operator]("Using & operator for non-int elements")
+};
+
+proc i__binop_or(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: r := extern EXTERN_bitwise("or", l-nth(v1, 1i), l-nth(v2, 1i), 32i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "int", l-nth(r, 1i) }};
+        return;
+  uns:  fail[unsupported]("| on symbolic operands, other than & with a mask 2^k - 1");
+  unde: fail[operator]("Using | operator for non-int elements")
+};
+
+(* A shift amount outside [0, width) is undefined in C. EXTERN_shift
+   (External.ml) computes the shift for a literal amount and declines a
+   symbolic one. *)
+proc i__binop_shl(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< 32i) ] amt oor;
+  amt:  r := extern EXTERN_shift("shl", l-nth(v1, 1i), l-nth(v2, 1i), 32i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "int", l-nth(r, 1i) }};
+        return;
+  oor:  fail[undefined_behaviour]("shift amount outside [0, 32)");
+  uns:  fail[unsupported]("shift by a symbolic amount");
+  unde: fail[operator]("Using << operator for non-int elements")
+};
+
+proc i__binop_shr(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< 32i) ] amt oor;
+  amt:  r := extern EXTERN_shift("shr", l-nth(v1, 1i), l-nth(v2, 1i), 32i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "int", l-nth(r, 1i) }};
+        return;
+  oor:  fail[undefined_behaviour]("shift amount outside [0, 32)");
+  uns:  fail[unsupported]("shift by a symbolic amount");
+  unde: fail[operator]("Using >> operator for non-int elements")
+};
+
+proc i__binop_shru(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< 32i) ] amt oor;
+  amt:  r := extern EXTERN_shift("shru", l-nth(v1, 1i), l-nth(v2, 1i), 32i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "int", l-nth(r, 1i) }};
+        return;
+  oor:  fail[undefined_behaviour]("shift amount outside [0, 32)");
+  uns:  fail[unsupported]("shift by a symbolic amount");
+  unde: fail[operator]("Using >>> operator for non-int elements")
+};
+
+proc i__binop_andl(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: r := extern EXTERN_bitwise("and", l-nth(v1, 1i), l-nth(v2, 1i), 64i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "long", l-nth(r, 1i) }};
+        return;
+  uns:  fail[unsupported]("&l on symbolic operands, other than & with a mask 2^k - 1");
+  unde: fail[operator]("Using &l operator for non-long elements")
+};
+
+proc i__binop_shrlu(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< 64i) ] amt oor;
+  amt:  r := extern EXTERN_shift("shru", l-nth(v1, 1i), l-nth(v2, 1i), 64i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "long", l-nth(r, 1i) }};
+        return;
+  oor:  fail[undefined_behaviour]("shift amount outside [0, 64)");
+  uns:  fail[unsupported]("shift by a symbolic amount");
+  unde: fail[operator]("Using >>lu operator for non-long elements")
+};
+
+proc i__binop_shll(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< 64i) ] amt oor;
+  amt:  r := extern EXTERN_shift("shl", l-nth(v1, 1i), l-nth(v2, 1i), 64i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "long", l-nth(r, 1i) }};
+        return;
+  oor:  fail[undefined_behaviour]("shift amount outside [0, 64)");
+  uns:  fail[unsupported]("shift by a symbolic amount");
+  unde: fail[operator]("Using <<l operator for non-long elements")
+};
+
+proc i__binop_orl(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: r := extern EXTERN_bitwise("or", l-nth(v1, 1i), l-nth(v2, 1i), 64i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "long", l-nth(r, 1i) }};
+        return;
+  uns:  fail[unsupported]("|l on symbolic operands, other than & with a mask 2^k - 1");
+  unde: fail[operator]("Using |l operator for non-long elements")
+};
+
+proc i__binop_xorl(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: r := extern EXTERN_bitwise("xor", l-nth(v1, 1i), l-nth(v2, 1i), 64i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "long", l-nth(r, 1i) }};
+        return;
+  uns:  fail[unsupported]("^l on symbolic operands, other than & with a mask 2^k - 1");
+  unde: fail[operator]("Using ^l operator for non-long elements")
+};
+
+proc i__binop_addf(v1, v2) {
+        goto [ l-nth(v1, 0i) = "float" ] lint unde;
+  lint: goto [ l-nth(v2, 0i) = "float" ] bint unde;
+  bint: ret := {{ "float", l-nth(v1, 1i) + l-nth(v2, 1i) }};
+        return;
+  unde: ret := undefined;
+        return
+};
+
+proc i__binop_divf(v1, v2) {
+        goto [ l-nth(v1, 0i) = "float" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "float" ] blon unde;
+        assert (! (l-nth(v2, 1i) == 0i));
+  blon: ret := {{ "float", l-nth(v1, 1i) / l-nth(v2, 1i) }};
+        return;
+  unde: fail[operator]("Using /f operator for non-float elements")
+};
+
+proc i__binop_addfs(v1, v2) {
+        goto [ l-nth(v1, 0i) = "single" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "single" ] blon unde;
+        assert (! (l-nth(v2, 1i) == 0i));
+  blon: ret := {{ "single", l-nth(v1, 1i) + l-nth(v2, 1i) }};
+        return;
+  unde: fail[operator]("Using +s operator for non-single elements")
+};
+
+proc i__binop_subfs(v1, v2) {
+        goto [ l-nth(v1, 0i) = "single" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "single" ] blon unde;
+        assert (! (l-nth(v2, 1i) == 0i));
+  blon: ret := {{ "single", l-nth(v1, 1i) - l-nth(v2, 1i) }};
+        return;
+  unde: fail[operator]("Using -s operator for non-single elements")
+};
+
+proc i__binop_modl(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: x := l-nth(v1, 1i);
+        y := l-nth(v2, 1i);
+        goto [ y = 0i ] dz nz;
+  nz:   goto [ (x = -9223372036854775808i) and (y = -1i) ] dov ok;
+  ok:   goto [ 0i i<= x ] xp xn;
+  xp:   goto [ 0i i< y ] pp pn;
+  pp:   ret := {{ "long", x i% y }};
+        return;
+  pn:   ret := {{ "long", x i% (i- y) }};
+        return;
+  xn:   goto [ 0i i< y ] np nn;
+  np:   ret := {{ "long", i- ((i- x) i% y) }};
+        return;
+  nn:   ret := {{ "long", i- ((i- x) i% (i- y)) }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  dov:  fail[undefined_behaviour]("signed division overflow: the minimum divided by -1");
+  unde: fail[operator]("Using %l operator for non-long elements")
+};
+
+proc i__binop_divu(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ l-nth(v2, 1i) = 0i ] dz nz;
+  nz:   x := extern EXTERN_wrap(l-nth(v1, 1i), 4294967296i, 0i, 4294967296i);
+        y := extern EXTERN_wrap(l-nth(v2, 1i), 4294967296i, 0i, 4294967296i);
+        v := extern EXTERN_wrap(x i/ y, 4294967296i, 2147483648i, 2147483648i);
+        ret := {{ "int", v }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  unde: fail[operator]("Using /u operator for non-int elements")
+};
+
+proc i__binop_modu(v1, v2) {
+        goto [ l-nth(v1, 0i) = "int" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ l-nth(v2, 1i) = 0i ] dz nz;
+  nz:   x := extern EXTERN_wrap(l-nth(v1, 1i), 4294967296i, 0i, 4294967296i);
+        y := extern EXTERN_wrap(l-nth(v2, 1i), 4294967296i, 0i, 4294967296i);
+        v := extern EXTERN_wrap(x i% y, 4294967296i, 2147483648i, 2147483648i);
+        ret := {{ "int", v }};
+        return;
+  dz:   fail[undefined_behaviour]("division by zero");
+  unde: fail[operator]("Using %u operator for non-int elements")
+};
+
+proc i__binop_shrl(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "int" ] blon unde;
+  blon: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< 64i) ] amt oor;
+  amt:  r := extern EXTERN_shift("shr", l-nth(v1, 1i), l-nth(v2, 1i), 64i);
+        goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res:  ret := {{ "long", l-nth(r, 1i) }};
+        return;
+  oor:  fail[undefined_behaviour]("shift amount outside [0, 64)");
+  uns:  fail[unsupported]("shift by a symbolic amount");
+  unde: fail[operator]("Using >>l operator for non-long elements")
+};
+
+proc i__binop_cmpl_gt(v1, v2) {
+        goto [ l-nth(v1, 0i) = "long" ] llon unde;
+  llon: goto [ l-nth(v2, 0i) = "long" ] blon unde;
+  blon: ret := "i__value_of_bool"(l-nth(v2, 1i) i< l-nth(v1, 1i));
+        return;
+  unde: fail[comparison]("Using long comparison operator for non-long elements")
+};
