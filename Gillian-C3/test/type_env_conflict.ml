@@ -57,7 +57,8 @@ let outcome ?(vars = []) d =
 let () =
   let b0 = lv "#b0" and b1 = lv "#b1" and x = lv "#x" in
   let bytes =
-    N.Array { chunk = Mint8unsigned; values = Expr.EList [ b0; b1 ] }
+    N.Array
+      { chunk = Mint8unsigned; values = Expr.EList [ b0; b1 ]; ranged = false }
   in
   (* aws_byte_cursor_read_be16: two bytes of unknown kind read at int16 *)
   check "two untyped bytes loaded at int16unsigned"
@@ -69,21 +70,26 @@ let () =
     "3 branches; every branch converts; caller's environment: []"
     (outcome ~vars:[ "#b0" ]
        (N.load
-          (N.Array { chunk = Mint8unsigned; values = Expr.EList [ b0 ] })
+          (N.Array
+             {
+               chunk = Mint8unsigned;
+               values = Expr.EList [ b0 ];
+               ranged = false;
+             })
           ~lo:(i 0) ~hi:(i 1) ~chunk:Mint8unsigned));
   (* an element of unknown kind at the pointer chunk, loaded whole *)
   check "an untyped int64 element loaded at int64"
     "3 branches; every branch converts; caller's environment: []"
     (outcome ~vars:[ "#x" ]
        (N.load
-          (N.Array { chunk = Mint64; values = Expr.EList [ x ] })
+          (N.Array { chunk = Mint64; values = Expr.EList [ x ]; ranged = false })
           ~lo:(i 0) ~hi:(i 8) ~chunk:Mint64));
   (* the same element consumed as a single *)
   check "an untyped int64 element consumed as single(int64)"
     "2 branches; every branch converts; caller's environment: []"
     (outcome ~vars:[ "#x" ]
        (N.consume Single
-          (N.Array { chunk = Mint64; values = Expr.EList [ x ] })
+          (N.Array { chunk = Mint64; values = Expr.EList [ x ]; ranged = false })
           ~lo:(i 0) ~hi:(i 8)
           ~ins:[ Expr.string "int64" ]))
 

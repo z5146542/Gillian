@@ -148,7 +148,10 @@ let () =
       (run
          (N.merge ~left:ptr_node ~lo:(i 0) ~mid:(i 8) ~right:int_node ~hi:(i 16)))
   in
-  let ptr_int = N.Array { chunk = int64; values = Expr.EList [ ptr 3; i 5 ] } in
+  let ptr_int =
+    N.Array
+      { chunk = int64; values = Expr.EList [ ptr 3; i 5 ]; ranged = false }
+  in
   check "merge_ptr_int (:75)" (merged = [ ptr_int ]);
   check "merge_ptr_int_array (:85)"
     (N.assertions ptr_int ~lo:(i 0) ~hi:(i 16)
@@ -171,6 +174,7 @@ let () =
       {
         chunk = int8u;
         values = Expr.EList (List.init (b - a) (fun k -> frag (a + k)));
+        ranged = false;
       }
   in
   check "split_ptr_3 (:176)"
@@ -181,7 +185,12 @@ let () =
     (values
        (run
           (N.load
-             (N.Array { chunk = int8u; values = Expr.EList [ frag 0 ] })
+             (N.Array
+                {
+                  chunk = int8u;
+                  values = Expr.EList [ frag 0 ];
+                  ranged = false;
+                })
              ~lo:(i 0) ~hi:(i 1) ~chunk:int8u))
     = [ Ok undef ]);
   (* rejoined, the fragments read back as the pointer (rejoin_ptr, :207) *)
@@ -210,6 +219,7 @@ let () =
                 [
                   frag 1; frag 0; frag 2; frag 3; frag 4; frag 5; frag 6; frag 7;
                 ];
+            ranged = false;
           })
        int64 8
     = [ Ok undef ])
@@ -228,7 +238,7 @@ let () =
   let bs =
     run ~types:ints (N.produce Array ~lo:slo ~ins:[ i 2; i64 ] ~outs:[ edk ])
   in
-  let fixed = N.Array { chunk = int64; values = edk } in
+  let fixed = N.Array { chunk = int64; values = edk; ranged = false } in
   check "produce_fixed (:241): leaf and end" (values bs = [ (fixed, s 16) ]);
   check
     "produce_fixed (:241): the length (the per-element kind is read per branch)"
@@ -297,7 +307,9 @@ let () =
     = [ Ok [] ]);
   (* split_fixed (:362), consume_fixed_elem (:371, OX :755) *)
   let e0 = Expr.list_nth edk 0 and e1 = Expr.list_nth edk 1 in
-  let el e = N.Array { chunk = int64; values = Expr.EList [ e ] } in
+  let el e =
+    N.Array { chunk = int64; values = Expr.EList [ e ]; ranged = false }
+  in
   check "split_fixed (:362)"
     (values (run ~types:ints (N.split fixed ~lo:slo ~hi:(s 16) ~at:(s 8)))
     = [ Ok (el e0, el e1) ]);
@@ -336,6 +348,7 @@ let () =
       {
         chunk = int64;
         values = Expr.list_sub ~lst:edk ~start:j ~size:Expr.Infix.(i 2 - j);
+        ranged = false;
       }
   in
   let facts1 = Expr.Infix.(o == s 8) :: facts in
@@ -383,7 +396,12 @@ let () =
        (values
           (run
              (N.consume Zeros
-                (N.Array { chunk = int8u; values = Expr.EList [ i 0; i 0 ] })
+                (N.Array
+                   {
+                     chunk = int8u;
+                     values = Expr.EList [ i 0; i 0 ];
+                     ranged = false;
+                   })
                 ~lo:(i 0) ~hi:(i 2)
                 ~ins:[ i 2 ]))))
 
@@ -426,7 +444,9 @@ let () =
    kind consumed as a single *)
 let () =
   let e = lv "#e" in
-  let el ch = N.Array { chunk = ch; values = Expr.EList [ e ] } in
+  let el ch =
+    N.Array { chunk = ch; values = Expr.EList [ e ]; ranged = false }
+  in
   let r ch w =
     values
       (run
@@ -473,28 +493,33 @@ let () =
              ~ins:[ i 2; Expr.string "int8unsigned" ]))
     = [ Ok [ Expr.EList [ i 254; i 255 ] ] ]);
   let zeros8 =
-    N.Array { chunk = int8u; values = Expr.EList (List.init 8 (fun _ -> i 0)) }
+    N.Array
+      {
+        chunk = int8u;
+        values = Expr.EList (List.init 8 (fun _ -> i 0));
+        ranged = false;
+      }
   in
   check "long_of_zero_bytes (CellsChecks.v:76)"
     (values (run (N.consume Single zeros8 ~lo:(i 0) ~hi:(i 8) ~ins:[ i64 ]))
     = [ Ok [ tlong (i 0) ] ]);
   let sp = N.Single { chunk = int64; value = SV.Sptr ("$l_b", lv "#po") } in
-  check "frags_of_ptr (CellsChecks.v:106): eight fragment values"
-    (values
-       (run
-          (N.consume Array sp ~lo:(i 0) ~hi:(i 8)
-             ~ins:[ i 8; Expr.string "int8unsigned" ]))
-    = [
-        Ok
-          [
-            Expr.EList
-              (List.init 8 (fun k ->
-                   A.frag_value (Expr.EList [ loc; lv "#po" ]) (i k)));
-          ];
-      ]);
+  (* CellsChecks.v:106 reads the eight fragment values; an array at the byte
+     chunk holds integers in [0, 255], so it is not read over a pointer *)
+  check "frags_of_ptr (CellsChecks.v:106): no byte array over a pointer"
+    (match
+       values
+         (run
+            (N.consume Array sp ~lo:(i 0) ~hi:(i 8)
+               ~ins:[ i 8; Expr.string "int8unsigned" ]))
+     with
+    | [ r ] -> is_error r
+    | _ -> false);
   let b0 = lv "#b0" and b1 = lv "#b1" in
   let btypes = [ ("#b0", Type.IntType); ("#b1", Type.IntType) ] in
-  let two = N.Array { chunk = int8u; values = Expr.EList [ b0; b1 ] } in
+  let two =
+    N.Array { chunk = int8u; values = Expr.EList [ b0; b1 ]; ranged = false }
+  in
   check "int16_of_bytes (CellsChecks.v:138): the reassembly, wrapped"
     (all_entail ~types:btypes
        (N.consume Single two ~lo:(i 0) ~hi:(i 2)
@@ -542,7 +567,7 @@ let () =
   | [
    Ok
      ( N.Single { chunk = c; value = SV.SVint b },
-       N.Array { chunk = c'; values = Expr.EList rest } );
+       N.Array { chunk = c'; values = Expr.EList rest; ranged = false } );
   ] ->
       check "split of an int32 at 1: a byte, then three bytes at int8u"
         (Chunk.equal c int8u && Chunk.equal c' int8u
@@ -595,7 +620,7 @@ let () =
     && not (N.folds s32));
   (* an array beside zeros of symbolic width (vector.c's realloc) *)
   let w = lv "#w" in
-  let arr = N.Array { chunk = int32; values = lv "#xs" } in
+  let arr = N.Array { chunk = int32; values = lv "#xs"; ranged = false } in
   let joined =
     run
       ~types:[ ("#w", Type.IntType); ("#xs", Type.ListType) ]
@@ -612,13 +637,14 @@ let () =
             values =
               Expr.list_cat (lv "#xs")
                 (Expr.list_repeat (i 0) (Expr.BinOp (w, IDiv, i 4)));
+            ranged = false;
           };
       ])
 
 (* a cut inside one element of unknown kind: the element is kept as two slices
    and no kind is read (Zero_Node.sarr_split) *)
 let () =
-  let a = N.Array { chunk = int64; values = edk } in
+  let a = N.Array { chunk = int64; values = edk; ranged = false } in
   let e0 = Expr.list_nth edk 0 in
   let sl from len = N.Sliced { chunk = int64; elem = e0; from; len } in
   let bs = run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3)) in
@@ -642,6 +668,7 @@ let () =
                      {
                        chunk = int64;
                        values = Expr.EList [ Expr.list_nth edk 1 ];
+                       ranged = false;
                      };
                });
       check "a slice cut again: two slices of the element, one branch"
@@ -657,13 +684,16 @@ let () =
    and the merged leaf exports both of its resources *)
 let () =
   let e1 = Expr.list_nth edk 1 in
-  let a = N.Array { chunk = int64; values = Expr.EList [ ptr 3; e1 ] } in
+  let a =
+    N.Array { chunk = int64; values = Expr.EList [ ptr 3; e1 ]; ranged = false }
+  in
   let frag k = Expr.EList [ loc; i ((3 * 8) + k) ] in
   let frags a b =
     N.Array
       {
         chunk = int8u;
         values = Expr.EList (List.init (b - a) (fun k -> frag (a + k)));
+        ranged = false;
       }
   in
   match values (run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3))) with
@@ -677,18 +707,40 @@ let () =
                {
                  left = frags 3 8;
                  lwidth = i 5;
-                 right = N.Array { chunk = int64; values = Expr.EList [ e1 ] };
+                 right =
+                   N.Array
+                     {
+                       chunk = int64;
+                       values = Expr.EList [ e1 ];
+                       ranged = false;
+                     };
                });
+      (* the fragments are no resource, so the leaf exported is the same cut of
+         an integer's bytes *)
+      let a' =
+        N.Array
+          {
+            chunk = int64;
+            values = Expr.EList [ i 0x0102; e1 ];
+            ranged = false;
+          }
+      in
       check "the merged leaf's assertions: two resources, the second at 8"
-        (match N.assertions right ~lo:(i 3) ~hi:(i 16) with
-        | [ (s1, Sigs.Array, [ c1; ch1 ], _); (s2, Sigs.Array, [ c2; ch2 ], _) ]
-          ->
-            s1 = i 3
-            && s2 = i 8
-            && c1 = i 5
-            && c2 = i 1
-            && ch1 = A.chunk_expr int8u
-            && ch2 = A.chunk_expr int64
+        (match
+           values (run ~types:ints (N.split a' ~lo:(i 0) ~hi:(i 16) ~at:(i 3)))
+         with
+        | [ Ok (_, right') ] -> (
+            match N.assertions right' ~lo:(i 3) ~hi:(i 16) with
+            | [
+             (s1, Sigs.Array, [ c1; ch1 ], _); (s2, Sigs.Array, [ c2; ch2 ], _);
+            ] ->
+                s1 = i 3
+                && s2 = i 8
+                && c1 = i 5
+                && c2 = i 1
+                && ch1 = A.chunk_expr int8u
+                && ch2 = A.chunk_expr int64
+            | _ -> false)
         | _ -> false)
   | _ -> check "a cut inside a pointer element of an int64 array" false
 
@@ -739,12 +791,13 @@ let () =
     ~types:[ ("#x", Type.IntType) ];
   roundtrip "a pointer single" ptr_node (i 0) (i 8);
   roundtrip "an array of symbolic count"
-    (N.Array { chunk = int64; values = edk })
+    (N.Array { chunk = int64; values = edk; ranged = false })
     slo
     Expr.Infix.(slo + (i 8 * lv "#k"))
     ~types:ints;
   roundtrip "a byte array"
-    (N.Array { chunk = int8u; values = Expr.EList [ i 1; i 2; i 3 ] })
+    (N.Array
+       { chunk = int8u; values = Expr.EList [ i 1; i 2; i 3 ]; ranged = true })
     (i 0) (i 3)
 
 (* floats: the port's own single, the value at its chunk and undefined at
@@ -769,7 +822,9 @@ let () =
    branches per element (Ptr_Single.scells_decode) *)
 let () =
   let b0 = lv "#c0" and b1 = lv "#c1" in
-  let two = N.Array { chunk = int8u; values = Expr.EList [ b0; b1 ] } in
+  let two =
+    N.Array { chunk = int8u; values = Expr.EList [ b0; b1 ]; ranged = false }
+  in
   let bs = run (N.load two ~lo:(i 0) ~hi:(i 2) ~chunk:int16s) in
   check "two bytes of unknown kind read at int16: four kind assignments"
     (List.length bs = 4);
@@ -778,12 +833,21 @@ let () =
 
 (* cutting a leaf that is two pieces: at their boundary, and inside one *)
 let () =
-  let a = N.Array { chunk = int64; values = Expr.EList [ i 0x0102; i 7 ] } in
+  let a =
+    N.Array
+      { chunk = int64; values = Expr.EList [ i 0x0102; i 7 ]; ranged = false }
+  in
   match values (run (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3))) with
   | [ Ok (left, right) ] ->
       let b k = i ((0x0102 lsr (8 * k)) land 255) in
       check "a cut at 3 of an int64 array: three bytes on the left"
-        (left = N.Array { chunk = int8u; values = Expr.EList [ b 0; b 1; b 2 ] });
+        (left
+        = N.Array
+            {
+              chunk = int8u;
+              values = Expr.EList [ b 0; b 1; b 2 ];
+              ranged = false;
+            });
       check "the right side: five bytes, then the second value at int64"
         (right
         = N.Merged
@@ -793,6 +857,7 @@ let () =
                   {
                     chunk = int8u;
                     values = Expr.EList [ b 3; b 4; b 5; b 6; b 7 ];
+                    ranged = false;
                   };
               lwidth = i 5;
               right = N.Single { chunk = int64; value = SV.SVlong (i 7) };
@@ -805,6 +870,7 @@ let () =
                   {
                     chunk = int8u;
                     values = Expr.EList [ b 3; b 4; b 5; b 6; b 7 ];
+                    ranged = false;
                   },
                 N.Single { chunk = int64; value = SV.SVlong (i 7) } );
           ]);
@@ -812,12 +878,21 @@ let () =
         (values (run (N.split right ~lo:(i 3) ~hi:(i 16) ~at:(i 5)))
         = [
             Ok
-              ( N.Array { chunk = int8u; values = Expr.EList [ b 3; b 4 ] },
+              ( N.Array
+                  {
+                    chunk = int8u;
+                    values = Expr.EList [ b 3; b 4 ];
+                    ranged = false;
+                  },
                 N.Merged
                   {
                     left =
                       N.Array
-                        { chunk = int8u; values = Expr.EList [ b 5; b 6; b 7 ] };
+                        {
+                          chunk = int8u;
+                          values = Expr.EList [ b 5; b 6; b 7 ];
+                          ranged = false;
+                        };
                     lwidth = i 3;
                     right = N.Single { chunk = int64; value = SV.SVlong (i 7) };
                   } );
@@ -859,7 +934,7 @@ let () =
   let stored_both =
     List.filter_map
       (function
-        | Some (N.Array { chunk; values = Expr.EList [ a; b ] }, vs)
+        | Some (N.Array { chunk; values = Expr.EList [ a; b ]; _ }, vs)
           when Chunk.equal chunk int64 && a = x && b = y -> Some vs
         | _ -> None)
       bs
@@ -885,12 +960,13 @@ let () =
     = [ Asrt.Types [ (x, Type.IntType) ] ]);
   check "assertions_others of an array of symbolic list: its length"
     (N.assertions_others
-       (N.Array { chunk = int64; values = edk })
+       (N.Array { chunk = int64; values = edk; ranged = false })
        ~lo:(i 0) ~hi:(i 16)
     = [ Asrt.Pure (Expr.list_length edk == i 2) ]);
   check "assertions_others of a literal list: nothing"
     (N.assertions_others
-       (N.Array { chunk = int8u; values = Expr.EList [ i 1; i 2 ] })
+       (N.Array
+          { chunk = int8u; values = Expr.EList [ i 1; i 2 ]; ranged = false })
        ~lo:(i 0) ~hi:(i 2)
     = []);
   let al = N.Single { chunk = int64; value = SV.Sptr ("#loc_a", lv "#oo") } in
@@ -921,7 +997,13 @@ let () =
   let m =
     N.Merged
       {
-        left = N.Array { chunk = int8u; values = Expr.EList [ lv "#tx"; i 1 ] };
+        left =
+          N.Array
+            {
+              chunk = int8u;
+              values = Expr.EList [ lv "#tx"; i 1 ];
+              ranged = false;
+            };
         lwidth = lv "#tw";
         right = N.Zeros;
       }
@@ -932,7 +1014,12 @@ let () =
         (N.Merged
            {
              left =
-               N.Array { chunk = int8u; values = Expr.EList [ i 300; i 1 ] };
+               N.Array
+                 {
+                   chunk = int8u;
+                   values = Expr.EList [ i 300; i 1 ];
+                   ranged = false;
+                 };
              lwidth = i 2;
              right = N.Zeros;
            })
@@ -956,7 +1043,8 @@ let () =
       N.Mixed;
       ptr_node;
       int_node;
-      N.Array { chunk = int8u; values = Expr.EList [ i 1; lv "#j" ] };
+      N.Array
+        { chunk = int8u; values = Expr.EList [ i 1; lv "#j" ]; ranged = false };
       N.Merged { left = N.Zeros; lwidth = lv "#jw"; right = ptr_node };
       N.Single
         { chunk = Chunk.Mfloat64; value = SV.SVfloat (Expr.Lit (Num 2.5)) };
@@ -965,10 +1053,10 @@ let () =
   check "yojson round trip"
     (List.for_all (fun n -> N.of_yojson (N.to_yojson n) = Ok n) nodes)
 
-(* The long read over a byte array a spec gives with eight elements of
-   unknown kind: the kind assignment branches per element. Measured with no
-   facts on the elements, with a type fact on each, and with elements that are
-   eight typed variables. *)
+(* The long read over a byte array a spec gives with eight elements: the
+   elements of a produced byte array are integers in [0, 255], so the read tests
+   no kind. Measured with no facts on the elements, with a type fact on each,
+   and with elements that are eight typed variables. *)
 let () =
   let bytes = lv "#bytes" in
   let measure name ?(types = []) ?(facts = []) values_e =
@@ -1019,9 +1107,9 @@ let () =
       ~types:(List.init 8 (fun k -> (Fmt.str "#v%d" k, Type.IntType)))
       (Expr.EList vars)
   in
-  check "the kind assignment over eight untyped bytes: 2^8 assignments or more"
+  check "eight produced bytes read as a long: one branch"
     (match none with
-    | Some n -> n >= 256
+    | Some n -> n = 1
     | None -> false);
   check "with a type fact per element: one branch" (typed = Some 1);
   check "with typed variables: one branch" (tvars = Some 1)

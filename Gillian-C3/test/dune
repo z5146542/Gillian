@@ -24,6 +24,19 @@
  (action
   (run %{exe:type_env_conflict.exe})))
 
+; A specification's array at an integer chunk: the answers of the node layer
+; and of the block tree over it.
+
+(executable
+ (name ranged_arrays)
+ (modules ranged_arrays)
+ (libraries c3gil_lib gillian fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:ranged_arrays.exe})))
+
 ; Four behaviours of Gillian, over GillianCore alone; not part of runtest.
 
 (executable
