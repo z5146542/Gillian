@@ -21,6 +21,10 @@ dune build ./Gillian-C3 ./Gillian-C
 # an integer program, on each instance
 dune exec -- gillian-c  wpst Gillian-C3/examples/integers/<program>.c -l disabled
 dune exec -- gillian-c3 wpst Gillian-C3/examples/integers/<program>.c -l disabled
+
+# the verification program of 1.15, on each instance
+dune exec -- gillian-c  verify Gillian-C3/examples/findings/nullary_in_invariant.c -l disabled
+dune exec -- gillian-c3 verify Gillian-C3/examples/findings/nullary_in_invariant.c -l disabled
 ```
 
 Each program in `examples/integers/` asserts something C decides, said in its first comment.
@@ -59,6 +63,16 @@ records `#x : List` in it, and the second branch's fact then reduces to `false`.
 
 The second branch is satisfiable and is lost. In a symbolic run the shared environment is the
 state's own, so the type reaches every path the step returns.
+
+The shared environment can also end the run. **Measured** in the amazon suite's
+`aws_byte_cursor_read_be16`: a read of two untyped bytes splits on whether they are an
+integer's bytes or a pointer's. The integer branch learns `typeof (#b0 + #b1 * 256) == Int`,
+which records `#b0 : Int` and `#b1 : Int` in the environment; the pointer branch holds
+`#b1 : List` as a learned type. When the engine takes that branch back (`Pc.to_gpc`,
+`monadic/MonadicSMemory.ml:69`–`:74`) it adds the type, finds `Int`, and raises "Type_env
+update: Conflict". `test/type_env_conflict.ml` runs such a read through `Pc.to_gpc`. The port
+gives each branch of that split its own copy of the environment (`own_type_env`,
+`lib/cse_states/Node.ml`).
 
 ### 1.2 A learned disjunction over a variable's type keeps one side
 
@@ -166,6 +180,114 @@ The concrete evaluator computes `UnsignedRightShift` with `Z.shift_right`, as it
   (`combinators/MyMonadicSMemory.ml:106`), so a memory built on them ends a run on the first
   failed `assert` over memory unless it defines its own, as this instance does.
 
+### 1.10 A location the resolver cannot see becomes a fresh one, taken as distinct
+
+**Measured**, in the amazon suite's `aws_cryptosdk_hdr_clear`, on `gillian-c` and on this
+instance before it resolved locations by entailment.
+
+`Delayed.resolve_loc` follows direct equalities only (`engine/FOLogic/FOSolver.ml:289`–`:293`).
+Where it fails, the value reader and the map's index each allocate a fresh abstract location
+and learn that the expression equals it (`Gillian-C/lib/MonadicSVal.ml:97`–`:105`,
+`combinators/MyUtils.ml:140`–`:153`). Outside matching, two abstract locations are taken to be
+different. So a pointer whose location the path fixes only through two list equalities gets a
+second name, and once a simplification unifies the lists the path reduces to `false`.
+
+The header predicate of `hdr_clear` destructures three allocator pointers twice: once into a
+fresh pair, and once as the list element that another predicate equates with the allocator.
+
+- On this instance every one of the predicate's 32 definitions carried the contradiction, each
+  path vanished at the first call, and the procedure was reported verified (1.12).
+- `gillian-c`'s paths carry it too: after the unfold, one holds a fresh location equal to a
+  variable that the list equalities make the allocator's location. Its 18 paths pass because
+  none of its checks unifies the lists.
+
+The port asks whether the expression is entailed to be one of the locations the path names,
+before it falls back to a fresh one (`resolve_location`, `lib/cse_states/CseMemory.ml`).
+
+### 1.11 An entailment asked on a false path answers no
+
+**Read**, and **measured** in the amazon suite's `parse_edk`.
+
+`check_entailment` returns `false` when the simplified left side holds `false`
+(`engine/FOLogic/FOSolver.ml:167`–`:168`). A contradictory path entails everything, so on such
+a path `Delayed.entails`, `if%ent` and `match%ent` answer no.
+
+The answer is safe. But code that asks an entailment in order to keep a term simple takes the
+general term on a dead path, and nothing ends the path. The port's wrap of an offset at the
+block's boundary asked `0 <= o < 2^64` this way. On dead paths it wrote
+`((o mod 2^64) + 2^64) mod 2^64`, every later check simplified hundreds of facts over that
+term, and `parse_edk` passed 4 GB without an answer. The wrap now asks whether the offset can
+leave the range, a satisfiability check, which a false path answers with no
+(`may_leave_range`, `lib/cse_states/CseMemory.ml`); `parse_edk` then verifies in three minutes.
+
+### 1.12 A test with no path left is reported as verified
+
+**Read**, and **measured** in `aws_cryptosdk_hdr_clear` before 1.10's change.
+
+The verifier prints a marker for each path that reaches the end: `s`, `f`, or `v` where the
+postcondition's check returns no state, which it counts as a success (`verify/Verifier.ml:500`).
+A path that vanishes earlier prints nothing. When every path has vanished,
+`analyse_proc_results` prints "Vanished" and returns `Ok` (`:593`–`:596`), and the run exits 0.
+
+`hdr_clear` was reported so with all 32 of its paths gone, and so was a copy whose
+postcondition was broken on purpose. `gillian-c`'s own run of `aws_cryptosdk_hdr_parse` prints
+four `v` among its 214 markers.
+
+So a run that ends in "Success" says nothing without the number of paths expected. The amazon
+suite here counts a procedure as verified only when its paths are accounted for against
+Gillian-C's and a broken postcondition fails (`examples/amazon/PORT.md`).
+
+### 1.13 The matcher's retry drops the predicates it tried
+
+**Read**, and **measured** in the amazon suite's `aws_cryptosdk_enc_ctx_deserialize`.
+
+When a match misses a resource, the recovery picks a predicate to unfold and the match is
+retried. Each retry starts from the original state with every candidate already tried removed
+from it (`combinators/Abstraction.ml:581`–`:591`). Where the candidates had nothing to do with
+what was missing, the state loses them.
+
+In the measured run a loop invariant gave a local's two bytes by one predicate and the callee's
+precondition asked for them by another. The recovery tried the predicates of the five other
+locals first, and the call returned with none of them in the state.
+
+### 1.14 A recovery with nothing to unfold unfolds unrelated predicates
+
+**Read**, and **measured** in the same run.
+
+The first recovery strategy picks a predicate that mentions the values of the missing resource
+(`combinators/Abstraction.ml:462`–`:509`). The others choose by shape, for instance a predicate
+whose in-parameters are all literals (`:510`–`:556`). With the locals' predicates gone (1.13),
+every later miss fell to those: they unfolded the suite's recursive list predicates,
+`FirstProj` 911 times and `toUtf8PairMap` 305 times, and each unfolding splits the path. A
+match retries with fuel 10 (`engine/Abstraction/matching_walker.ml:780`), and the interpreter
+retries a failed action with fuel 10 per path
+(`engine/general_semantics/general/g_interpreter.ml:132`).
+
+The run made 561,000 satisfiability checks in 15 minutes without leaving the first iteration
+of its loop, where `gillian-c` makes 2,300 in the whole proof. With the invariant naming the
+predicate the callee asks for, the procedure verifies.
+
+### 1.15 A folded predicate without parameters is never found
+
+**Reproduced:** `examples/findings/nullary_in_invariant.c`, on both instances. The lookup was
+**read**.
+
+`Preds.consume_pred` looks for a folded predicate with `find_pred`, a fold over the candidates
+that starts from "none found, no in-parameter matched, no out matched" and keeps its
+accumulator once the ins and the known outs matched are as many as are wanted
+(`engine/Abstraction/Preds.ml:152`–`:176`, the test at `:159`). For a predicate with no
+in-parameter and no known out, both numbers are 0 from the start. The fold returns "none
+found" whatever the state holds.
+
+The program's loop invariant holds such a predicate, `P()`, beside one with two definitions.
+At the loop head the verifier reports "Missing predicate P(), and couldn't fold it": `P()` is
+in the state, the lookup misses it, and folding it from its definition needs the cell that the
+folded `P()` already holds. Without the two-definition predicate in the invariant the program
+verifies on both instances.
+
+The amazon suite met it in `aws_cryptosdk_hdr_parse`: its loop invariant held a two-case
+permission predicate beside `any_aws_last_error()`, and 120 paths failed at the loop head.
+
 ## 2. Gillian-C
 
 ### 2.1 Its integers are unbounded
@@ -201,6 +323,11 @@ bound in its precondition and verifies it with one (`examples/verification/READM
   return the length of any list. The sum wraps at `INT_MAX`.
 - `vector.c`'s `vector_new_capacity` allocates `sizeof(int) * capacity` bytes for any
   capacity. The product wraps at 64 bits, and the buffer is then smaller than specified.
+
+A third, smaller case: `examples/verification/checks/store_300_is_44.c` stores
+`(unsigned char)300` and states that the byte then holds 44. Without its `PERM` conjunct,
+which Gillian-C's logic does not have, `gillian-c` rejects it, and verifies it with 300 in
+place of 44.
 
 ### 2.2 Literals and `switch` labels lose their sign
 
@@ -295,6 +422,36 @@ of a global is not an error. The port allocates a global, which gives it its bou
 (`lib/SHeapTree.ml:1412`–`:1413`, `:1431`). The port keeps the test, so a points-to in its
 logic states that its pointer is aligned.
 
+### 2.14 Its memory is big-endian, and the amazon suite depends on it
+
+**Read**, and **measured** on `examples/amazon`.
+
+An integer read out of a byte array takes the first byte as the most significant, whatever
+the target's byte order (`decode_bytes_to_unsigned_int`, `lib/SHeapTree.ml:321`–`:335`, under
+"FIXME: This assumes big endian").
+
+`examples/amazon/base.h:7`–`:8` defines `aws_ntoh16` and `aws_ntoh32` as the identity, and the
+suite's postconditions state big-endian values, for instance `#b0 * 256 + #b1` for
+`aws_byte_cursor_read_be16`. The two agree only because the memory reads big-endian. On a
+little-endian memory the same code and specifications fail, so `gillian-c3` verifies the suite
+with `--big-endian` (`examples/amazon/PORT.md`).
+
+### 2.15 A `char` array is proved over memory that holds pointers
+
+**Measured** on `examples/amazon`, and **read**.
+
+The suite's lemma `array_list_content_pref_is_array` (`examples/amazon/array_list.c:29`)
+concludes `ARRAY(#data, char, #size, #something)` from a list of encrypted-data-key
+structures, each of which holds pointers. `gillian-c` checks its proof and reports success.
+
+Gillian-C also learns `[0, 255]` of each element of a `char` array it produces or reads
+(`SVArr.learn_chunk`, `lib/MonadicSVal.ml:373`; `lib/SHeapTree.ml:483`, `:891`). What the
+lemma's `#something` is over the pointers' cells was not traced.
+
+In this instance a `char` array does not describe a pointer's bytes, so the lemma is false and
+its proof fails. Only the proof of one other lemma applies it, and no procedure does
+(`examples/amazon/PORT.md`).
+
 ## 3. Not explained
 
 ### 3.1 A read at a symbolic index after `calloc` is slow on both instances
@@ -320,3 +477,15 @@ int main() {
   return 0;
 }
 ```
+
+### 3.2 `make string-bug` gives no answer on Gillian-C
+
+**Measured** on 2026-11-28. `Gillian-C/examples/amazon`'s `string-bug` target, which its README
+presents as a failing verification, printed no marker in 30 minutes on `gillian-c` and was
+stopped. `bugs/string.c` allocates 8 bytes more than `logic/StringStruct.gil` states. In a
+25-second sample of the run the procedure's body reaches its `return`; after it, the matching
+of the postcondition rewrites nested `l-sub` and `l+` terms that grow as it goes. Whether the
+run ends was not established.
+
+On `gillian-c3` the same target fails in under a second: consuming the string's bytes runs
+into the 8 undefined ones.
