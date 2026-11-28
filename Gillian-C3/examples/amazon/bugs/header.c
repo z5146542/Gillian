@@ -622,7 +622,7 @@ int aws_cryptosdk_hdr_parse(struct aws_cryptosdk_hdr *hdr,
             (#restEDKsAndRest == (#leftEDKs @ #restOfHeader)) * \
             (#EDKsAndRest == (#readEDKs @ #restEDKsAndRest)) * \
             (#cbptr == (#bptr p+ #readLength)) * \
-            PERM(#hdr, #hdr_level) * optPerm(#buffer, 1, #buf_level) * \
+            PERM(#hdr, #hdr_level) * PERM(#buffer, #buf_level) * \
             PERM(#cur, Freeable) * \
             ARRAY(#edkcptr, int16, 1, [#edk_count]) * PERM(#edkcptr, Freeable) * \
             writable_longs(#edktemp, 12) * PERM(#edktemp, Freeable)");

@@ -166,7 +166,7 @@ int aws_cryptosdk_enc_ctx_deserialize(struct aws_allocator *alloc,
                         #cbptr, #consumedLength, #consumedBuffer, #restEsLength, \
                         #consumedKeys, #consumedUtf8Keys, #restKeys, #consumedUtf8Elements, \
                         #consumedElements, #restElements, \
-                        #b1, #b2]] "
+                        #b1, #b2, #length_trash]] "
             // The allocator and error global variable
             "   default_allocator(#alloc) * \
                 any_aws_last_error() * "
@@ -212,7 +212,7 @@ int aws_cryptosdk_enc_ctx_deserialize(struct aws_allocator *alloc,
             // resource
             "(elem_count == [#l_ec, 2]) * ARRAY(ptr(#l_ec, 0), int16, 1, [ #elem_count ]) * \
             PERM(ptr(#l_ec, 0), Freeable) * \
-            writable_shorts(#lengthPtr, 1) * PERM(#lengthPtr, Freeable) * \
+            writable_memory(#lengthPtr, 2, #length_trash) * PERM(#lengthPtr, Freeable) * \
             (_res == [#l_res, 16]) * writable_longs(ptr(#l_res, 0), 2) * \
             PERM(ptr(#l_res, 0), Freeable) * \
             (_res__1 == [#l_res_1, 16]) * writable_longs(ptr(#l_res_1, 0), 2) * \

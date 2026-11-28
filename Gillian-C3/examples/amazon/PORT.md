@@ -27,7 +27,9 @@ things hold:
 - each case of its postcondition, broken on purpose by changing one value it states (a return
   value, a permission level), fails.
 
-The third matters because a path that ends without a result prints no marker.
+The third matters because a path that ends without a result prints no marker. The lemmas a
+procedure applies are checked separately ("Lemmas", below). No verified procedure applies a lemma
+that does not verify.
 
 ### Verified
 
@@ -40,28 +42,46 @@ Paths per test (`;` between tests), Gillian-C3 / Gillian-C:
 | `aws_cryptosdk_algorithm_ivlen` | 1; 1 / 1; 1 | |
 | `aws_cryptosdk_algorithm_taglen` | 1; 1 / 1; 1 | |
 | `aws_byte_buf_init` | 2 / 2 | |
+| `aws_string_destroy` | 1; 1 / 1; 1 | |
 | `aws_byte_cursor_advance` | 20 / 10 | the result slot, `writable_longs(#res, 2)`, is defined or undefined; every path splits in two where the result is copied into it |
 | `aws_byte_cursor_read_and_fill_buffer` | 10; 8 / 6 | one test per case of `optPerm` for the cursor's buffer. In each, Gillian-C's outcomes for each of the destination's two shapes (empty or full; see the restrictions below). When the cursor's buffer is `NULL` the cursor is empty, so there is no successful read: 8 |
 | `aws_string_new_from_array` | 2; 1 / 2 | a test for `bytes == NULL`, where only the empty string can be made |
+| `aws_byte_buf_clean_up` | 2; 4 / 1; 2 | the test with a `NULL` allocator has one extra path, where the buffer is a pointer: infeasible, and ruled out only by unfolding `valid_aws_byte_buf` (proof hints, below). In the other test, the path that releases the buffer splits by the buffer's shape: content empty, full, or partly full, since an empty `ARRAY` or `UNDEFS` owns nothing |
+| `aws_byte_cursor_read` | 7; 1; 5; 1 / 4 | one test per pair of `optPerm` cases. A `NULL` destination forces length 0, and a `NULL` buffer allows no successful read. Each read of length above 0 is taken once for a defined destination (`ARRAY`) and once for an undefined one (`UNDEFS`) |
+| `aws_byte_cursor_read_u8`, `_be16`, `_be32` | 3; 2 / 3 | the first test has Gillian-C's paths; the second, for a `NULL` cursor buffer, has only the two failing reads |
 | `aws_cryptosdk_hdr_clear` | 32 / 18 | `valid_aws_byte_buf` is `nounfold` (proof hints, below). The header predicate then has 32 definitions where Gillian-C's has 18; the 14 extra combine a buffer that is a pointer with a `NULL` allocator, which is infeasible and is ruled out only when `valid_aws_byte_buf` is unfolded |
+| `parse_edk` | 132 / 22 | Every path splits in two at `memset(edk, 0, 96)`, where `writable_longs(#edk, 12)` is defined or undefined. After that, each of the edk's three byte buffers takes one of three shapes where Gillian-C's takes two: empty, filled, or filled with a `NULL` buffer. The third is infeasible, and is ruled out only by unfolding `valid_aws_byte_buf`: it appears where `unfold_all valid_aws_byte_buf_ptr` splits the buffer field into a pointer or `NULL`. So 2 × 3^3 = 54 successful paths against 2^3 = 8, and 2 × 39 paths that end short of data against Gillian-C's 14: the same shapes, with the third beside every filled buffer |
+| `aws_cryptosdk_enc_ctx_deserialize` | 274; 128; 128 / 18; 2; 2 | The loop's locals (`length`, the four structure-return and cursor slots, `was_created`) are each stated by a predicate with a defined and an undefined case. Every path that leaves the function frees them, and each free unfolds its local's predicate, splitting the path once per local |
+
+Some broken postconditions give `v` on a path: its check returns no state, which Gillian counts
+as success. These are `aws_byte_buf_clean_up`'s path above with the `NULL` allocator, four paths
+of `aws_byte_cursor_read_and_fill_buffer` under its third case, and one path each of
+`aws_byte_cursor_read_u8`, `_be16` and `_be32` under their first case. Every such control still
+fails on its other paths. Only `aws_byte_buf_clean_up`'s `v` is explained (an infeasible path);
+the others are an open point. A `v` is not simply an infeasible path: the infeasible third path
+of `_u8`'s first test gives `f`.
 
 ### Not verified
 
-- **`aws_string_destroy`, `aws_byte_buf_clean_up`, `aws_byte_cursor_read`.** The body tests a
-  pointer against `NULL` that points into a block whose bound the specification does not own:
-  - `str->allocator` and `buf->allocator`, the allocator;
-  - `slice.ptr`, the cursor's buffer.
+- **`aws_cryptosdk_hdr_parse` runs to `Success`, and is not counted as verified.**
+  - Its first test ends in 304 `s` and 52 `v`, against Gillian-C's 210 `s` and 4 `v`. Its
+    second test, a `NULL` buffer, is `s s`.
+  - What is known of the 52 `v`:
+    - 4 are headers whose encrypted data keys are malformed (`Broken`), as Gillian-C's 4 may
+      be;
+    - 48 are complete headers, beside 16 successful ones. Of the 48, 32 are shown to hold the
+      iv's or the authentication tag's byte buffer with a positive capacity and a `NULL`
+      buffer: the infeasible state of the proof hints below, which the postcondition's
+      `header_struct` rules out. The other 16 are not classified.
+  - Each of its three postconditions, broken on purpose, fails, which partitions the first
+    test's 356 paths:
+    - the complete header's: 64 paths, the 16 `s` and the 48 `v` above;
+    - the incomplete header's: 150, and the second test's 2;
+    - the malformed header's: 138.
 
-  The memory answers such a test from the block's bound alone, and without the bound it fails
-  (`Valid_pointer_no_bound`).
-- **`aws_byte_cursor_read_u8`, `_be16`, `_be32`.** The postcondition states that each byte
-  read is a byte (`isByte`), which the cursor's `ARRAY` of `char` does not state: an `ARRAY`'s
-  elements carry no range. A byte of such an array may also be part of a pointer. A 16- or
-  32-bit read that meets one gives an undefined value.
-- **`parse_edk`.** It exceeds 4 GB of memory.
-- **`aws_cryptosdk_enc_ctx_deserialize`, `aws_cryptosdk_hdr_parse`.** They do not finish:
-  `aws_cryptosdk_enc_ctx_deserialize` exceeds 4 GB, and `aws_cryptosdk_hdr_parse` gives no
-  answer within nine minutes.
+    The 4 `v` of malformed encrypted data keys are `v` under every break. The last two
+    controls need more than 4 GB (5.3 GB and 5.6 GB).
+  - The extra paths are not accounted for command by command.
 
 ### `bugs/`
 
@@ -72,6 +92,35 @@ Paths per test (`;` between tests), Gillian-C3 / Gillian-C:
 | `header-bug` | Failure: "Couldn't assert (! ({{ "long", 0i }} == {{ "long", 0i }}))" on both paths of its first test, Gillian-C's error. Its second test, a `NULL` buffer, ends "Vanished" | the same error, on its one test |
 
 The `bugs/` files are Gillian-C's, with the edits this suite makes to the same specifications.
+
+## Lemmas
+
+`make lemma LEMMA=<name>` checks one lemma's proof. `--no-lemma-proof`, which every other target
+passes, checks the lemmas that have a proof and takes the others as stated.
+
+- **The 16 lemmas with a proof.** 15 verify with Gillian-C's paths:
+  `FirstProjAppendPair`, `FirstProjConcatSplit`, `FirstProjFunction`,
+  `FirstProjToUtf8MapPairCompat`, `InListToUtf8`, `ListToSetFunction`, `ListToSetUnion`,
+  `NotInListToUtf8`, `ProduceListToSet`, `UniqueConcatSplitNotInSuffix`,
+  `toUtf8PairMapAppendPair` (2 paths each), `edk_array_list_data_is_freeable` (1; 2),
+  `optBytesConcat` (4), `toUtf8PairMapInjective` (11), `valid_aws_byte_cursor_ptr_facts` (3).
+- **`array_list_content_pref_is_array` does not verify** (2 failing paths; Gillian-C: 2
+  successful).
+  - Its conclusion, `ARRAY(#data, char, #size, #something)` over a run of edk structures, is not
+    consumed: "an array read through cells at a symbolic width".
+  - At a literal width it would still fail: the structures hold pointers, and a `char` array's
+    elements are integers. A true statement would need a resource for a window of any content,
+    which this logic does not have.
+  - It is applied only by its own proof and by `edk_array_list_data_is_freeable`'s, so that
+    lemma verifies given it. No procedure applies either, and no verified procedure rests on
+    them.
+- **Taken as stated, without a proof** (as in Gillian-C): `toUtf8Injective`,
+  `CElementNonEmptyPositiveLength` (its proof is commented out), `CElementsShift`,
+  `IElementsShift`, `ElementsShift`, `IntegerLtPlusOneLe`, `DestructList`.
+  `empty_edk_array_list_is_valid` (`array_list.c`) is in a plain comment, so it is not a lemma.
+- **Axiomatic specifications, trusted** (as in Gillian-C): `aws_cryptosdk_edk_list_clear`,
+  `aws_array_list_ensure_capacity`, `aws_array_list_set_at`, `aws_array_list_push_back`,
+  `aws_hash_table_clear`, `aws_hash_table_put`.
 
 ## The edits, by cause
 
@@ -101,12 +150,19 @@ the main files (the copies in `bugs/` carry the same edits), predicate definitio
    - The postcondition gives it back.
    - A range that may be empty states `optPerm(pointer, least; level)` (`base.c`): the
      permission of the pointer's block, unless the pointer is `NULL`.
+   - A loop invariant states `PERM`, not `optPerm`, where the pointer is known not to be `NULL`
+     (`aws_cryptosdk_hdr_parse`'s buffer). An invariant holding a predicate with several cases
+     is not normalised, and in an unnormalised invariant a predicate without parameters
+     (`any_aws_last_error()`) cannot be matched.
 2. **Undefined memory.** An `ARRAY` does not describe undefined memory.
    - `writable_memory` has a case `UNDEFS(pointer, length)`.
    - `writable_longs`, `writable_ints` and `writable_shorts` (`base.c`) describe a slot that
      is defined or undefined. They replace `ARRAY(…, #trash)` for the result slot of
      `aws_byte_cursor_advance`, the edks of `parse_edk` and of the header's loop, and the
      locals of the encryption context's loop.
+   - A local that a loop passes to a callee is stated in the loop invariant by the predicate
+     that callee's precondition names. So `length` in `aws_cryptosdk_enc_ctx_deserialize` is
+     `writable_memory(#lengthPtr, 2, …)`, as `aws_byte_cursor_read_be16` asks.
    - `valid_aws_byte_buf`'s buffer is `MALLOCED(buffer, capacity)`, its content
      `ARRAY(buffer, char, length, content)`, and its tail
      `UNDEFS(buffer p+ length, capacity - length)`, which `malloc` leaves undefined.
@@ -140,5 +196,10 @@ the main files (the copies in `bugs/` carry the same edits), predicate definitio
 - **`valid_aws_byte_buf` is `nounfold`.**
   - *Cause:* the undefined tail (cause 2) multiplies the definitions of the header predicates
     that hold three byte buffers. The time to the first test goes from 88 s to 4.4 s.
-  - *Side effect:* the infeasible definitions of `aws_cryptosdk_hdr_clear`'s table row, also
-    seen as an extra path of `aws_byte_buf_clean_up`.
+  - *Side effect:* a byte buffer that is a pointer beside a `NULL` allocator, or a `NULL`
+    buffer of positive capacity, is ruled out only when `valid_aws_byte_buf` is unfolded. Such
+    infeasible states account for:
+    - `aws_cryptosdk_hdr_clear`'s 14 extra definitions;
+    - one extra path of `aws_byte_buf_clean_up`;
+    - `parse_edk`'s third buffer shape;
+    - at least 32 of `aws_cryptosdk_hdr_parse`'s `v` paths.
