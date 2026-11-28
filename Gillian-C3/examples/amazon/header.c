@@ -350,7 +350,7 @@ int parse_edk(struct aws_allocator *allocator, struct aws_cryptosdk_edk *edk,
             unfold CElement(#content, 2 + len #pid, 2, #rf1, #element_length - (2 + len #pid)) \
             [[bind #pinfo: #field, #rf2: #restFields]] \
         } else { \
-            unfold IElement(#content, #l1, 2) \
+            unfold IElement(#content, #l1, 2, #rf1, #rel1) \
             [[bind #l2: #fLength, #rf2: #restFList, #rel2: #restELength]] \
         }");
 
@@ -365,7 +365,7 @@ int parse_edk(struct aws_allocator *allocator, struct aws_cryptosdk_edk *edk,
         "if (#definition = `Complete`) { \
             unfold CElement(#content, 2 + len #pid + 2 + len #pinfo, 1, #rf2, #element_length - (2 + len #pid + 2 + len #pinfo)) [[bind #ctxt: #field]] \
         } else { \
-            unfold IElement(#content, #l1 + #l2, 1) \
+            unfold IElement(#content, #l1 + #l2, 1, #rf2, #rel2) \
         }");
     GILLIAN("unfold_all CElement");
     GILLIAN("unfold_all IElement");

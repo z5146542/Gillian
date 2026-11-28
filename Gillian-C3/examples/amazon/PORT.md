@@ -142,8 +142,3 @@ the main files (the copies in `bugs/` carry the same edits), predicate definitio
     that hold three byte buffers. The time to the first test goes from 88 s to 4.4 s.
   - *Side effect:* the infeasible definitions of `aws_cryptosdk_hdr_clear`'s table row, also
     seen as an extra path of `aws_byte_buf_clean_up`.
-- **`parse_edk`'s `unfold IElement(#content, #l1, 2)` and `unfold IElement(#content, #l1 + #l2,
-  1)`** give no out-parameters, where Gillian-C's give `#rf1, #rel1` and `#rf2, #rel2`.
-  - *Cause:* given out-parameters are compared with the predicate found by their syntax.
-  - *Engine message:* "Unfold of IElement: the out-parameter #rf1 was given, but the predicate
-    found has {{ }} there".
