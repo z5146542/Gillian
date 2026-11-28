@@ -240,15 +240,23 @@ module Make (B : Sigs.BLOCK) :
 
   let[@inline] produce pred (lvl, blk) insouts =
     let open Delayed.Syntax in
+    let level_shaped = function
+      | Expr.Lit (Int _) -> true
+      | Expr.Lit _ | Expr.EList _ | Expr.ESet _ -> false
+      | _ -> true
+    in
     match (pred, lvl, insouts) with
-    | Perm, None, [ q ] ->
+    | Perm, None, [ q ] when level_shaped q ->
         (* [ex_produce_res]: the level as given; the layer's relation reads it
            as a natural number *)
         let* () = Delayed.assume_types [ (q, Type.IntType) ] in
         Delayed.return ~learned:[ Expr.Infix.(Expr.zero_i <= q) ] (Some q, blk)
-    | Perm, Some _, _ -> Delayed.vanish ()
-    | Perm, None, _ ->
-        Fmt.failwith "PermLayer: perm takes one out, got %a"
+    | Perm, Some _, [ q ] when level_shaped q -> Delayed.vanish ()
+    | Perm, _, _ ->
+        (* A level is a number, never a permission's name: Gillian-C's
+           ["Freeable"] is ill-shaped here, and raises as an argument without
+           its predicate's shape does in Gillian-C ([fail_ungracefully]). *)
+        Fmt.failwith "PermLayer: perm takes one out, an integer level, got %a"
           Fmt.(Dump.list Expr.pp)
           insouts
     | Sub p, _, _ ->

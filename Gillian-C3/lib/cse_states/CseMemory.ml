@@ -107,6 +107,10 @@ module Make_with
 struct
   module Map = PMap.MakeOpen (I_Cons) (E)
 
+  (* The map's representation, for walking its entries; [Map.t] is
+     [I_Cons (E).t]. *)
+  module Entries = I_Cons (E)
+
   module Addition = struct
     type t = Map.t
     type action = Alloc | Alloc_global | Move
@@ -276,6 +280,42 @@ struct
               Map.set ~idx ~idx':idx (function_block ()) acc
           | Global_env.GlobVar _ -> acc)
         (G.genv ()) m
+
+  let in_genv genv = function
+    | Expr.Lit (Loc loc) -> Option.is_some (Global_env.find_def genv loc)
+    | _ -> false
+
+  let is_function genv = function
+    | Expr.Lit (Loc loc) -> (
+        match Global_env.find_def genv loc with
+        | Some (Global_env.FunDef _) -> true
+        | Some (Global_env.GlobVar _) | None -> false)
+    | _ -> false
+
+  (** Some block holds something live, other than the blocks of the global
+      environment, which live for the whole run (Gillian-C's [sure_is_nonempty],
+      [Gillian-C/lib/MonadicSMemory.ml:396]). The leak check and the packaging
+      of a wand ask it. *)
+  let sure_is_nonempty s =
+    let genv = G.genv () in
+    Entries.fold
+      (fun loc entry acc ->
+        acc || not (in_genv genv loc || E.is_empty_or_freed entry))
+      s false
+
+  (** Every resource but those of function blocks, which every state holds from
+      its start ([empty]) and the engine's cleared states keep: an exported
+      state re-produced into a cleared one (a loop's frame) would otherwise
+      produce them twice. Gillian-C leaves them out the same way
+      ([Gillian-C/lib/MonadicSMemory.ml:790-799]). *)
+  let assertions s =
+    let genv = G.genv () in
+    List.filter
+      (fun (_, ins, _) ->
+        match ins with
+        | loc :: _ -> not (is_function genv loc)
+        | [] -> true)
+      (assertions s)
 
   (* Gillian-C's runtime passes the chunk first and the location second
      ([internals.gil] [i__loadv], [i__storev]); the map takes the location

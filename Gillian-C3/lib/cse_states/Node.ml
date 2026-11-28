@@ -773,6 +773,21 @@ let array_facts ch (xs : Expr.t) (count : Expr.t) : Expr.t list option =
         (Expr.Infix.[ Expr.zero_i < count; Expr.list_length xs == count ]
         @ byte_range_facts ch xs count)
 
+(** A resource whose arguments do not have its shape: a count of ins or outs
+    other than its own, or a chunk that is not a chunk's name. Gillian-C raises
+    on these too ([Gillian-C/lib/MonadicSMemory.ml:418], [fail_ungracefully]);
+    vanishing instead would drop every state that states the resource. *)
+let ill_shaped (pred : Sigs.node_pred) ~ins ~outs =
+  let name =
+    match pred with
+    | Single -> "single"
+    | Array -> "array"
+    | Hole -> "hole"
+    | Zeros -> "zeros"
+  in
+  Fmt.failwith "CSE Node: %s with ins %a and outs %a does not have its shape"
+    name (Fmt.Dump.list Expr.pp) ins (Fmt.Dump.list Expr.pp) outs
+
 let produce
     (pred : Sigs.node_pred)
     ~lo
@@ -785,7 +800,7 @@ let produce
       | Some ch ->
           let hi = lo + Expr.int (A.size ch) in
           Delayed.map (store_node ch v) (fun n -> (n, hi))
-      | None -> Delayed.vanish ())
+      | None -> ill_shaped pred ~ins ~outs)
   | Array, [ count; c ], [ xs ] -> (
       match chunk_of_ins_expr c with
       | Some ch -> (
@@ -793,10 +808,10 @@ let produce
           match array_facts ch xs count with
           | Some learned -> Delayed.return ~learned (arr_node ch xs count, hi)
           | None -> Delayed.vanish ())
-      | None -> Delayed.vanish ())
+      | None -> ill_shaped pred ~ins ~outs)
   | Hole, [ hi ], [] -> Delayed.return ~learned:[ lo < hi ] (Undef, hi)
   | Zeros, [ hi ], [] -> Delayed.return ~learned:[ lo < hi ] (Zeros, hi)
-  | _ -> Delayed.vanish ()
+  | _ -> ill_shaped pred ~ins ~outs
 
 (** The values of a node [w] bytes wide as one list at [ch], where it is a run
     at [ch] ([Zero_Node.sarray_vals]): its own list; zeros, inside a merge, as

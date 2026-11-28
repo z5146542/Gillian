@@ -65,7 +65,8 @@ module type NODE = sig
   val rm_hi : node_pred -> lo:Expr.t -> ins:Expr.t list -> Expr.t option
 
   (** The node a resource describes and where it ends. Learns what the resource
-      assumes; vanishes where it is false. *)
+      assumes; vanishes where it is false; raises where its ins and outs do not
+      have the resource's shape. *)
   val produce :
     node_pred ->
     lo:Expr.t ->

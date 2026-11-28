@@ -698,18 +698,28 @@ module Make_unsealed (N : Sigs.NODE) = struct
       | [] -> None
       | x :: r -> Option.map (fun (a, b) -> (x :: a, b)) (split_list (n - 1) r)
 
+  let ill_shaped pred args =
+    Fmt.failwith "CSE BlockTree: produce %s with %a" (pred_to_str pred)
+      (Fmt.Dump.list Expr.pp) args
+
+  (** Arguments without the resource's shape raise (Gillian-C's
+      [fail_ungracefully], [Gillian-C/lib/MonadicSMemory.ml:418]): a count other
+      than the resource's, or a bound that is a literal but not an integer, such
+      as Gillian-C's pair [{{ lo, hi }}]. A symbolic bound is an integer by
+      assumption, and the produce is false where it cannot be one. *)
   let produce pred t args : t Delayed.t =
     match (pred, args) with
-    | Bounds_pred, [ n ] -> produce_bound t n
+    | Bounds_pred, [ (Expr.Lit (Int _) as n) ] -> produce_bound t n
+    | Bounds_pred, [ (Expr.Lit _ | Expr.EList _ | Expr.ESet _) ] ->
+        ill_shaped pred args
+    | Bounds_pred, [ n ] ->
+        let* () = Delayed.assume_types [ (n, Type.IntType) ] in
+        produce_bound t n
     | Node_pred p, lo :: rest -> (
         match split_list (node_pred_ins p) rest with
         | Some (ins, outs) -> produce_node p t ~lo ~ins ~outs
-        | None ->
-            Fmt.failwith "CSE BlockTree: produce %s with %a" (pred_to_str pred)
-              (Fmt.Dump.list Expr.pp) args)
-    | _ ->
-        Fmt.failwith "CSE BlockTree: produce %s with %a" (pred_to_str pred)
-          (Fmt.Dump.list Expr.pp) args
+        | None -> ill_shaped pred args)
+    | _ -> ill_shaped pred args
 
   (** {1 Consume}
 

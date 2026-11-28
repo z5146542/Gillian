@@ -36,6 +36,10 @@ module type S = sig
   (** A live block at level 3 holding zeros over its whole size. *)
   val alloc_zeroed : size:Expr.t -> t Delayed.t
 
+  (** Holds nothing live: absent, freed, or a live block that is empty
+      (Gillian-C's [SHeapTree.is_empty_or_freed]). *)
+  val is_empty_or_freed : t -> bool
+
   type subtree
 
   (** The move's source window ([MoveEntry.v] [fload]): an absent block misses,
@@ -210,9 +214,18 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
   let[@inline] produce pred s args =
     let open Delayed.Syntax in
     match (pred, s) with
+    | Freed_pred, _ when not (List.is_empty args) ->
+        Fmt.failwith
+          "FreeOverride: freed takes no argument besides the location, got %a"
+          Fmt.(Dump.list Expr.pp)
+          args
     | Freed_pred, Absent -> Delayed.return Freed
     | Freed_pred, (Live _ | Freed) -> Delayed.vanish ()
-    | Sub_pred _, Freed -> Delayed.vanish ()
+    | Sub_pred p, Freed ->
+        (* False on a freed block; produced on the empty block first, where a
+           resource without its shape raises as it does anywhere else. *)
+        let* _ = P.produce p (P.empty ()) args in
+        Delayed.vanish ()
     | Sub_pred p, Live l ->
         let+ l' = P.produce p l args in
         simplify l'
@@ -243,6 +256,10 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
   let is_concrete = function
     | Live p -> P.is_concrete p
     | Absent | Freed -> true
+
+  let is_empty_or_freed = function
+    | Absent | Freed -> true
+    | Live p -> P.is_empty p
 
   let alloc ~level ~size =
     let open Delayed.Syntax in
