@@ -135,6 +135,11 @@ module type BLOCK = sig
       is not a literal, on whether it starts at 0. *)
   val covered : t -> (unit, free_report) result Delayed.t
 
+  (** Whether the block holds the byte at the offset: the tree's node over it is
+      owned, whatever it holds ([BlockView.view_cell] is [Some]). Branches on
+      where a symbolic offset falls. *)
+  val owns_byte : t -> Expr.t -> bool Delayed.t
+
   (** A window of a block as the move carries it. *)
   type subtree
 

@@ -194,7 +194,8 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Sub_action a, Freed -> (
         (* [CE_sub_r_err], [CE_sub_r]: the action on the empty block; its
            error is kept, its miss is a use after free. The empty block never
-           succeeds, since every action needs the level or the bound. *)
+           succeeds, since every action needs the level, the bound or a byte
+           the block holds. *)
         let+ r = P.execute_action a (P.empty ()) args in
         match r with
         | Error e when P.classify e <> Sigs.Miss -> Error (Sub e)

@@ -930,6 +930,29 @@ module Make_unsealed (N : Sigs.NODE) = struct
           else gaps_under tr n ~root_owned:true
         else gaps_under tr n ~root_owned:false
 
+  (** Whether the tree owns the byte at [ofs] ([BlockView.view_cell] is [Some]).
+      A node's constructor says whether its whole span is owned, so the descent
+      stops at the first node that is not partly owned, and otherwise enters the
+      child holding the byte, as Gillian-C's [get_perm_at] does
+      (SHeapTree.ml:969-984). It reads no node and changes nothing. *)
+  let owns_byte t ofs : bool Delayed.t =
+    let range = (ofs, Expr.Infix.(ofs + Expr.one_i)) in
+    let rec descend (tr : tree) =
+      match (tr.node, tr.children) with
+      | Owned _, _ -> Delayed.return true
+      | NotOwned Totally, _ -> Delayed.return false
+      | NotOwned Partially, Some (left, right) ->
+          if%sat Range.is_inside range left.span then descend left
+          else descend right
+      | NotOwned Partially, None ->
+          failwith "BlockTree.owns_byte: a partly owned leaf"
+    in
+    match t.root with
+    | None -> Delayed.return false
+    | Some tr ->
+        if%sat Range.is_inside range tr.span then descend tr
+        else Delayed.return false
+
   let is_exclusively_owned t _ =
     let+ r = covered t in
     Result.is_ok r

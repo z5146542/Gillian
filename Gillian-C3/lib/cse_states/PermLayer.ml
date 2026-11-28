@@ -11,14 +11,16 @@
     - a block action checks the level against its threshold (a load 1, a store
       2) and is handed to the block;
     - [dropperm] lowers a level of at least 3 to its argument;
-    - [validpointer] and [weakvalidpointer] answer from the block's bound and
-      check no level.
+    - [validpointer] and [weakvalidpointer] answer from the block's bound, or,
+      without it, [true] where the block holds the byte at the offset (for the
+      weak test, or the byte before it); they check no level.
 
-    Each action decides from the state before it reads its arguments: without
-    the level (for the validity queries, without the bound) it misses, whatever
-    the arguments. So the empty state misses on every action, which is what lets
-    the freeable layer above turn an action on a freed block into a
-    use-after-free error.
+    A block action and [dropperm] decide from the state before they read their
+    arguments: without the level they miss, whatever the arguments. A validity
+    query without the bound misses unless its offset names a byte the block
+    holds. So the empty state misses on every action, which is what lets the
+    freeable layer above turn an action on a freed block into a use-after-free
+    error.
 
     [free] is not here: the layer above decides it from the level and the
     block's [covered] test. *)
@@ -106,7 +108,9 @@ module Make (B : Sigs.BLOCK) :
         (** an abort: [dropperm]'s level is not a literal
             ([PS_drop_abort_level]) *)
     | Valid_pointer_no_bound
-        (** a miss: the bound is not held ([PE_valid_miss]) *)
+        (** a miss: the bound is not held, and the block holds neither the byte
+            at the offset nor, for the weak test, the one before it
+            ([PE_valid_miss]) *)
     | Valid_pointer_args of Expr.t list  (** an error *)
     | Perm_not_held
         (** a miss: consuming the permission where none is held
@@ -219,7 +223,21 @@ module Make (B : Sigs.BLOCK) :
             | _ -> DR.error (Drop_perm_args args)))
     | Valid_pointer weak -> (
         match B.bound blk with
-        | None -> DR.error Valid_pointer_no_bound
+        | None -> (
+            (* Without the bound, a byte the block holds lies below the bound
+               held elsewhere, so the query is true there, as CompCert's
+               [valid_pointer] at that byte; the weak test also takes the byte
+               before the offset, as [weak_valid_pointer] does *)
+            match args with
+            | [ ofs ] ->
+                let true_ = DR.ok (s, [ Expr.true_ ]) in
+                let* here = B.owns_byte blk ofs in
+                if here then true_
+                else if not weak then DR.error Valid_pointer_no_bound
+                else
+                  let* before = B.owns_byte blk Expr.Infix.(ofs - Expr.one_i) in
+                  if before then true_ else DR.error Valid_pointer_no_bound
+            | _ -> DR.error Valid_pointer_no_bound)
         | Some bound -> (
             match args with
             | [ ofs ] -> DR.ok (s, [ valid_at ~bound ~ofs ~weak ])

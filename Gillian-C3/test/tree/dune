@@ -1,8 +1,9 @@
 ; Tests of the CSE block tree (C3gil_lib.Cse_states.BlockTree): test_tree
-; over a small node of literal positions, real_node_tree over the real node.
+; over a small node of literal positions, real_node_tree over the real node,
+; valid_pointer of the validity queries over the whole block stack.
 
 (executables
- (names test_tree real_node_tree)
+ (names test_tree real_node_tree valid_pointer)
  (libraries
   gillian
   gillian.ppx_sat.runtime
@@ -20,3 +21,8 @@
  (alias runtest)
  (action
   (run ./real_node_tree.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./valid_pointer.exe)))
