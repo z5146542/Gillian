@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seven small
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds twelve small
 programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -25,8 +25,16 @@ specification with a false precondition passes vacuously.
   precondition that states one twice therefore passes vacuously, with "Obtained 0 symbolic
   tests", which the script reports as a failure.
 - **An integer states its range.** `int(e)` and `long(e)` state the range of their word, and a
-  struct's integer member the range of its type. An `ARRAY`'s elements state none, so a value
-  read from one is not known to be in range.
+  struct's integer member the range of its type. An `ARRAY` of `char`, `int16` or `int` states
+  that its elements are integers in the range of its chunk: `[0, 2^8)`, `[0, 2^16)`,
+  `[-2^31, 2^31)`. An `ARRAY` of `long` states nothing of its elements: a pointer is stored at
+  the same chunk, so an element may be either.
+- **A pointer is valid where the specification owns its byte.** C's test of a pointer against
+  `NULL`, and its comparisons of pointers, ask whether a pointer is valid. The memory answers
+  from the block's bound where the specification owns it (`MALLOCED`, `-m>`). Elsewhere it
+  answers true where the specification owns the byte the pointer points at, or, for a pointer
+  one past the end, the byte before it. Where it owns neither, there is no answer, and the
+  verification fails.
 - **A points-to states its alignment** and that its object lies in the address space. So
   does `ARRAY`, and `MARRAY` with it: its offset is a multiple of the element's size, and its
   elements end below `2^64`. `ZEROS` and `UNDEFS` state that their bytes end there, and
@@ -105,4 +113,9 @@ byte-order conversions defined as the identity.
 | `checks/one_past_end.c` | the pointer one past an `ARRAY`'s end, computed by C's `+`, stored and read back, is the pointer `p+` names |
 | `checks/empty_window_ptr.c` | a pointer that owns nothing (an empty `ARRAY`'s), stored and read back, is the same pointer |
 | `checks/big_endian.c` | run with `--big-endian`: a 16-bit integer written one byte at a time reads back with its first byte most significant; without the option it fails |
+| `checks/null_test.c` | a pointer tested against `NULL`, where the specification owns the `int` it points at but not its block's bound: the test is true |
+| `checks/null_test_malloced.c` | the same test, where the specification owns the whole block |
+| `checks/byte_is_a_byte.c` | the element of a `char` array the specification gives is in `[0, 255]` |
+| `checks/first_byte.c` | a byte copied out of a `char` array of symbolic length is in `[0, 255]` |
+| `checks/store_300_is_44.c` | `300` stored as an `unsigned char` reads back as `44` |
 | `checks/array_window.c` | an element of an `ARRAY` of `int` at a symbolic offset and a symbolic index is written and read back: the array's alignment and fit keep the access from being misaligned or wrapping |

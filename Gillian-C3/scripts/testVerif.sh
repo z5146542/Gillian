@@ -40,7 +40,8 @@ for p in sll dll priQ sort vector array batch; do
 done
 run "sll_a + sll_b" . sll_a.c sll_b.c
 for c in char_field_range global_points_to float_points_to array_window \
-  one_past_end empty_window_ptr; do
+  one_past_end empty_window_ptr null_test null_test_malloced byte_is_a_byte \
+  first_byte store_300_is_44; do
   run "checks/$c" checks "$c.c"
 done
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
