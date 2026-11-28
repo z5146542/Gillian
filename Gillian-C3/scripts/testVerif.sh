@@ -39,7 +39,8 @@ for p in sll dll priQ sort vector array batch; do
   run "$p" . "$p.c"
 done
 run "sll_a + sll_b" . sll_a.c sll_b.c
-for c in char_field_range global_points_to float_points_to array_window; do
+for c in char_field_range global_points_to float_points_to array_window \
+  one_past_end empty_window_ptr; do
   run "checks/$c" checks "$c.c"
 done
 

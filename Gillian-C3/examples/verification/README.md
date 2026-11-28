@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds four small
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds six small
 programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -29,8 +29,13 @@ specification with a false precondition passes vacuously.
   read from one is not known to be in range.
 - **A points-to states its alignment** and that its object lies in the address space. So
   does `ARRAY`, and `MARRAY` with it: its offset is a multiple of the element's size, and its
-  elements end at or below `2^64`. `ZEROS` and `UNDEFS` state that their bytes end there, and
-  `MALLOCED(p, n)` that `n` is below `2^64`.
+  elements end below `2^64`. `ZEROS` and `UNDEFS` state that their bytes end there, and
+  `MALLOCED(p, n)` that `n` is below `2^64`. A block is smaller than `2^64` and these lie
+  inside it, so the pointer one past their end is a pointer too.
+- **A pointer's offset lies in `[0, 2^64)`**, as CompCert's `Ptrofs.unsigned`. A pointer a
+  specification gives, `ptr(l, o)` and a struct's pointer member each state it. C's pointer
+  arithmetic and the memory take an offset modulo `2^64`, and these facts make that the
+  identity for every pointer a specification names.
 - **An `ARRAY` does not describe undefined memory.** `UNDEFS` does, and `ZEROS` describes zeros.
 - **`ARRAY`, `ZEROS` and `UNDEFS` of size 0 own nothing.**
 - **Integers wrap**, as in CompCert, so a specification whose arithmetic can overflow states
@@ -90,4 +95,6 @@ specification with a false precondition passes vacuously.
 | `checks/char_field_range.c` | a `char` member read back through a struct predicate is the value the predicate holds |
 | `checks/global_points_to.c` | `-g>` gives a global's cell and permission: `Writable` for `g`, which `set_g` writes, and `Readable` for the `const` `k` |
 | `checks/float_points_to.c` | `float(..)` is a C `double`, and `PERM` states a block's permission |
+| `checks/one_past_end.c` | the pointer one past an `ARRAY`'s end, computed by C's `+`, stored and read back, is the pointer `p+` names |
+| `checks/empty_window_ptr.c` | a pointer that owns nothing (an empty `ARRAY`'s), stored and read back, is the same pointer |
 | `checks/array_window.c` | an element of an `ARRAY` of `int` at a symbolic offset and a symbolic index is written and read back: the array's alignment and fit keep the access from being misaligned or wrapping |

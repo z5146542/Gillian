@@ -151,6 +151,9 @@ let long_range =
 let range_asrt (lo, hi) e =
   Asrt.Pure Expr.Infix.(Expr.int_z lo <= e && e <= Expr.int_z hi)
 
+(* The range of a pointer's offset, CompCert's [Ptrofs.unsigned]. *)
+let ptrofs_range = (Z.zero, Z.pred (Z.shift_left Z.one 64))
+
 let assert_of_member cenv members id typ =
   let open Ctypes in
   let field_name = true_name id in
@@ -382,7 +385,9 @@ let trans_sval (sv : CSVal.t) : Asrt.t * Var.t list * Expr.t =
       ([ tnum eg ], [], mk float_type (tse se))
   | Sptr (se1, se2) ->
       let eg1, eg2 = (tse se1, tse se2) in
-      ([ tloc eg1; tint eg2 ], [], Expr.EList [ tse se1; tse se2 ])
+      ( [ tloc eg1; tint eg2; range_asrt ptrofs_range eg2 ],
+        [],
+        Expr.EList [ tse se1; tse se2 ] )
   | Sfunptr symb ->
       let loc = Global_env.location_of_symbol symb in
       let ptr = Expr.EList [ Lit (Loc loc); Expr.zero_i ] in
@@ -475,11 +480,13 @@ let rec trans_form : CFormula.t -> Asrt.t * Var.t list * Expr.t = function
       let a, v, fp = trans_form f in
       (a, v, ForAll (lvts, fp))
 
-(* The placement of [size] bytes at offset [ofs] of a block: they end at or
-   below [2^64], and, when [align] is above 1, [ofs] is a multiple of [align]. *)
+(* The placement of [size] bytes at offset [ofs] of a block: they end below
+   [2^64], since a block is smaller than [2^64] and they lie inside it, and,
+   when [align] is above 1, [ofs] is a multiple of [align]. Their
+   one-past-the-end pointer is then a pointer. *)
 let placement ~align ~ofs ~size =
   let open Expr.Infix in
-  let fit = Asrt.Pure (ofs + size <= Expr.int_z (Z.shift_left Z.one 64)) in
+  let fit = Asrt.Pure (ofs + size < Expr.int_z (Z.shift_left Z.one 64)) in
   if Z.leq align Z.one then [ fit ]
   else [ Asrt.Pure (Expr.imod ofs (Expr.int_z align) == Expr.zero_i); fit ]
 
@@ -593,7 +600,7 @@ let trans_constr ?fname:_ ~(typ : CAssert.points_to_type) ann s c =
       let siz = sz (Sptr (sl, so)) in
       let sval = mk_ptr l o in
       let ga = CoreP.single ~loc:locv ~ofs:ofsv ~chunk ~sval in
-      [ ga; tloc l; tint o; malloc_chunk siz ]
+      [ ga; tloc l; tint o; range_asrt ptrofs_range o; malloc_chunk siz ]
       @ placement ~align:siz ~size:siz
       @ to_assert
   | ConsExpr (SVal (Sfunptr fname)) ->
@@ -929,6 +936,13 @@ let add_trans_lemma filepath ann cl_lemma =
 let trans_annots clight_prog log_prog filepath =
   let open Ctypes in
   let structs_not_annot = get_structs_not_annot clight_prog.prog_types in
+  (* A global is named as the program names it: a global of file scope carries
+     its file's name as a prefix, as [Gilgen.mangle_symbol] gives it. *)
+  let program_name =
+    let public = List.map true_name clight_prog.prog_public in
+    let file = Filename.basename (Filename.chop_extension filepath) in
+    fun name -> if List.mem name public then name else file ^ "__" ^ name
+  in
   let global_levels =
     List.filter_map
       (fun (id, def) ->
@@ -941,7 +955,7 @@ let trans_annots clight_prog log_prog filepath =
               | Writable -> 2
               | Freeable -> 3
             in
-            Some (true_name id, Z.of_int level)
+            Some (program_name (true_name id), Z.of_int level)
         | AST.Gfun _ -> None)
       clight_prog.prog_defs
   in

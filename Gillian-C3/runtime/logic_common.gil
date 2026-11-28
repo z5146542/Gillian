@@ -18,8 +18,10 @@ pred i__is_ptr_to_0 (e: List):
   (e == {{ #loc, 0i }}) *
   types(#loc : Obj);
 
+(* A pointer's offset lies in [0, 2^64), as CompCert's Ptrofs.unsigned. *)
 pred i__is_ptr (e: List):
   (e == {{ #loc, #ofs }}) * (0i i<=# #ofs) *
+  (#ofs i<# 18446744073709551616i) *
   types(#loc : Obj, #ofs : Int);
   
 pred i__is_bounded_int(e: List, min: Int, max: Int):
@@ -46,7 +48,7 @@ pred i__ptr_to_0 (e : List; l : Obj):
   (e == {{ l, 0i }});
 
 pred i__ptr (e: List; l: Obj, o: Int):
-  (e == {{ l, o }}) * (0i i<=# o);
+  (e == {{ l, o }}) * (0i i<=# o) * (o i<# 18446744073709551616i);
 
 (* arrays
 
