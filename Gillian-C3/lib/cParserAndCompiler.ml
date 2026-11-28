@@ -23,6 +23,7 @@ module TargetLangOptions = struct
     allocated_functions : bool;
     alloc_can_fail : bool;
     cbmc : bool;
+    big_endian : bool;
   }
 
   let term =
@@ -108,6 +109,12 @@ module TargetLangOptions = struct
       "Enable CBMC builtin functions for assert, assume, nondet, etc."
     in
     let cbmc = Arg.(value & flag & info [ "cbmc" ] ~docs ~doc) in
+    let doc =
+      "Store multi-byte integers in memory big-endian, most significant byte \
+       first. Without it they are stored little-endian, as on CompCert's \
+       x86-64 target."
+    in
+    let big_endian = Arg.(value & flag & info [ "big-endian" ] ~docs ~doc) in
     let opt
         include_dirs
         source_dirs
@@ -122,7 +129,8 @@ module TargetLangOptions = struct
         pp_full_trees
         allocated_functions
         alloc_can_fail
-        cbmc =
+        cbmc
+        big_endian =
       {
         include_dirs;
         source_dirs;
@@ -138,12 +146,13 @@ module TargetLangOptions = struct
         allocated_functions;
         alloc_can_fail;
         cbmc;
+        big_endian;
       }
     in
     Term.(
       const opt $ include_dirs $ source_dirs $ bcsm $ hgenv $ no_warnings
       $ hundef $ hmultdef $ verbose_compcert $ fstruct_passing $ fpacked_structs
-      $ pp_full_trees $ allocated_functions $ alloc_can_fail $ cbmc)
+      $ pp_full_trees $ allocated_functions $ alloc_can_fail $ cbmc $ big_endian)
 
   let apply
       {
@@ -161,6 +170,7 @@ module TargetLangOptions = struct
         allocated_functions;
         alloc_can_fail;
         cbmc;
+        big_endian;
       } =
     let rec get_c_paths dirs =
       match dirs with
@@ -185,7 +195,8 @@ module TargetLangOptions = struct
     Config.pp_full_tree := pp_full_trees;
     Config.allocated_functions := allocated_functions;
     Config.alloc_can_fail := alloc_can_fail;
-    Config.cbmc := cbmc
+    Config.cbmc := cbmc;
+    Cse_states.ByteArith.big_endian := big_endian
 end
 
 type init_data = Global_env.t

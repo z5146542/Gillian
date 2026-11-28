@@ -43,5 +43,6 @@ for c in char_field_range global_points_to float_points_to array_window \
   one_past_end empty_window_ptr; do
   run "checks/$c" checks "$c.c"
 done
+run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
 
 exit $status

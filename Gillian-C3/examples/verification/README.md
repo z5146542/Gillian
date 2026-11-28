@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds six small
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seven small
 programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -40,6 +40,13 @@ specification with a false precondition passes vacuously.
 - **`ARRAY`, `ZEROS` and `UNDEFS` of size 0 own nothing.**
 - **Integers wrap**, as in CompCert, so a specification whose arithmetic can overflow states
   the bound under which it holds.
+
+## Byte order
+
+Multi-byte integers are stored little-endian, as on CompCert's x86-64 target. The option
+`--big-endian` stores them most significant byte first, as Gillian-C's memory does. A program
+written for that order passes it, for example one that reads big-endian fields through
+byte-order conversions defined as the identity.
 
 ## Outcomes without the edits
 
@@ -97,4 +104,5 @@ specification with a false precondition passes vacuously.
 | `checks/float_points_to.c` | `float(..)` is a C `double`, and `PERM` states a block's permission |
 | `checks/one_past_end.c` | the pointer one past an `ARRAY`'s end, computed by C's `+`, stored and read back, is the pointer `p+` names |
 | `checks/empty_window_ptr.c` | a pointer that owns nothing (an empty `ARRAY`'s), stored and read back, is the same pointer |
+| `checks/big_endian.c` | run with `--big-endian`: a 16-bit integer written one byte at a time reads back with its first byte most significant; without the option it fails |
 | `checks/array_window.c` | an element of an `ARRAY` of `int` at a symbolic offset and a symbolic index is written and read back: the array's alignment and fit keep the access from being misaligned or wrapping |
