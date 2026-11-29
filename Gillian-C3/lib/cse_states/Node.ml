@@ -206,10 +206,12 @@ let kind_branches ch e =
 (** The chunks at which the elements of a specification's array are integers in
     the chunk's range: every chunk but the pointer chunk, whose elements may be
     pointers, and the float chunks. At the byte chunk this leaves out pointer
-    fragments. CSE's element at such a chunk is an integer of any size, read as
-    its wrap ([Int_Single.elem_srel]), and a list of them is typed with no range
-    ([Int_Single.kind_pc]): the range is the port's. Gillian-C learns [[0, 255]]
-    of the byte chunk's elements alone ([SVArray.learn_chunk]). *)
+    fragments, which CSE keeps there as a second kind of element. The rule is
+    CSE's ([Int_Single.elem_srel] at a chunk of its [Range_Config]). CSE
+    publishes the range of a list of symbolic count as one fact
+    ([Int_Single.kind_pc], [Op1IntsIn]), where the port learns each element's
+    range when it reads it ([byte_range_facts]). Gillian-C learns [[0, 255]] of
+    the byte chunk's elements alone ([SVArray.learn_chunk]). *)
 let ranged_chunk ch = not (A.is_pointer_chunk ch || A.is_float_chunk ch)
 
 (** What a read learns of an element of a ranged run: an integer in the chunk's

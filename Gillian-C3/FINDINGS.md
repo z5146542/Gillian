@@ -25,6 +25,10 @@ dune exec -- gillian-c3 wpst Gillian-C3/examples/integers/<program>.c -l disable
 # the verification program of 1.15, on each instance
 dune exec -- gillian-c  verify Gillian-C3/examples/findings/nullary_in_invariant.c -l disabled
 dune exec -- gillian-c3 verify Gillian-C3/examples/findings/nullary_in_invariant.c -l disabled
+
+# the verification program of 1.16, on each instance
+dune exec -- gillian-c  verify Gillian-C3/examples/findings/infeasible_path_outcomes.c -l disabled
+dune exec -- gillian-c3 verify Gillian-C3/examples/findings/infeasible_path_outcomes.c -l disabled
 ```
 
 Each program in `examples/integers/` asserts something C decides, said in its first comment.
@@ -287,6 +291,53 @@ verifies on both instances.
 
 The amazon suite met it in `aws_cryptosdk_hdr_parse`: its loop invariant held a two-case
 permission predicate beside `any_aws_last_error()`, and 120 paths failed at the loop head.
+
+### 1.16 A failed postcondition can be counted as a success, with no state checked
+
+**Reproduced:** `examples/findings/infeasible_path_outcomes.c`, on both instances. The path
+through the engine was **read**, and followed in verbose logs of both.
+
+**How a failure becomes `v`.**
+- A path's match against its postcondition fails.
+- If one of its failed assertions does not reduce to `false` on its own, the matcher counts
+  the failure as fixable (`engine/general_semantics/stateErr.ml:39`–`:46`). It then recovers
+  (`engine/Abstraction/matching_walker.ml:728`–`:771`): it unfolds a predicate the state holds
+  that shares the failure's values (`combinators/Abstraction.ml:1193`–`:1226`), and retries
+  the match on each state the unfold gives.
+- If no definition of that predicate is consistent with the state, the unfold gives no state,
+  the retry runs over none (`matching_walker.ml:760`), and the match returns no result.
+- `Verifier.matches` takes no result for "vacuously successful" (`verify/Verifier.ml:80`–`:97`),
+  and the path counts as a success, `v` (`:459`–`:463`; 1.12).
+
+**What such a path is.**
+- It is infeasible: the state holds a predicate none of whose definitions is consistent with
+  it.
+- But its postcondition is never checked, and whether an infeasible path ends in `v` depends
+  on the postcondition, not on the path:
+  - it ends in `s` where the postcondition matches;
+  - it ends in `f` where no failed assertion is fixable, for instance a wrong return value
+    (`({{ "int", 1i }} == {{ "int", 0i }})` reduces to `false`), so no recovery runs.
+- So an infeasible path can end in `s`, `f` or `v`, and a `v` says nothing of which
+  postcondition held.
+
+**The program.** `vanishes`, `matches` and `fails` each hold `P(#x)`, true of 1 and 2 only,
+and each runs one infeasible path: the one through `is_zero`'s postcondition `#x == 0`.
+- That path ends in `v`, `s` and `f` respectively.
+- Both instances print `s v`, `s s` and `s f` for the three, and `s s` for `is_zero`.
+
+**Where the contradicting fact comes from matters.** The path survives to the analysis only
+where that fact is produced, as by a postcondition or an unfolding. Assuming a branch
+condition instead unfolds the predicates that mention its values
+(`engine/symbolic_semantics/SState.ml:1543`–`:1580`), and drops the path there. With a branch
+on `x == 0` in place of the call, the program has no infeasible path.
+
+**In the amazon suite (measured).**
+- All 52 `v` of Gillian-C3's `aws_cryptosdk_hdr_parse` are such paths, and so are Gillian-C's
+  4, the same 4 states as 4 of Gillian-C3's.
+- So are the seven `v` of the short procedures' broken postconditions.
+- Infeasible paths also end in `s` there: 8 of `aws_cryptosdk_hdr_parse`'s 16 successful
+  complete-header paths, and 4 of Gillian-C's 8.
+- `examples/amazon/PORT.md` accounts for each.
 
 ## 2. Gillian-C
 

@@ -52,36 +52,54 @@ Paths per test (`;` between tests), Gillian-C3 / Gillian-C:
 | `aws_cryptosdk_hdr_clear` | 32 / 18 | `valid_aws_byte_buf` is `nounfold` (proof hints, below). The header predicate then has 32 definitions where Gillian-C's has 18; the 14 extra combine a buffer that is a pointer with a `NULL` allocator, which is infeasible and is ruled out only when `valid_aws_byte_buf` is unfolded |
 | `parse_edk` | 132 / 22 | Every path splits in two at `memset(edk, 0, 96)`, where `writable_longs(#edk, 12)` is defined or undefined. After that, each of the edk's three byte buffers takes one of three shapes where Gillian-C's takes two: empty, filled, or filled with a `NULL` buffer. The third is infeasible, and is ruled out only by unfolding `valid_aws_byte_buf`: it appears where `unfold_all valid_aws_byte_buf_ptr` splits the buffer field into a pointer or `NULL`. So 2 × 3^3 = 54 successful paths against 2^3 = 8, and 2 × 39 paths that end short of data against Gillian-C's 14: the same shapes, with the third beside every filled buffer |
 | `aws_cryptosdk_enc_ctx_deserialize` | 274; 128; 128 / 18; 2; 2 | The loop's locals (`length`, the four structure-return and cursor slots, `was_created`) are each stated by a predicate with a defined and an undefined case. Every path that leaves the function frees them, and each free unfolds its local's predicate, splitting the path once per local |
+| `aws_cryptosdk_hdr_parse` | 356; 2 / 214 | below |
+
+`aws_cryptosdk_hdr_parse`'s first test ends in 304 `s` and 52 `v`, against Gillian-C's 210 `s`
+and 4 `v`. Its second test, a `NULL` buffer (`optPerm`), has 2 paths that Gillian-C runs within
+its one test. Paths by the header's definition and that of its encrypted data keys,
+Gillian-C3 / Gillian-C:
+
+| header | keys | paths | why they differ |
+| --- | --- | --- | --- |
+| complete | complete | 64 / 8 | Where the procedure unfolds the iv's and the authentication tag's byte buffers (`header.c`, before its successful return), each buffer field is a pointer or `NULL`, since `valid_aws_byte_buf` is `nounfold` (proof hints). The frees at the return split again on the loop's `edk`, stated as `writable_longs(#edktemp, 12)` (cause 2). So 8 × 2 × 2 × 2. The 48 paths with a `NULL` iv or tag buffer are 48 of the `v` |
+| incomplete | complete | 64 / 16 | the paths whose iv read fails split in the same way where `SHORT_BUF` unfolds the iv's byte buffer, and again at the frees: 16 × 2 × 2 |
+| incomplete | incomplete | 68 / 68 | |
+| incomplete | not reached | 18 / 20 | Gillian-C's 2 extra paths have a `NULL` buffer: the second test here |
+| malformed | complete | 80 / 40 | the frees at the return, as above |
+| malformed | malformed | 8 / 8 | 4 of them `v`, in both |
+| malformed | not reached | 54 / 54 | |
+
+Each `v` is an infeasible path, in both tools.
+- **How it vanishes.** The postcondition does not match the path. The matcher's recovery then
+  unfolds a predicate the state holds, and no definition of that predicate is consistent with
+  the state, so no state is left to check.
+- **The 48** hold a byte buffer of positive capacity whose buffer is `NULL`.
+- **The 4** read the count of encrypted data keys with fewer than two bytes left. The
+  precondition's malformed-keys predicate (`BRawEncryptedDataKeys`) does not allow this.
+  Gillian-C's 4 `v` are the same paths.
+
+Infeasible paths also end in `s`, in both tools: 8 of the 16 successful complete paths (4 of
+Gillian-C's 8) hold a key list whose data is `NULL` though it holds keys. `header_struct` does
+not rule that out.
 
 Some broken postconditions give `v` on a path: its check returns no state, which Gillian counts
-as success. These are `aws_byte_buf_clean_up`'s path above with the `NULL` allocator, four paths
-of `aws_byte_cursor_read_and_fill_buffer` under its third case, and one path each of
-`aws_byte_cursor_read_u8`, `_be16` and `_be32` under their first case. Every such control still
-fails on its other paths. Only `aws_byte_buf_clean_up`'s `v` is explained (an infeasible path);
-the others are an open point. A `v` is not simply an infeasible path: the infeasible third path
-of `_u8`'s first test gives `f`.
+as success. Every such control still fails on its other paths. The paths:
+- `aws_byte_buf_clean_up`'s path above with the `NULL` allocator;
+- four paths of `aws_byte_cursor_read_and_fill_buffer` under its third case;
+- one path each of `aws_byte_cursor_read_u8`, `_be16` and `_be32` under their first case.
 
-### Not verified
-
-- **`aws_cryptosdk_hdr_parse` runs to `Success`, and is not counted as verified.**
-  - Its first test ends in 304 `s` and 52 `v`, against Gillian-C's 210 `s` and 4 `v`. Its
-    second test, a `NULL` buffer, is `s s`.
-  - What is known of the 52 `v`:
-    - 4 are headers whose encrypted data keys are malformed (`Broken`), as Gillian-C's 4 may
-      be;
-    - 48 are complete headers, beside 16 successful ones. Of the 48, 32 are shown to hold the
-      iv's or the authentication tag's byte buffer with a positive capacity and a `NULL`
-      buffer: the infeasible state of the proof hints below, which the postcondition's
-      `header_struct` rules out. The other 16 are not classified.
-  - Each of its three postconditions, broken on purpose, fails, which partitions the first
-    test's 356 paths:
-    - the complete header's: 64 paths, the 16 `s` and the 48 `v` above;
-    - the incomplete header's: 150, and the second test's 2;
-    - the malformed header's: 138.
-
-    The 4 `v` of malformed encrypted data keys are `v` under every break. The last two
-    controls need more than 4 GB (5.3 GB and 5.6 GB).
-  - The extra paths are not accounted for command by command.
+All are infeasible, and each ends in `s` in the intact run.
+- **The last seven** take `invalid_read`'s third case, a cursor longer than 2147483647.
+  `valid_aws_byte_cursor_ptr` rules that out (its cases have length 0, or at most 2147483647),
+  but it is `nounfold`, so the path runs. These are two paths in each test of
+  `read_and_fill_buffer`, and in each of the other three the path of the second test (a `NULL`
+  buffer).
+- **Why they end in `v`.** The broken case fails on an assertion over a variable, which the
+  matcher tries to fix, and its recovery unfolds `valid_aws_byte_cursor_ptr`, none of whose
+  definitions holds (`../../FINDINGS.md`, 1.16).
+- **An infeasible path need not end in `v`.** In `_u8`'s first test, where the buffer is a
+  pointer, the same infeasible path gives `f`. It fails on the return value alone, which the
+  matcher does not try to fix, so no recovery runs.
 
 ### `bugs/`
 
@@ -202,4 +220,6 @@ the main files (the copies in `bugs/` carry the same edits), predicate definitio
     - `aws_cryptosdk_hdr_clear`'s 14 extra definitions;
     - one extra path of `aws_byte_buf_clean_up`;
     - `parse_edk`'s third buffer shape;
-    - at least 32 of `aws_cryptosdk_hdr_parse`'s `v` paths.
+    - `aws_cryptosdk_hdr_parse`'s 48 `v` with a `NULL` iv or tag buffer, and 32 of its `s`.
+      With `valid_aws_byte_buf` unfoldable, its first test ends in 272 `s` and 4 `v`, in
+      587 s against 478 s.
