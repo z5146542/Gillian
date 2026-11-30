@@ -1727,14 +1727,14 @@ module Make (S : MonadicSMemory.S) (P : Expr.Printer) = struct
      recovering here would skip that canonicalization, leaving alias chains
      that force every later action on the same structure to re-unfold it). *)
   let execute_sub_action action_name (ms : mstate) (args : Expr.t list) :
-      (mstate * Expr.t list, err_t) Res_list.t =
+      (mstate * Expr.t list, mstate * err_t) Res_list.t =
     resolve_with_matching ~matching:false ms
       (S.execute_action ~action_name ms.st.mem args)
     |> List.map (fun (res, ms') ->
            match res with
            | Ok (mem', vs) ->
                Ok ({ ms' with st = { ms'.st with mem = mem' } }, vs)
-           | Error e -> Error (SubError e))
+           | Error e -> Error (ms', SubError e))
 
   (* {2 The MonadicSMemory boundary}
 
@@ -1748,8 +1748,8 @@ module Make (S : MonadicSMemory.S) (P : Expr.Printer) = struct
      commands and after recovery); running it after every consume/produce
      lets it ping-pong against auto-folding. *)
 
-  let post_pass (results : (mstate * 'a, err_t) Res_list.t) :
-      (mstate * 'a, err_t) Res_list.t =
+  let post_pass (results : (mstate * 'a, 'e) Res_list.t) :
+      (mstate * 'a, 'e) Res_list.t =
     List.concat_map
       (function
         | Ok (ms, v) ->
@@ -1757,14 +1757,16 @@ module Make (S : MonadicSMemory.S) (P : Expr.Printer) = struct
         | Error _ as e -> [ e ])
       results
 
-  let to_branches ~(entry_pc : Pc.t) (results : (mstate * 'a, err_t) Res_list.t)
-      : (t * 'a, err_t) result Branch.t list =
+  (* An error comes with the matching state it arose in, and its branch keeps
+     that state's path condition. *)
+  let to_branches (results : (mstate * 'a, mstate * err_t) Res_list.t) :
+      (t * 'a, err_t) result Branch.t list =
     List.filter_map
       (function
         | Ok (ms, v) ->
             if Pc.is_trivially_false ms.pc then None
             else Some (Branch.make ~pc:ms.pc ~value:(Ok (ms.st, v)))
-        | Error e -> Some (Branch.make ~pc:entry_pc ~value:(Error e)))
+        | Error (ms, e) -> Some (Branch.make ~pc:ms.pc ~value:(Error e)))
       results
 
   let consume ~core_pred (s : t) (ins : Expr.t list) :
@@ -1772,7 +1774,8 @@ module Make (S : MonadicSMemory.S) (P : Expr.Printer) = struct
     Delayed.of_resolver (fun ~curr_pc ->
         let ms = { st = s; pc = curr_pc } in
         consume_dispatch ~no_auto_fold:false core_pred ms ins
-        |> to_branches ~entry_pc:curr_pc)
+        |> List.map (Result.map_error (fun e -> (ms, e)))
+        |> to_branches)
 
   let produce ~(core_pred : string) (s : t) (ins_and_outs : Expr.t list) :
       t Delayed.t =
@@ -2018,16 +2021,17 @@ module Make (S : MonadicSMemory.S) (P : Expr.Printer) = struct
   let execute_action ~(action_name : string) (s : t) (args : Expr.t list) =
     Delayed.of_resolver (fun ~curr_pc ->
         let ms = { st = s; pc = curr_pc } in
+        let from_entry = List.map (Result.map_error (fun e -> (ms, e))) in
         let results =
           match action_from_str action_name with
           | SubAction action_name -> execute_sub_action action_name ms args
           | (Fold | Unfold | GUnfold | Package) as act ->
-              execute_pred_action act ms args
-          | Recover -> execute_recover ms args
+              execute_pred_action act ms args |> from_entry
+          | Recover -> execute_recover ms args |> from_entry
           (* The post-pass does the work. *)
           | UnfoldConcrete -> [ Ok (ms, []) ]
         in
-        results |> post_pass |> to_branches ~entry_pc:curr_pc)
+        results |> post_pass |> to_branches)
 
   let is_exclusively_owned (_ : t) (_ : Expr.t list) =
     failwith

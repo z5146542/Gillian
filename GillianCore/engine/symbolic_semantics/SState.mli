@@ -29,6 +29,12 @@ module type S = sig
   val consume_core_pred : string -> t -> vt list -> action_ret
   val produce_core_pred : string -> t -> vt list -> t list
 
+  (** [execute_action], with each error paired with the state of the branch that
+      raised it: the state the action ran in, under that branch's path condition
+  *)
+  val execute_action_with_failing_states :
+    string -> t -> vt list -> (t * vt list, t * err_t) Res_list.t
+
   (** See {!val:SMemory.S.split_further} *)
   val split_core_pred_further :
     t -> string -> vt list -> err_t -> (vt list list * vt list) option

@@ -1224,11 +1224,31 @@ struct
                         eval_state;
                     ])
               else
-                [
-                  eval_state_to_err ~error_state:state
-                    ~errors:(List.map (fun x -> Exec_err.EState x) errs)
-                    eval_state;
-                ]
+                (* An error that records the state it was raised in fails from
+                   that state, on its own. The others fail together, from the
+                   state before the action. *)
+                let with_state, without_state =
+                  List.partition_map
+                    (fun err ->
+                      match State.get_failing_state err with
+                      | Some error_state -> Left (error_state, err)
+                      | None -> Right (Exec_err.EState err))
+                    errs
+                in
+                let own_failures =
+                  List.map
+                    (fun (error_state, err) ->
+                      eval_state_to_err ~error_state ~errors:[ EState err ]
+                        eval_state)
+                    with_state
+                in
+                if List.is_empty without_state then own_failures
+                else
+                  own_failures
+                  @ [
+                      eval_state_to_err ~error_state:state ~errors:without_state
+                        eval_state;
+                    ]
         in
         oks @ errors
 

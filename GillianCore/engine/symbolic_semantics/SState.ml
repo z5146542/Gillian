@@ -43,6 +43,12 @@ module type S = sig
   val consume_core_pred : string -> t -> vt list -> action_ret
   val produce_core_pred : string -> t -> vt list -> t list
 
+  (** [execute_action], with each error paired with the state of the branch that
+      raised it: the state the action ran in, under that branch's path condition
+  *)
+  val execute_action_with_failing_states :
+    string -> t -> vt list -> (t * vt list, t * err_t) Res_list.t
+
   (** See {!val:SMemory.S.split_further} *)
   val split_core_pred_further :
     t -> string -> vt list -> err_t -> (vt list list * vt list) option
@@ -239,6 +245,24 @@ module Make (SMemory : SMemory.S) (P : Expr.Printer) :
         in
         Ok (new_state, vs)
     | Error err -> Error (StateErr.EMem err)
+
+  let execute_action_with_failing_states
+      (action : string)
+      (state : t)
+      (args : vt list) : (t * vt list, t * err_t) Res_list.t =
+    let open Syntaxes.List in
+    let { heap; store; pfs; gamma; spec_vars } = state in
+    let pc = Gpc.make ~matching:false ~pfs ~gamma () in
+    let+ Gbranch.{ value; pc } =
+      lifting_into state (fun () -> SMemory.execute_action action heap pc args)
+    in
+    let store = SStore.copy store in
+    let in_branch heap =
+      { heap; store; pfs = pc.pfs; gamma = pc.gamma; spec_vars }
+    in
+    match value with
+    | Ok (new_heap, vs) -> Ok (in_branch new_heap, vs)
+    | Error err -> Error (in_branch heap, StateErr.EMem err)
 
   let consume_core_pred core_pred state in_args =
     let open Syntaxes.List in
@@ -729,6 +753,8 @@ module Make (SMemory : SMemory.S) (P : Expr.Printer) :
         let pure, unpure = List.partition Asrt.is_pure_asrt fixes in
         pure @ unpure)
       one_step_fixes
+
+  let get_failing_state (_ : err_t) : t option = None
 
   let get_equal_values state les =
     let { pfs; _ } = state in

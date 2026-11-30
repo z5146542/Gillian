@@ -459,17 +459,24 @@ module Make (State : SState.S) = struct
   let get_failing_constraint e = State.get_failing_constraint (unlift_error e)
   let can_fix e = State.can_fix (unlift_error e)
 
+  let get_failing_state : err_t -> t option = function
+    | StateErr.EMem (bi_state, _) -> Some bi_state
+    | _ -> None
+
   let rec execute_action
       (action : string)
       ({ state; af_state } : t)
       (args : Expr.t list) : action_ret =
     let open Syntaxes.List in
-    let* ret = State.execute_action action state args in
+    (* An error comes with the state of the branch that raised it: an error
+       that cannot be fixed is raised in that state, and a fixed action is
+       retried from it. *)
+    let* ret = State.execute_action_with_failing_states action state args in
     match ret with
     | Ok (state', outs) -> [ Ok ({ state = state'; af_state }, outs) ]
-    | Error err when not (State.can_fix err) ->
+    | Error (state, err) when not (State.can_fix err) ->
         [ Error (lift_error { state; af_state } err) ]
-    | Error err ->
+    | Error (state, err) ->
         let fixes = State.get_fixes err in
         Logging.verbose (fun m ->
             m "Attempting to fix %a with candidates: %a" State.pp_err_t err

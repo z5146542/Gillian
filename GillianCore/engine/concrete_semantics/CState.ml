@@ -186,6 +186,7 @@ module Make
   let get_fixes (_ : err_t) : Asrt.t list =
     raise (Failure "Concrete: get_fixes not implemented in CState.Make")
 
+  let get_failing_state (_ : err_t) : t option = None
   let get_equal_values _ vs = vs
 
   let get_heap state =

@@ -144,6 +144,10 @@ module type S = sig
   val can_fix : err_t -> bool
   val get_failing_constraint : err_t -> Expr.t
   val get_fixes : err_t -> Asrt.t list
+
+  (** The state in which an error was raised, if the error records it *)
+  val get_failing_state : err_t -> t option
+
   val get_equal_values : t -> vt list -> vt list
   val get_heap : t -> heap_t
 end
