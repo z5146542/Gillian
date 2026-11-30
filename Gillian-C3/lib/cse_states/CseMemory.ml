@@ -118,6 +118,24 @@ module type GENV = sig
   val genv : unit -> Global_env.t
 end
 
+(** In bi-abduction ([act]), an action the model declines on vanishes. CSE's
+    analysis derives nothing from an abort: it has no fix, and a step continues
+    only on an outcome that is neither a miss nor an abort, or on a miss with a
+    fix ([theories/Analysis/BiAbduction.v] [BIE_nomiss], [BIE_miss]). Gillian
+    makes every failure without a fix a bug specification
+    ([Abductor.process_sym_exec_result]), which would report a bug the model did
+    not find. In every other mode an abort is reported as it is. *)
+let vanish_aborts ~is_abort (r : ('a, 'e) result Delayed.t) :
+    ('a, 'e) result Delayed.t =
+  let open Delayed.Syntax in
+  let* r = r in
+  match r with
+  | Error e
+    when is_abort e
+         && Gillian.Utils.Exec_mode.is_biabduction_exec
+              !Gillian.Utils.Config.current_exec_mode -> Delayed.vanish ()
+  | r -> Delayed.return r
+
 module Make_with
     (I_Cons : functor
       (S : Combinators.MyMonadicSMemory.S)
@@ -125,11 +143,22 @@ module Make_with
     (G : GENV)
     (E : FreeOverride.S) =
 struct
-  module Map = PMap.MakeOpen (I_Cons) (E)
+  (* The entry as the map holds it: an action's abort vanishes in
+     bi-abduction ([vanish_aborts]). *)
+  module Map_entry = struct
+    include E
+
+    let execute_action a s args =
+      vanish_aborts
+        ~is_abort:(fun e -> E.classify e = Sigs.Abort)
+        (E.execute_action a s args)
+  end
+
+  module Map = PMap.MakeOpen (I_Cons) (Map_entry)
 
   (* The map's representation, for walking its entries; [Map.t] is
-     [I_Cons (E).t]. *)
-  module Entries = I_Cons (E)
+     [I_Cons (Map_entry).t]. *)
+  module Entries = I_Cons (Map_entry)
 
   module Addition = struct
     type t = Map.t
@@ -155,7 +184,23 @@ struct
           size : Expr.t;
           err : E.err_t;
         }  (** the destination window failed ([ME_store]) *)
+      | Block_action of Map.err_t
+          (** a block action's failure, as the map answers it; carried in
+              [With_index] *)
+      | With_index of { index : Expr.t; err : err_t }
+          (** [err], with the index the failed action handed the map: a block
+              action's first argument, or the block of the move's window that
+              failed. The index is for a fix's facts ([fix_facts]); in every
+              other respect this is [err], and it is printed as [err] is
+              ([plain]). *)
     [@@deriving show, yojson]
+
+    let rec is_abort = function
+      | Alloc_args _ | Alloc_global_held _ -> true
+      | Move_load { err; _ } | Move_store { err; _ } ->
+          E.classify err = Sigs.Abort
+      | With_index { err; _ } -> is_abort err
+      | Map_err _ | Block_action _ | Move_args _ -> false
 
     let list_actions () =
       [
@@ -221,32 +266,45 @@ struct
               DR.map_error
                 (E.load_subtree src ~lo:src_ofs ~hi:Expr.Infix.(src_ofs + size))
                 (fun err ->
-                  Move_load { loc = src_loc'; ofs = src_ofs; size; err })
+                  With_index
+                    {
+                      index = src_loc;
+                      err =
+                        Move_load { loc = src_loc'; ofs = src_ofs; size; err };
+                    })
             in
             let** s, dst_loc', dst = map_get s dst_loc in
             let** dst' =
               DR.map_error (E.store_subtree dst ~lo:dst_ofs window) (fun err ->
-                  Move_store { loc = dst_loc'; ofs = dst_ofs; size; err })
+                  With_index
+                    {
+                      index = dst_loc;
+                      err =
+                        Move_store { loc = dst_loc'; ofs = dst_ofs; size; err };
+                    })
             in
             DR.ok (Map.set ~idx:dst_loc ~idx':dst_loc' dst' s, [])
       | _ -> DR.error (Move_args args)
 
-    let[@inline] execute_action = function
-      | Alloc -> exec_alloc
-      | Alloc_global -> exec_alloc_global
-      | Move -> exec_move
+    let[@inline] execute_action a s args =
+      vanish_aborts ~is_abort
+        (match a with
+        | Alloc -> exec_alloc s args
+        | Alloc_global -> exec_alloc_global s args
+        | Move -> exec_move s args)
 
-    let can_fix = function
-      | Map_err e -> Map.can_fix e
+    let rec can_fix = function
+      | Map_err e | Block_action e -> Map.can_fix e
       | Move_load { err; _ } | Move_store { err; _ } -> E.can_fix err
+      | With_index { err; _ } -> can_fix err
       | Alloc_args _ | Alloc_global_held _ | Move_args _ -> false
 
     let lift_fixes loc =
       Fix.map_corepred (fun (p, ins, outs) ->
           (E.pred_to_str p, loc :: ins, outs))
 
-    let get_fixes = function
-      | Map_err e ->
+    let rec get_fixes = function
+      | Map_err e | Block_action e ->
           Fix.map_corepred
             (fun (p, ins, outs) -> (Map.pred_to_str p, ins, outs))
             (Map.get_fixes e)
@@ -254,16 +312,93 @@ struct
         ->
           lift_fixes loc
             (E.window_fixes err ~lo:ofs ~hi:Expr.Infix.(ofs + size))
+      | With_index { err; _ } -> get_fixes err
       | Alloc_args _ | Alloc_global_held _ | Move_args _ -> []
 
-    let get_recovery_tactic s = function
-      | Map_err e -> Map.get_recovery_tactic s e
+    let rec get_recovery_tactic s = function
+      | Map_err e | Block_action e -> Map.get_recovery_tactic s e
       | Move_load { loc; _ } | Move_store { loc; _ } ->
           Recovery_tactic.try_unfold [ loc ]
+      | With_index { err; _ } -> get_recovery_tactic s err
       | Alloc_args _ | Alloc_global_held _ | Move_args _ -> Recovery_tactic.none
   end
 
   include Combinators.ActionAdder.Make (Addition) (Map)
+
+  (** A failure as the map and the move answer it, without the index
+      [Addition.With_index] carries: what is printed and serialised. *)
+  let rec plain = function
+    | AddedErr (Addition.With_index { err; _ }) -> plain (AddedErr err)
+    | AddedErr (Addition.Block_action e) -> BaseErr e
+    | e -> e
+
+  let pp_err_t fmt e = pp_err_t fmt (plain e)
+  let show_err_t e = show_err_t (plain e)
+  let err_t_to_yojson e = err_t_to_yojson (plain e)
+
+  (** The facts a fix of [err] carries beside its resources ([get_fixes]).
+      - Where the index the failed action handed the map is not the location the
+        fix's resources name, the two are equal ([BiAbductionInstance.v]
+        [block_ptr]: [k(base e) = k(e)]). The map takes a fresh location for an
+        index the path does not resolve, and the path learns that the two are
+        equal; the anti-frame, from which the precondition is made, receives
+        only the fix ([BiState.execute_action]). Without the fact, the
+        precondition would name a location nothing ties to the index, and could
+        not be matched.
+      - A pointer the fix introduces has its offset in [\[0, 2^64)], as every
+        pointer value crossing the boundary has ([ptrofs_z]). *)
+  let fix_facts (err : err_t) (fix : 'p Fix.t) : Expr.t list =
+    let location =
+      let loc =
+        List.find_map
+          (function
+            | Fix.CorePred (_, loc :: _, _) -> Some loc
+            | Fix.CorePred (_, [], _) | Fix.Types _ -> None)
+          fix
+      in
+      match (err, loc) with
+      | AddedErr (Addition.With_index { index; _ }), Some loc
+        when not (Expr.equal index loc) -> [ Expr.Infix.(index == loc) ]
+      | _ -> []
+    in
+    let objects =
+      List.concat_map
+        (function
+          | Fix.Types tys ->
+              List.filter_map
+                (function
+                  | e, Type.ObjectType -> Some e
+                  | _ -> None)
+                tys
+          | Fix.CorePred _ -> [])
+        fix
+    in
+    let offset_fact = function
+      | Expr.EList [ l; o ] when List.exists (Expr.equal l) objects ->
+          [ Expr.Infix.(Expr.zero_i <= o && o < modulus_e) ]
+      | _ -> []
+    in
+    location
+    @ List.concat_map
+        (function
+          | Fix.CorePred (_, _, outs) -> List.concat_map offset_fact outs
+          | Fix.Types _ -> [])
+        fix
+
+  (** The fixes of [err], each with its facts ([fix_facts]). A fix ([Fix.t]) has
+      no atom for a fact, so a fact travels as the typing of the formula at
+      [BooleanType], which the instance's memory turns back into the fact
+      ([MonadicSMemory.get_fixes]); no other typing of a fix is at
+      [BooleanType]. *)
+  let get_fixes err =
+    List.map
+      (fun fix ->
+        match fix_facts err fix with
+        | [] -> fix
+        | facts ->
+            fix
+            @ [ Fix.Types (List.map (fun f -> (f, Type.BooleanType)) facts) ])
+      (get_fixes err)
 
   (* The map's own allocation cannot branch; [alloc] is the added action. *)
   let action_from_str = function
@@ -432,14 +567,20 @@ struct
         [ dst; dst_ofs; src; src_ofs; size ]
     | AddedAct _, _ -> Delayed.return args
 
+  (* A block action's failure keeps the index the action handed the map, for
+     the fix's facts. *)
   let[@inline] execute_action a s args =
     let open Delayed.Syntax in
     let* args = adapt_args (action_to_str a) args in
     let* args = resolve_action_args s a args in
     let+ r = execute_action a s args in
-    match (a, r) with
-    | BaseAct _, Ok (s', _ :: rest) -> Ok (s', rest)
-    | _, r -> r
+    match (a, r, args) with
+    | BaseAct _, Ok (s', _ :: rest), _ -> Ok (s', rest)
+    | BaseAct _, Error (BaseErr err), index :: _ ->
+        Error
+          (AddedErr
+             (Addition.With_index { index; err = Addition.Block_action err }))
+    | _, r, _ -> r
 
   (* A window resource's start crosses the boundary as an access offset does
      ([AllocMap.v] [SPR_addr], [SCR_addr]). *)

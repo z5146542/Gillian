@@ -3,8 +3,9 @@
 Behaviours of Gillian's core and of Gillian-C met while building this instance, kept so that
 each can be reported or fixed later. None has been reported upstream.
 
-File and line numbers are at commit `9f4297c6`, the commit this branch starts from. Each
-entry says how it was established:
+File and line numbers are at commit `9f4297c6`, the commit this branch starts from, except in
+the paragraphs headed "This branch", which cite commit `406d8cc3`. Each entry says how it was
+established:
 
 - **reproduced**: a program in this directory shows it, and the entry names the program;
 - **measured**: seen in runs whose inputs are not kept here;
@@ -29,6 +30,17 @@ dune exec -- gillian-c3 verify Gillian-C3/examples/findings/nullary_in_invariant
 # the verification program of 1.16, on each instance
 dune exec -- gillian-c  verify Gillian-C3/examples/findings/infeasible_path_outcomes.c -l disabled
 dune exec -- gillian-c3 verify Gillian-C3/examples/findings/infeasible_path_outcomes.c -l disabled
+
+# the bi-abduction program of 1.17, on transformers' C stack (no result at 9f4297c6; on this
+# branch it ends, with no specification for l) and on each instance
+dune build ./transformers
+dune exec -- t_c        act Gillian-C3/examples/findings/act_load.c -l disabled
+dune exec -- gillian-c  act Gillian-C3/examples/findings/act_load.c -l disabled
+dune exec -- gillian-c3 act Gillian-C3/examples/findings/act_load.c -l disabled
+
+# the bi-abduction programs of 1.18 to 1.21, on each instance
+dune exec -- gillian-c  act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
+dune exec -- gillian-c3 act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
 ```
 
 Each program in `examples/integers/` asserts something C decides, said in its first comment.
@@ -338,6 +350,163 @@ on `x == 0` in place of the call, the program has no infeasible path.
 - Infeasible paths also end in `s` there: 8 of `aws_cryptosdk_hdr_parse`'s 16 successful
   complete-header paths, and 4 of Gillian-C's 8.
 - `examples/amazon/PORT.md` accounts for each.
+
+### 1.17 The shared map's fix names a fresh location, and nothing ties it to the index
+
+**Reproduced:** `examples/findings/act_load.c`, run by `act` on transformers' C stack `t_c`.
+At `9f4297c6` it gives no result: it reaches 3.7 GB, under a 4 GB limit, in 27 s. Gillian-C,
+with a memory of its own, and this instance finish.
+
+- **How the fix loses the index.** The map takes a fresh location for an index the path does
+  not resolve, and learns that the index equals it (`combinators/MyUtils.ml:140`–`:154`,
+  `combinators/PMap.ml:461`–`:470`). When the entry misses, the map lifts the entry's fix at
+  that fresh location and drops the index (`combinators/PMap.ml:564`–`:566`).
+- **Nothing from the failed attempt is kept.** Two layers drop the learned equality:
+  - the abstraction layer every instance's memory sits under gives an error the path condition
+    from before the action (`combinators/Abstraction.ml:1729`–`:1736`, `:1760`–`:1768`);
+  - the symbolic state drops a failed action's branch (`engine/symbolic_semantics/SState.ml:226`–`:241`).
+- **The retry repeats without end.** Bi-abduction produces the fix into the state from before
+  the action and retries with the same arguments, with no bound
+  (`biabduction/BiState.ml:462`–`:482`). The retried action takes another fresh location,
+  misses, and gets another fix.
+- **A fix cannot carry the equation.** A fix has no atom for a pure fact
+  (`combinators/Fix.ml:7`–`:9`), so a stack built from the combinators cannot state that the
+  index is the location.
+  - Gillian-C's memory states it (`Gillian-C/lib/MonadicSMemory.ml:934`–`:937`).
+  - This instance states it as a typing of the formula at `BooleanType`, which its memory turns
+    back into the fact (`fix_facts`, `lib/cse_states/CseMemory.ml`; `get_fixes`,
+    `lib/MonadicSMemory.ml`).
+  - A `Pure` atom in `Fix.t`, with `PMap.get_fixes` stating that the two indices are equal,
+    would be the plain form.
+- **This branch, commit `406d8cc3`.**
+  - Both layers keep the failing branch's state (`combinators/Abstraction.ml:1762`–`:1770`,
+    `engine/symbolic_semantics/SState.ml:249`–`:265`), and a fixed action is retried from it
+    (`biabduction/BiState.ml:466`–`:489`).
+  - `act_load.c` on `t_c` ends in 0.07 s, but `l` gets no specification (§1.20).
+  - On this instance it gives one success and three bug specifications at the default, and on
+    Gillian-C one and one.
+
+### 1.18 A bug specification is written from the state before the failed action, and a callee's bug specification is its caller's failure
+
+**Reproduced:** `examples/findings/act_error_state.c`, on both instances.
+
+- **One failure from the state before the action.** The interpreter collects every error an
+  action answers, from its first attempt and from every retry after a fix. It turns them into
+  one failure whose state is the configuration's state before the action
+  (`engine/general_semantics/general/g_interpreter.ml:1130`, `:1226`–`:1231`). The bug
+  specification is written from that state (`biabduction/Abductor.ml:242`–`:254`).
+- **What it loses.** The specification holds neither the fixes made during the action nor the
+  condition under which each error arose. The error carries a state of its own
+  (`biabduction/BiState.ml:470`–`:471`), but that lacks the condition too: the abstraction
+  layer gives the error the path condition from before the action
+  (`combinators/Abstraction.ml:1760`–`:1768`), and the symbolic state drops the error's branch
+  (`engine/symbolic_semantics/SState.ml:241`). The interpreter does not use it either.
+- **It passes up.** A callee's bug specification used at a call is a failure of the caller
+  (`g_interpreter.ml:906`–`:912`).
+- **On Gillian-C.** `h`'s first bug specification has any `i` as its precondition, and as its
+  postcondition the state before the store `p[i] = 0`, with no condition on `i`. It says every
+  `i` fails, where `h`'s success specifications have it succeed for `i` from 0 to 3. `call_h`'s
+  three bug specifications are `h`'s, used at the call.
+- **On this instance** a fixed action can fail: the level a fix gives is a fresh value, and an
+  access checks its alignment. So even `examples/act/table/l.c`, a single load, gets the bug
+  specification "any pointer fails" at the default.
+- **This branch, commit `406d8cc3`.**
+  - Each error is a failure of its own, written from the state of the branch that raised it,
+    with the fixes made before it (`g_interpreter.ml:1226`–`:1251`, `BiState.ml:474`–`:478`,
+    and the two layers of §1.17).
+  - On Gillian-C, `h`'s first bug specification has the store's overrun condition
+    `(i < -8) or (3 < i)` in its postcondition, and so is true. `call_h`'s that uses it has
+    the same condition. `h`'s second and third, which fail after the store, are unchanged.
+  - On this instance, `table/l.c` gets one bug specification per check that fails:
+    `! (o mod 4 == 0)` with `1 <= q`; `q < 1`; and `p == NULL`.
+  - `examples/act/PORT.md` (F6) counts the kinds.
+
+### 1.19 The anti-frame branches without the path's facts
+
+**Reproduced:** `examples/findings/act_load_at_index.c`, on both instances.
+
+- **The anti-frame knows nothing of the path.** It is the state a specification's precondition
+  is made from, a state of its own that starts empty (`biabduction/BiState.ml:22`–`:23`). Each
+  fix is produced into it as into the main state, but with none of the main path's facts
+  (`:477`–`:481`).
+- **So it can take a branch the path excludes.** Where producing a fix branches, each branch
+  with the one main state is a result, and so a specification, whose precondition contradicts
+  its postcondition.
+- **On Gillian-C**, at the default, `k` gets 100 success specifications. For 64 of them the
+  facts of the pre- and postcondition together are unsatisfiable (z3). One precondition has
+  `4 * i >= 4` and its postcondition `i == 0`.
+- **On this instance** `k` gets 128, 96 of them so. The offset wrap of `examples/act/PORT.md`
+  (F2) adds branches.
+- **This branch, commit `406d8cc3`, does not change it.**
+  - **Gillian-C:** `k` gets 20 success specifications, and 16 of them contradict.
+    - 12 are found by z3.
+    - In 4 more the precondition holds `i == {{ "int", 0i }}` while the postcondition keeps
+      `i`'s variable away from 0. That is a fact inside a list, which the z3 test does not see.
+  - **This instance:** `k` gets 32, 24 of them so (z3).
+  - **`examples/act` on this instance:** 50 specifications contradict at `--bi-unroll` 2
+    (`PORT.md` F3).
+  - **Bug specifications:** this instance's `act` runs of `examples/act` at 1 and 2 give 314
+    classes, and 20 of them have no input that fails them. Each one's pre and post are
+    satisfiable apart and not together.
+
+### 1.20 A fix is applied without what the failed attempt learned
+
+**Reproduced:** `examples/findings/act_load_at_index.c`, on both instances.
+
+- **The fix starts from before the attempt.** A failed attempt's path condition is dropped
+  (`combinators/Abstraction.ml:1760`–`:1768`, `engine/symbolic_semantics/SState.ml:241`), and
+  the fix is produced into the state from before the action
+  (`biabduction/BiState.ml:477`–`:482`).
+- **Paths repeat.** Where an action branches before it misses, it misses on several branches
+  with the same miss. Each miss is fixed separately, from the same earlier state, and each
+  retry branches again, so every path below the action runs once per miss.
+- **In `k`**, the second load's window lies on either side of the integer the first load's fix
+  gave, and misses on both sides. At the default, 74 of Gillian-C's 100 success specifications
+  for `k` are equal to another up to a renaming of variables, and 95 of this instance's 128.
+- **This branch, commit `406d8cc3`,** retries a fixed action from the state of the branch that
+  missed, as CSE's `BIE_miss` does (§1.17's three places).
+  - **`k`:** Gillian-C gives 20 success specifications, none equal to another, and this
+    instance 32.
+  - **`act_load.c` on `t_c` ends.** The path keeps the equation of §1.17, so the retried action
+    resolves the index to the entry the fix produced.
+  - **But `l` gets no specification.** The anti-frame receives the fix without the equation
+    (§1.19), so the precondition holds the block at a location that nothing ties to `p`.
+    Its matching plan cannot be built (`engine/Abstraction/MP.ml:171`, `:1050`–`:1056`): "When
+    trying to build an MP for l, I died!".
+  - `l`'s other test, `p` null, gives a bug specification.
+  - A `Pure` atom in `Fix.t` (§1.17), or an anti-frame that receives the path's facts, would
+    give `l` a specification.
+
+### 1.21 Only an action's first result raises the fork count
+
+**Reproduced:** `examples/findings/act_first_result.c`, on both instances.
+
+- **Only the first result counts.** When an action has several successful results, the
+  interpreter raises the fork count of the first result's path only, and the others keep the
+  count from before the action (`engine/general_semantics/general/g_interpreter.ml:1146`–`:1162`).
+  A `goto` with both sides open raises both (`:1382`–`:1385`).
+- **At the default the first result is dropped.** `act` bounds the count by `--bi-unroll`, 1 by
+  default (`command_line/act_console.ml:124`), and drops a path past it
+  (`g_interpreter.ml:2220`–`:2249`). So at the default an action's first result never gives a
+  specification, and the others may.
+- **In `k`** the load has two fixes, a pointer and null, so two results. On Gillian-C, at the
+  default only the null result's path gives a specification; at `--bi-unroll 2` the pointer's
+  does too.
+- **This branch, commit `406d8cc3`, does not change it, and it now costs specifications.**
+  Under upstream's engine an action's results have copies (§1.20), and a copy survives the drop.
+  On this branch there is one, and it is dropped.
+  - **Gillian-C:** `act_load_at_index.c`'s `k` loses its `i == -1` specification at the
+    default, and gives it at `--bi-unroll` 2.
+  - **This instance:**
+
+    | program | procedure | dropped at | specifications | given at |
+    | --- | --- | --- | --- | --- |
+    | `examples/act/table/d2.c` | `k` | 1 | 2 | 2 |
+    | `examples/act/table/d2.c` | `k` | 2 | 1 | 3 |
+    | `examples/act/sll.c` | `listCopy` | 2 | 2 | 3 |
+    | `examples/act/bst.c` | `d_find_min` | 2 | 2 | 3 |
+    | `examples/act/kvmap.c` | `b_get`, `b_put` | 2 | 1 each | 3 |
+    | `examples/act/priQ.c` | `b_insert` | 2 | 1 | 3 |
 
 ## 2. Gillian-C
 

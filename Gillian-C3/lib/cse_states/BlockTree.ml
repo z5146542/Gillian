@@ -1033,11 +1033,13 @@ module Make_unsealed (N : Sigs.NODE) = struct
   (** {1 Fixes} *)
 
   (** The values a fix produces at a chunk, as Gillian-C's values are written,
-      each with the type of its fresh variable ([BiAbductionInstance.v]
+      each with the type of its fresh variables ([BiAbductionInstance.v]
       [single_fixes]: the value is of the chunk's kind): an integer of the
-      chunk's type, and at the 64-bit chunks, which are the pointer chunk here,
-      also a pointer: a fresh location, an object, and a fresh offset, an
-      integer. *)
+      chunk's type; at the 64-bit chunks, which are the pointer chunk here, a
+      pointer first and then an integer. The pointer is any pointer, as
+      Gillian-C's fix writes one ([Gillian-C/lib/MonadicSMemory.ml]
+      [get_fixes]): a fresh location variable, an object, and a fresh offset, an
+      integer, whose range the memory above states ([CseMemory.fix_facts]). *)
   let fix_values chunk : (Expr.t * (Expr.t * Type.t) list) list =
     let typed ty gil_ty =
       let x = Expr.LVar (LVar.alloc ()) in
@@ -1045,11 +1047,11 @@ module Make_unsealed (N : Sigs.NODE) = struct
     in
     match (chunk : Chunk.t) with
     | Mint64 | Mptr ->
-        let l = Expr.ALoc (ALoc.alloc ()) in
+        let l = Expr.LVar (LVar.alloc ()) in
         let o = Expr.LVar (LVar.alloc ()) in
         [
-          typed VTypes.long_type Type.IntType;
           (Expr.EList [ l; o ], [ (l, Type.ObjectType); (o, Type.IntType) ]);
+          typed VTypes.long_type Type.IntType;
         ]
     | Mfloat32 -> [ typed VTypes.single_type Type.NumberType ]
     | Mfloat64 -> [ typed VTypes.float_type Type.NumberType ]

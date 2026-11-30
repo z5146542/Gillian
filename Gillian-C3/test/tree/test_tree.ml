@@ -524,7 +524,7 @@ let export_checks () =
   let fixes e =
     let value_shape = function
       | Expr.EList [ Expr.Lit (String s); Expr.LVar _ ] -> Fmt.str "{{%s,#x}}" s
-      | Expr.EList [ Expr.ALoc _; Expr.LVar _ ] -> "{{$l,#o}}"
+      | Expr.EList [ Expr.LVar _; Expr.LVar _ ] -> "{{#l,#o}}"
       | Expr.LVar _ -> "#xs"
       | e -> e_str e
     in
@@ -572,15 +572,15 @@ let export_checks () =
     (fixes
        (Missing_cells
           { reason = Cell; access = Load; ofs = i 0; chunk = Mint32 }));
-  check "fixes: int64 load (integer or pointer)"
-    "single 0,\"int64\" {{long,#x}} * #:Int / single 0,\"int64\" {{$l,#o}} * \
-     $l:Obj #:Int"
+  check "fixes: int64 load (pointer or integer)"
+    "single 0,\"int64\" {{#l,#o}} * #:Obj #:Int / single 0,\"int64\" \
+     {{long,#x}} * #:Int"
     (fixes
        (Missing_cells
           { reason = Size; access = Load; ofs = i 0; chunk = Mint64 }));
-  check "fixes: ptr load (integer or pointer)"
-    "single 0,\"ptr\" {{long,#x}} * #:Int / single 0,\"ptr\" {{$l,#o}} * \
-     $l:Obj #:Int"
+  check "fixes: ptr load (pointer or integer)"
+    "single 0,\"ptr\" {{#l,#o}} * #:Obj #:Int / single 0,\"ptr\" {{long,#x}} * \
+     #:Int"
     (fixes
        (Missing_cells { reason = Cell; access = Load; ofs = i 0; chunk = Mptr }));
   check "fixes: float64 load" "single 0,\"float64\" {{float,#x}} * #:Num"
