@@ -1,12 +1,19 @@
 ; Checks of bi-abduction's fixes on the memory (lib/MonadicSMemory.ml over
 ; lib/cse_states/): each miss's fixes against the fixes CSE states for it, the
-; action retried after them, and the aborts that vanish in bi-abduction.
+; action retried after them, and the aborts that vanish in bi-abduction; and
+; checks of the cuts bi-abduction may make behind --assume-aligned,
+; --assume-level and --assume-no-wrap (lib/cse_states/Cuts.ml).
 
-(executable
- (name test_fixes)
+(executables
+ (names test_fixes test_cuts)
  (libraries c3gil_lib gillian fmt))
 
 (rule
  (alias runtest)
  (action
   (run %{exe:test_fixes.exe})))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:test_cuts.exe})))

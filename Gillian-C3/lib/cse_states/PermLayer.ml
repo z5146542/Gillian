@@ -184,13 +184,16 @@ module Make (B : Sigs.BLOCK) :
 
   (* The level check every access starts with: a miss without the level, an
      error below [th], otherwise [k]. Symbolically it branches on [e < th],
-     publishing the comparison or its negation ([PS_tree_err], [PS_tree]). *)
+     publishing the comparison or its negation ([PS_tree_err], [PS_tree]); it
+     is a test [--assume-level] cuts ([Cuts.level]). *)
   let with_level lvl th (k : unit -> ('a, err_t) DR.t) : ('a, err_t) DR.t =
     match lvl with
     | None -> DR.error (Perm_missing th)
     | Some e ->
-        if%sat Expr.Infix.(e < Expr.int th) then DR.error (Perm_too_low th)
-        else k ()
+        Cuts.branch ~flag:Cuts.level ~pass_is_then:false
+          Expr.Infix.(e < Expr.int th)
+          ~then_:(fun () -> DR.error (Perm_too_low th))
+          ~else_:k
 
   (* [svalid_at] ([PermissionLayer.v]): weakly valid at [o] when the block is
      not empty and [o <= size]; strictly valid when [o < size]. The answer is
@@ -215,9 +218,10 @@ module Make (B : Sigs.BLOCK) :
             match args with
             | [ (Expr.Lit (Int q) as eq) ]
               when Z.leq Z.zero q && Z.leq q (Z.of_int lvl_freeable) ->
-                if%sat Expr.Infix.(e < Expr.int lvl_freeable) then
-                  DR.error (Perm_too_low lvl_freeable)
-                else DR.ok ((Some eq, blk), [])
+                Cuts.branch ~flag:Cuts.level ~pass_is_then:false
+                  Expr.Infix.(e < Expr.int lvl_freeable)
+                  ~then_:(fun () -> DR.error (Perm_too_low lvl_freeable))
+                  ~else_:(fun () -> DR.ok ((Some eq, blk), []))
             | [ Expr.Lit _ ] -> DR.error (Drop_perm_args args)
             | [ q ] -> DR.error (Drop_perm_symbolic q)
             | _ -> DR.error (Drop_perm_args args)))

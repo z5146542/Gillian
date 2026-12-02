@@ -316,6 +316,83 @@ Gillian's engine, or this instance's own choice. None is this instance's alone.
     | `kvmap.c` | `b_get`, `b_put` | 2 | 1 each | 3 |
     | `priQ.c` | `b_insert` | 2 | 1 | 3 |
 
+## Flags that cut cases in bi-abduction
+
+Three flags of `gillian-c3`, off by default. Without them everything above holds as written,
+and `testACT.sh` checks `expected.txt`; `testACT.sh --cuts` runs with all three and checks
+`expected-cuts.txt`.
+
+| flag | what it assumes | where the test is |
+| --- | --- | --- |
+| `--assume-aligned` | an access's offset is a multiple of its chunk's size | the load's and the store's alignment test (`access_window`, `lib/cse_states/BlockTree.ml`), the only alignment test with a failing side |
+| `--assume-level` | a block's level reaches what the action needs | the load (1), the store (2), the move's source (1) and destination (2) (`with_level`, `lib/cse_states/PermLayer.ml`), `drop_perm` (3), `free` (3, `lib/cse_states/FreeOverride.ml`) |
+| `--assume-no-wrap` | an offset or a size crossing the pointer boundary lies in `[0, 2^64)` | `wrap` (`lib/cse_states/CseMemory.ml`): every access's offset, a stored pointer's offset, the move's offsets and size, an allocation's size, and a window resource's start in a consume or a produce |
+
+- **What a cut does** (`lib/cse_states/Cuts.ml`). At a test it takes the passing side wherever
+  that side is satisfiable, and adds it to the path. It takes the failing side only where the
+  passing side is unsatisfiable and the failing side satisfiable, so only where failure is
+  certain. Where the solver answers neither, the test branches as without the flag. The level
+  a fix gives stays a fresh one: a specification states the level its function needs.
+- **Why that is sound here and nowhere else.** `act` is under-approximate: each outcome it
+  reports has a concrete run under every valuation of its path condition. Leaving an outcome
+  unexplored keeps that, and so does adding a fact to a path. Verification and symbolic
+  testing are over-approximate, and leaving a failing side unexplored would hide a failure.
+  `verify`, `wpst` and the bulk commands refuse the flags (exit 124), and a cut does nothing
+  outside bi-abduction.
+- **Where an assumption shows.** In the postcondition, as every fact a path learns does: the
+  precondition is made from the anti-frame, which holds the fixes alone
+  (`../../FINDINGS.md` §1.19). Without a flag, the alignment and the level of every successful
+  access already stand in its postcondition; a cut removes the failing case beside it.
+
+**What they buy**, the six programs, each run alone, the median of three, success/bug, time,
+peak memory, and the solver's queries at 2. Run on 2026-12-01.
+
+| configuration | 1 | 2 | 3 | queries at 2 |
+| --- | --- | --- | --- | --- |
+| no flag | 29S 71B, 2.25 s, 37 MB | 83S 151B, 13.73 s, 65 MB | 199S 426B, 54.35 s, 155 MB | 3390 |
+| `--assume-aligned` | 29S 43B, 2.06 s, 37 MB | 83S 89B, 13.14 s, 64 MB | 199S 274B, 51.50 s, 147 MB | 3161 |
+| `--assume-level` | 29S 43B, 2.15 s, 37 MB | 83S 88B, 13.59 s, 64 MB | 199S 219B, 53.05 s, 146 MB | 3333 |
+| `--assume-no-wrap` | 29S 71B, 2.20 s, 37 MB | 62S 127B, 4.23 s, 40 MB | 92S 191B, 6.91 s, 46 MB | 1158 |
+| all three | 29S 15B, 1.84 s, 36 MB | 62S 26B, 3.52 s, 39 MB | 92S 42B, 5.81 s, 43 MB | 904 |
+| Gillian-C | 35S 15B, 0.75 s | 65S 17B, 1.01 s | 86S 22B, 1.66 s | |
+
+**What they cost**, specification by specification, against the run without flags: the
+fourteen programs at 1 and 2, the six at 3 and `g` at 4. A flagged specification counts as an
+unflagged one when the two are equal up to a renaming once each wrap
+`((2^64 + (x mod 2^64)) mod 2^64)` is replaced by `x` and the assumed facts are set aside, or,
+failing that, when the flagged facts are equivalent (z3) to the unflagged ones with the
+assumed facts added.
+
+- **`--assume-aligned`:** every one of the 354 success specifications stays; the 255
+  misaligned bug specifications go, and nothing else.
+- **`--assume-level`:** every success specification stays; the 323 bug specifications of a
+  level too low go, and nothing else.
+- **`--assume-no-wrap`:** 354 success specifications become 215. 187 stay, their offsets
+  written unwrapped; 167 go:
+  - 114 whose precondition contradicts their postcondition (F3);
+  - 25 that state an offset wrapping round (F2), such as `d2.c`'s fields below `p`;
+  - 20 that come back in another form: `f.c`'s 4, `priQ.c`'s `e_dequeue` 12 and `sll.c`'s
+    `listDispose` 4, the offset written as the length of the byte list below it;
+  - 8 that come back one bound higher (6) or two (2): `priQ.c`'s `b_insert` 4 and
+    `kvmap.c`'s 4. Without the flag a store or a load on their path has several results,
+    one per layout the wrap allows, and theirs is not the first; with it the layouts are
+    gone, theirs is the first, and only an action's first result raises the fork count
+    (`../../FINDINGS.md` §1.21).
+
+  Of the flagged success specifications, 8 have no unflagged one: the fields of `d2.c`'s `k`,
+  `sll.c`'s `listCopy`, `dll.c`'s `e_listCopy`, `sort.c`'s `d_sort` and `bst.c`'s
+  `d_find_min` in their order with no wrap, 8 in all, where the unflagged runs have them
+  wrapped round. The bug specifications: misaligned 152 to 59, level too low 190 to 49, null
+  pointer 26 to 14, and the 13 others go.
+- **All three:** the successes of `--assume-no-wrap`; every misaligned and level bug
+  specification goes, and null pointer 26 to 14.
+- **`g` at 4:** CSE's `g_inferred_spec` is inferred with every flag, the same four resources
+  (`<mem_perm>`, `<mem_single>` at the offset of `p`, `<mem_bounds>`, `<mem_hole>` from `p + 4`
+  to the bound). With `--assume-no-wrap` its offsets are `o` and `o + 4` where the run without
+  flags writes them wrapped. With `--assume-no-wrap` the two specifications whose
+  precondition contradicts their postcondition go; the bound exactly 4 and the byte-array tail
+  stay.
+
 ## This engine beside upstream's
 
 Gillian-C3's counts, success and bug, with the time and peak memory of each run, on upstream's

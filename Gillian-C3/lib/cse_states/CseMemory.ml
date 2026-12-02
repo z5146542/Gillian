@@ -63,16 +63,25 @@ let may_leave_range (e : Expr.t) : bool Delayed.t =
 (** [ptrofs_z] ([PointerAllocMap.v]): the value modulo 2^64, in [\[0, 2^64)]. A
     symbolic value is wrapped only where the path admits a value outside that
     range; the wrap is written so that it is non-negative under a truncating
-    modulus too. *)
+    modulus too. With [--assume-no-wrap] in bi-abduction ([Cuts.no_wrap]), a
+    value that can lie in the range is taken to, the range added to the path,
+    and returned as it is. *)
 let wrap (e : Expr.t) : Expr.t Delayed.t =
   let open Delayed.Syntax in
   match e with
   | Expr.Lit (Int z) -> Delayed.return (Expr.int_z (Z.erem z modulus))
   | _ ->
-      let+ may_leave = may_leave_range e in
-      if may_leave then
-        Expr.Infix.(Expr.imod (Expr.imod e modulus_e + modulus_e) modulus_e)
-      else e
+      let wrapped () =
+        let+ may_leave = may_leave_range e in
+        if may_leave then
+          Expr.Infix.(Expr.imod (Expr.imod e modulus_e + modulus_e) modulus_e)
+        else e
+      in
+      if Cuts.active Cuts.no_wrap then
+        let inside = Expr.Infix.(Expr.zero_i <= e && e < modulus_e) in
+        let* inside_sat = Delayed.check_sat inside in
+        if inside_sat then Delayed.return ~learned:[ inside ] e else wrapped ()
+      else wrapped ()
 
 let is_loc = function
   | Expr.Lit (Loc _) | Expr.ALoc _ -> true

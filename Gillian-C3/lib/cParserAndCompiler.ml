@@ -24,6 +24,9 @@ module TargetLangOptions = struct
     alloc_can_fail : bool;
     cbmc : bool;
     big_endian : bool;
+    assume_aligned : bool;
+    assume_level : bool;
+    assume_no_wrap : bool;
   }
 
   let term =
@@ -115,6 +118,34 @@ module TargetLangOptions = struct
        x86-64 target."
     in
     let big_endian = Arg.(value & flag & info [ "big-endian" ] ~docs ~doc) in
+    let doc =
+      "Bi-abduction (act) only: where an access's offset can be a multiple of \
+       its chunk's size, take it to be and do not explore the misaligned case; \
+       the inferred postcondition states the alignment. It errs only where the \
+       offset cannot be aligned. Refused in every other mode."
+    in
+    let assume_aligned =
+      Arg.(value & flag & info [ "assume-aligned" ] ~docs ~doc)
+    in
+    let doc =
+      "Bi-abduction (act) only: where a block's permission level can reach \
+       what an action needs (read 1, write 2, free and drop_perm 3), take it \
+       to and do not explore the lower levels; the inferred postcondition \
+       states the level. It errs only where the level cannot reach it. Refused \
+       in every other mode."
+    in
+    let assume_level =
+      Arg.(value & flag & info [ "assume-level" ] ~docs ~doc)
+    in
+    let doc =
+      "Bi-abduction (act) only: where an offset or a size crossing the pointer \
+       boundary can lie in [0, 2^64), take it to and use it unwrapped; the \
+       inferred postcondition states the range. A value that cannot lie there \
+       is wrapped as without the flag. Refused in every other mode."
+    in
+    let assume_no_wrap =
+      Arg.(value & flag & info [ "assume-no-wrap" ] ~docs ~doc)
+    in
     let opt
         include_dirs
         source_dirs
@@ -130,7 +161,10 @@ module TargetLangOptions = struct
         allocated_functions
         alloc_can_fail
         cbmc
-        big_endian =
+        big_endian
+        assume_aligned
+        assume_level
+        assume_no_wrap =
       {
         include_dirs;
         source_dirs;
@@ -147,12 +181,16 @@ module TargetLangOptions = struct
         alloc_can_fail;
         cbmc;
         big_endian;
+        assume_aligned;
+        assume_level;
+        assume_no_wrap;
       }
     in
     Term.(
       const opt $ include_dirs $ source_dirs $ bcsm $ hgenv $ no_warnings
       $ hundef $ hmultdef $ verbose_compcert $ fstruct_passing $ fpacked_structs
-      $ pp_full_trees $ allocated_functions $ alloc_can_fail $ cbmc $ big_endian)
+      $ pp_full_trees $ allocated_functions $ alloc_can_fail $ cbmc $ big_endian
+      $ assume_aligned $ assume_level $ assume_no_wrap)
 
   let apply
       {
@@ -171,6 +209,9 @@ module TargetLangOptions = struct
         alloc_can_fail;
         cbmc;
         big_endian;
+        assume_aligned;
+        assume_level;
+        assume_no_wrap;
       } =
     let rec get_c_paths dirs =
       match dirs with
@@ -196,7 +237,10 @@ module TargetLangOptions = struct
     Config.allocated_functions := allocated_functions;
     Config.alloc_can_fail := alloc_can_fail;
     Config.cbmc := cbmc;
-    Cse_states.ByteArith.big_endian := big_endian
+    Cse_states.ByteArith.big_endian := big_endian;
+    Cse_states.Cuts.aligned := assume_aligned;
+    Cse_states.Cuts.level := assume_level;
+    Cse_states.Cuts.no_wrap := assume_no_wrap
 end
 
 type init_data = Global_env.t
@@ -521,7 +565,14 @@ let init_compcert () =
   Preprocessor.add_include_dirs !Config.include_dirs;
   Preprocessor.set_gnuc_for_macos ()
 
+(* The options are applied before a command names its mode, so a flag that
+   only bi-abduction may take is refused here ([Cuts.check_mode]). *)
 let initialize exec_mode =
+  (match Cse_states.Cuts.check_mode exec_mode with
+  | Ok () -> ()
+  | Error msg ->
+      Fmt.epr "gillian-c3: %s@." msg;
+      exit 124);
   init_compcert ();
   match exec_mode with
   | Gillian.Utils.Exec_mode.BiAbduction ->

@@ -531,16 +531,18 @@ module Make_unsealed (N : Sigs.NODE) = struct
     | Some _ -> Cell
 
   (** The tests before the window, in [sbt_eval]'s order: alignment, then the
-      bound when one is held. Without a bound there is no bound test. *)
+      bound when one is held. Without a bound there is no bound test. The
+      alignment test is the one [--assume-aligned] cuts ([Cuts.aligned]). *)
   let access_window t ~chunk ~ofs k =
     let hi = Expr.Infix.(ofs + Expr.int (Chunk.size chunk)) in
-    if%sat aligned ofs chunk then
-      match t.bound with
-      | None -> k hi
-      | Some n ->
-          if%sat Expr.Infix.(hi <= n) then k hi
-          else DR.error (Out_of_bounds { lo = ofs; hi })
-    else DR.error (Misaligned { ofs; chunk })
+    Cuts.branch ~flag:Cuts.aligned ~pass_is_then:true (aligned ofs chunk)
+      ~then_:(fun () ->
+        match t.bound with
+        | None -> k hi
+        | Some n ->
+            if%sat Expr.Infix.(hi <= n) then k hi
+            else DR.error (Out_of_bounds { lo = ofs; hi }))
+      ~else_:(fun () -> DR.error (Misaligned { ofs; chunk }))
 
   (** Lookup ([sbe_lookup_*]): frame the window keeping nodes (Gillian-C's
       [load], SHeapTree.ml:918-940). A window not all owned misses, the state

@@ -146,7 +146,8 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Ok (p, outs) -> Ok (simplify p, outs)
     | Error e -> Error (Sub e)
 
-  (* [pfree_step] on a live block: the level, then [covered] *)
+  (* [pfree_step] on a live block: the level, then [covered]; the level's test
+     is one [--assume-level] cuts ([Cuts.level]) *)
   let free_live p =
     let open Delayed.Syntax in
     match P.level p with
@@ -158,14 +159,15 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
           | Error report -> report
         in
         Error (Free_miss { perm_missing = true; report })
-    | Some e -> (
-        if%sat Expr.Infix.(e < Expr.int PermLayer.lvl_freeable) then
-          DR.error Free_too_low
-        else
-          let+ c = P.covered p in
-          match c with
-          | Ok () -> Ok (Freed, [])
-          | Error report -> Error (Free_miss { perm_missing = false; report }))
+    | Some e ->
+        Cuts.branch ~flag:Cuts.level ~pass_is_then:false
+          Expr.Infix.(e < Expr.int PermLayer.lvl_freeable)
+          ~then_:(fun () -> DR.error Free_too_low)
+          ~else_:(fun () ->
+            let+ c = P.covered p in
+            match c with
+            | Ok () -> Ok (Freed, [])
+            | Error report -> Error (Free_miss { perm_missing = false; report }))
 
   let[@inline] execute_action action s args =
     let open Delayed.Syntax in
