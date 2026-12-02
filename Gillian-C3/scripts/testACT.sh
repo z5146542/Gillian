@@ -12,7 +12,7 @@
 #
 # usage: Gillian-C3/scripts/testACT.sh [--all]
 #        --all also runs bst.c at --bi-unroll 2, which takes about 25 s and
-#        220 MB; the other runs take about 25 s together.
+#        200 MB; the other runs take about 22 s together.
 #        GILLIAN_C3=<command> overrides the gillian-c3 this script builds.
 set -u
 

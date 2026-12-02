@@ -9,8 +9,9 @@ include
     (CSE_C.MyInitData)
 
 (** A memory error's fixes as the engine produces them. A fix's facts arrive as
-    typings of formulas at [BooleanType] ([CseMemory.get_fixes]), since a fix
-    ([Fix.t]) has no atom for a fact; here each becomes the fact itself. *)
+    typings of formulas at [BooleanType] ([CseMemory.get_fixes],
+    [BlockTree.get_fixes]), since a fix ([Fix.t]) has no atom for a fact; here
+    each becomes the fact itself. *)
 let get_fixes e =
   let is_var = function
     | Expr.LVar _ | Expr.ALoc _ | Expr.PVar _ -> true

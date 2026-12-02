@@ -3,7 +3,12 @@
 
     - The map is Gillian's [OpenPMap] over locations, in the place of CSE's
       [map_mm] ([theories/Combinators/Map.v]): an absent location reads as an
-      absent entry, and an entry that becomes empty is dropped.
+      absent entry, and an entry that becomes empty is dropped. It finds a block
+      by its location's name ([PMap.ALocImpl]), as Gillian-C's heap does, and
+      asks the solver nothing: a block held under another name is not found, and
+      an alias between two locations is not explored. CSE's map takes the key
+      the path implies ([SE_sub_impl]); here a location is resolved by
+      entailment before the map is reached ([resolve_location]).
     - Allocation is an added action rather than the map's own: CSE's allocation
       branches on whether the size is zero ([BlockTree.v] [sinit_rel]), which
       the map's [instantiate] cannot do. It takes a fresh abstract location; CSE
@@ -388,8 +393,9 @@ struct
   (** The fixes of [err], each with its facts ([fix_facts]). A fix ([Fix.t]) has
       no atom for a fact, so a fact travels as the typing of the formula at
       [BooleanType], which the instance's memory turns back into the fact
-      ([MonadicSMemory.get_fixes]); no other typing of a fix is at
-      [BooleanType]. *)
+      ([MonadicSMemory.get_fixes]). The block tree states the range of a fresh
+      integer the same way ([BlockTree.get_fixes]); no other typing of a fix is
+      at [BooleanType]. *)
   let get_fixes err =
     List.map
       (fun fix ->
@@ -612,5 +618,4 @@ struct
     produce p s args
 end
 
-module Make (G : GENV) (E : FreeOverride.S) =
-  Make_with (PMap.BaseImplSat (PMap.LocationIndex)) (G) (E)
+module Make (G : GENV) (E : FreeOverride.S) = Make_with (PMap.ALocImpl) (G) (E)

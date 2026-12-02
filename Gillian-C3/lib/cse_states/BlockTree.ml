@@ -1033,30 +1033,41 @@ module Make_unsealed (N : Sigs.NODE) = struct
   (** {1 Fixes} *)
 
   (** The values a fix produces at a chunk, as Gillian-C's values are written,
-      each with the type of its fresh variables ([BiAbductionInstance.v]
-      [single_fixes]: the value is of the chunk's kind): an integer of the
-      chunk's type; at the 64-bit chunks, which are the pointer chunk here, a
-      pointer first and then an integer. The pointer is any pointer, as
-      Gillian-C's fix writes one ([Gillian-C/lib/MonadicSMemory.ml]
-      [get_fixes]): a fresh location variable, an object, and a fresh offset, an
-      integer, whose range the memory above states ([CseMemory.fix_facts]). *)
-  let fix_values chunk : (Expr.t * (Expr.t * Type.t) list) list =
+      each with the type of its fresh variables and the facts it states
+      ([BiAbductionInstance.v] [single_fixes]: the value is of the chunk's
+      kind): an integer of the chunk's type, in the chunk's range; at the 64-bit
+      chunks, which are the pointer chunk here, a pointer first and then such an
+      integer. The range is the test a load at the chunk branches on
+      ([ByteArith.in_range], CSE's [sin_range]), so the load the fix is for
+      reads the integer as it is. The pointer is any pointer, as Gillian-C's fix
+      writes one ([Gillian-C/lib/MonadicSMemory.ml] [get_fixes]): a fresh
+      location variable, an object, and a fresh offset, an integer, whose range
+      the memory above states ([CseMemory.fix_facts]). A float has no range. *)
+  let fix_values chunk : (Expr.t * (Expr.t * Type.t) list * Expr.t list) list =
     let typed ty gil_ty =
       let x = Expr.LVar (LVar.alloc ()) in
-      (Expr.EList [ Expr.string ty; x ], [ (x, gil_ty) ])
+      (Expr.EList [ Expr.string ty; x ], [ (x, gil_ty) ], x)
+    in
+    let ranged ty =
+      let v, types, x = typed ty Type.IntType in
+      (v, types, [ ByteArith.in_range chunk x ])
+    in
+    let unranged ty gil_ty =
+      let v, types, _ = typed ty gil_ty in
+      (v, types, [])
     in
     match (chunk : Chunk.t) with
     | Mint64 | Mptr ->
         let l = Expr.LVar (LVar.alloc ()) in
         let o = Expr.LVar (LVar.alloc ()) in
         [
-          (Expr.EList [ l; o ], [ (l, Type.ObjectType); (o, Type.IntType) ]);
-          typed VTypes.long_type Type.IntType;
+          (Expr.EList [ l; o ], [ (l, Type.ObjectType); (o, Type.IntType) ], []);
+          ranged VTypes.long_type;
         ]
-    | Mfloat32 -> [ typed VTypes.single_type Type.NumberType ]
-    | Mfloat64 -> [ typed VTypes.float_type Type.NumberType ]
+    | Mfloat32 -> [ unranged VTypes.single_type Type.NumberType ]
+    | Mfloat64 -> [ unranged VTypes.float_type Type.NumberType ]
     | Mint8signed | Mint8unsigned | Mint16signed | Mint16unsigned | Mint32 ->
-        [ typed VTypes.int_type Type.IntType ]
+        [ ranged VTypes.int_type ]
 
   let can_fix = function
     | Missing_cells _ | Missing_window _ | Missing_resource _ -> true
@@ -1064,22 +1075,31 @@ module Make_unsealed (N : Sigs.NODE) = struct
 
   (** The cells a miss lacks, one alternative per list, each with the types of
       the fresh variables it introduces: a load's cells as a [single] of a fresh
-      value; a store's also as undefined bytes; a move's window as undefined
-      bytes or a byte array of fresh contents ([BiAbductionInstance.v]
-      [miss_fixes]). A consume's miss offers none: the matcher recovers from it
-      by unfolding, and no fix stands in for a resource a specification asks
-      for. *)
+      value, with the value's facts ([fix_values]); a store's also as undefined
+      bytes; a move's window as undefined bytes or a byte array of fresh
+      contents ([BiAbductionInstance.v] [miss_fixes]). A fact travels as the
+      typing of the formula at [BooleanType], as the memory above writes its own
+      ([CseMemory.get_fixes]). A consume's miss offers none: the matcher
+      recovers from it by unfolding, and no fix stands in for a resource a
+      specification asks for. *)
   let get_fixes : err_t -> pred Fix.t list = function
     | Missing_cells { access; ofs; chunk; _ } -> (
         let singles =
           List.map
-            (fun (v, types) ->
+            (fun (v, types, facts) ->
               [
                 Fix.core_pred (Node_pred Single)
                   [ ofs; Expr.string (Chunk.to_string chunk) ]
                   [ v ];
                 Fix.types types;
-              ])
+              ]
+              @
+              match facts with
+              | [] -> []
+              | _ ->
+                  [
+                    Fix.types (List.map (fun f -> (f, Type.BooleanType)) facts);
+                  ])
             (fix_values chunk)
         in
         let hi = Expr.Infix.(ofs + Expr.int (Chunk.size chunk)) in

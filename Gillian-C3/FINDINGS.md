@@ -218,7 +218,9 @@ fresh pair, and once as the list element that another predicate equates with the
   none of its checks unifies the lists.
 
 The port asks whether the expression is entailed to be one of the locations the path names,
-before it falls back to a fresh one (`resolve_location`, `lib/cse_states/CseMemory.ml`).
+before it falls back to a fresh one (`resolve_location`, `lib/cse_states/CseMemory.ml`). Its map
+then finds the block by that name (`PMap.ALocImpl`, `combinators/PMap.ml:805`–`:809`); the
+index check is the same `MyUtils.get_loc` (`:802`–`:803`).
 
 ### 1.11 An entailment asked on a false path answers no
 
@@ -360,7 +362,10 @@ with a memory of its own, and this instance finish.
 - **How the fix loses the index.** The map takes a fresh location for an index the path does
   not resolve, and learns that the index equals it (`combinators/MyUtils.ml:140`–`:154`,
   `combinators/PMap.ml:461`–`:470`). When the entry misses, the map lifts the entry's fix at
-  that fresh location and drops the index (`combinators/PMap.ml:564`–`:566`).
+  that fresh location and drops the index (`combinators/PMap.ml:564`–`:566`). This instance's
+  map, which finds a block by name (`PMap.ALocImpl`), checks its index with the same
+  `MyUtils.get_loc` (`combinators/PMap.ml:802`–`:803`), so its fix names the fresh location in
+  the same way.
 - **Nothing from the failed attempt is kept.** Two layers drop the learned equality:
   - the abstraction layer every instance's memory sits under gives an error the path condition
     from before the action (`combinators/Abstraction.ml:1729`–`:1736`, `:1760`–`:1768`);
@@ -435,18 +440,18 @@ with a memory of its own, and this instance finish.
 - **On Gillian-C**, at the default, `k` gets 100 success specifications. For 64 of them the
   facts of the pre- and postcondition together are unsatisfiable (z3). One precondition has
   `4 * i >= 4` and its postcondition `i == 0`.
-- **On this instance** `k` gets 128, 96 of them so. The offset wrap of `examples/act/PORT.md`
+- **On this instance** `k` gets 64, 48 of them so. The offset wrap of `examples/act/PORT.md`
   (F2) adds branches.
 - **This branch, commit `406d8cc3`, does not change it.**
   - **Gillian-C:** `k` gets 20 success specifications, and 16 of them contradict.
     - 12 are found by z3.
     - In 4 more the precondition holds `i == {{ "int", 0i }}` while the postcondition keeps
       `i`'s variable away from 0. That is a fact inside a list, which the z3 test does not see.
-  - **This instance:** `k` gets 32, 24 of them so (z3).
-  - **`examples/act` on this instance:** 50 specifications contradict at `--bi-unroll` 2
+  - **This instance:** `k` gets 16, 12 of them so (z3).
+  - **`examples/act` on this instance:** 32 specifications contradict at `--bi-unroll` 2
     (`PORT.md` F3).
-  - **Bug specifications:** this instance's `act` runs of `examples/act` at 1 and 2 give 314
-    classes, and 20 of them have no input that fails them. Each one's pre and post are
+  - **Bug specifications:** this instance's `act` runs of `examples/act` at 1 and 2 give 280
+    classes, and 16 of them have no input that fails them. Each one's pre and post are
     satisfiable apart and not together.
 
 ### 1.20 A fix is applied without what the failed attempt learned
@@ -462,11 +467,11 @@ with a memory of its own, and this instance finish.
   retry branches again, so every path below the action runs once per miss.
 - **In `k`**, the second load's window lies on either side of the integer the first load's fix
   gave, and misses on both sides. At the default, 74 of Gillian-C's 100 success specifications
-  for `k` are equal to another up to a renaming of variables, and 95 of this instance's 128.
+  for `k` are equal to another up to a renaming of variables, and 31 of this instance's 64.
 - **This branch, commit `406d8cc3`,** retries a fixed action from the state of the branch that
   missed, as CSE's `BIE_miss` does (§1.17's three places).
   - **`k`:** Gillian-C gives 20 success specifications, none equal to another, and this
-    instance 32.
+    instance 16, none equal to another.
   - **`act_load.c` on `t_c` ends.** The path keeps the equation of §1.17, so the retried action
     resolves the index to the entry the fix produced.
   - **But `l` gets no specification.** The anti-frame receives the fix without the equation
@@ -484,10 +489,10 @@ with a memory of its own, and this instance finish.
 - **Only the first result counts.** When an action has several successful results, the
   interpreter raises the fork count of the first result's path only, and the others keep the
   count from before the action (`engine/general_semantics/general/g_interpreter.ml:1146`–`:1162`).
-  A `goto` with both sides open raises both (`:1382`–`:1385`).
+  A `goto` with both sides open raises both (`:1403`–`:1406`).
 - **At the default the first result is dropped.** `act` bounds the count by `--bi-unroll`, 1 by
   default (`command_line/act_console.ml:124`), and drops a path past it
-  (`g_interpreter.ml:2220`–`:2249`). So at the default an action's first result never gives a
+  (`g_interpreter.ml:2240`–`:2269`). So at the default an action's first result never gives a
   specification, and the others may.
 - **In `k`** the load has two fixes, a pointer and null, so two results. On Gillian-C, at the
   default only the null result's path gives a specification; at `--bi-unroll 2` the pointer's
@@ -501,10 +506,11 @@ with a memory of its own, and this instance finish.
 
     | program | procedure | dropped at | specifications | given at |
     | --- | --- | --- | --- | --- |
-    | `examples/act/table/d2.c` | `k` | 1 | 2 | 2 |
+    | `examples/findings/act_load_at_index.c` | `k` | 1 | 1 | 2 |
+    | `examples/act/table/d2.c` | `k` | 1 | 1 | 2 |
     | `examples/act/table/d2.c` | `k` | 2 | 1 | 3 |
-    | `examples/act/sll.c` | `listCopy` | 2 | 2 | 3 |
-    | `examples/act/bst.c` | `d_find_min` | 2 | 2 | 3 |
+    | `examples/act/sll.c` | `listCopy` | 2 | 1 | 3 |
+    | `examples/act/bst.c` | `d_find_min` | 2 | 1 | 3 |
     | `examples/act/kvmap.c` | `b_get`, `b_put` | 2 | 1 each | 3 |
     | `examples/act/priQ.c` | `b_insert` | 2 | 1 | 3 |
 

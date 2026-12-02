@@ -6,7 +6,11 @@
      writes them: a block is its location, a position its offset, the
      permission [mem_perm], the bound [mem_bounds], undefined bytes [mem_hole],
      a byte array [mem_array] at "int8unsigned", a value as Gillian-C writes
-     one, and every fresh variable typed. A level and a bound are integers.
+     one, and every fresh variable typed. A level and a bound are integers. A
+     fresh integer in a cell is in its chunk's range, stated as the fact
+     [lo <= x && x < hi], CSE's [sin_range x ch] ([(lo - 1) < x && x < hi]).
+     CSE states no type beside the range, which implies it; a Gillian fix
+     types each fresh variable apart, so the port keeps [types(x : Int)].
    - A fix of a miss at a location the path does not resolve states which
      location it is, as CSE's [k(base e) = k(e)] does.
    - The action retried after a fix does not miss the same way. The engine
@@ -304,12 +308,14 @@ let () =
       check_eq "m1_load, retried"
         ~expected:
           "error | miss: <mem_single>(l, 0i, \"int32\"; {{ \"int\", #v1 }}) * \
-           types(#v1 : Int)"
+           types(#v1 : Int) * ((-2147483648i i<= #v1) and (#v1 i< \
+           2147483648i))"
         (outcomes_all ~known:[ (l, "l") ] (apply_fix sp f1) "mem_load" args)
 
 (* [g]'s load followed as the run follows it, at a level of at least 1: the
-   permission, then the cells, then the value read, in the [int] range or as
-   its wrap. *)
+   permission, then the cells, then the value read. The cells' fix states the
+   value's range, the test the load branches on, so the load reads the value as
+   it is, on one path ([BiAbductionChecks.v] [g3_one_path]). *)
 let () =
   let sp = state ~p:(path ~types:[ obj "#p" ] []) [] in
   let args = [ s "int32"; lv "#p"; i 0 ] in
@@ -321,7 +327,7 @@ let () =
      let sp1 = assume sp1 [ Expr.Infix.(i 1 <= fix_out "mem_perm" f1) ] in
      let* e2 = failure "g's load, retried" sp1 "mem_load" args in
      let* f2 = nth_fix "g's load, retried" (M.get_fixes e2) 0 in
-     check_eq "g's load, retried after the cells' fix" ~expected:"ok | ok"
+     check_eq "g's load, retried after the cells' fix" ~expected:"ok"
        (outcomes_all (apply_fix sp1 f2) "mem_load" args);
      Some ())
 
@@ -365,7 +371,7 @@ let () =
       check_eq "m2_load, retried"
         ~expected:
           "error | miss: <mem_single>(a, 0i, \"int8unsigned\"; {{ \"int\", #v1 \
-           }}) * types(#v1 : Int)"
+           }}) * types(#v1 : Int) * ((0i i<= #v1) and (#v1 i< 256i))"
         (outcomes_all ~known (apply_fix sp f) "mem_load" args)
   | [] -> ()
 
@@ -395,27 +401,30 @@ let () =
 (* {1 Loads and stores missing their cells} *)
 
 (* [g]'s load after the permission's fix ([m4_load_size]), and with a bound
-   held ([m5_load_cell]): an [int] of a fresh integer. *)
+   held ([m5_load_cell]): an [int] of a fresh integer in the [int] range. The
+   single answers CSE's [single_at vp "int32" fx], the range its
+   [sin_range fx int32]. *)
 let () =
   let a = fresh_loc () in
   let known = [ (a, "a") ] in
   let args = [ s "int32"; a; i 0 ] in
+  let expected =
+    "<mem_single>(a, 0i, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 : Int) * \
+     ((-2147483648i i<= #v1) and (#v1 i< 2147483648i))"
+  in
   ignore
     (fixes "m4_load_size" ~known
        (state [ ("mem_perm", [ a; i 3 ]) ])
-       "mem_load" args
-       ~expected:
-         "<mem_single>(a, 0i, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 : Int)");
+       "mem_load" args ~expected);
   ignore
     (fixes "m5_load_cell" ~known
        (state [ ("mem_perm", [ a; i 3 ]); ("mem_bounds", [ a; i 8 ]) ])
-       "mem_load" args
-       ~expected:
-         "<mem_single>(a, 0i, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 : Int)")
+       "mem_load" args ~expected)
 
 (* [long l(long *p) { return *p; }] ([m4_load_ptr_chunk]): "int64" is the
-   pointer chunk, so the value is a pointer, then an integer. The pointer is any
-   pointer: a location variable and an offset in [\[0, 2^64)]. *)
+   pointer chunk, so the value is a pointer, then an integer in the signed
+   64-bit range, CSE's [sin_range fx pointer_chunk]. The pointer is any pointer:
+   a location variable and an offset in [\[0, 2^64)]. *)
 let () =
   let a = fresh_loc () in
   let known = [ (a, "a") ] in
@@ -427,27 +436,28 @@ let () =
         "<mem_single>(a, 0i, \"int64\"; {{ #v1, #v2 }}) * types(#v1 : Obj, #v2 \
          : Int) * ((0i i<= #v2) and (#v2 i< 18446744073709551616i)) / \
          <mem_single>(a, 0i, \"int64\"; {{ \"long\", #v1 }}) * types(#v1 : \
-         Int)"
+         Int) * ((-9223372036854775808i i<= #v1) and (#v1 i< \
+         9223372036854775808i))"
   in
-  (* the pointer is read as it is; the integer in the [long] range, or as its
-     wrap *)
+  (* each is read as it is: the pointer, and the integer in its range *)
   List.iteri
     (fun k (f, expected) ->
       check_eq
         (Fmt.str "m4_load_ptr_chunk, retried after fix %d" k)
         ~expected
         (outcomes_all ~known (apply_fix sp f) "mem_load" args))
-    (List.combine fs [ "ok"; "ok | ok" ])
+    (List.combine fs [ "ok"; "ok" ])
 
 (* [void s(int *p) { *p = 1; }] ([m6_store_size]) and with a bound held
-   ([m7_store_cell]): an [int] of a fresh integer, or undefined bytes. *)
+   ([m7_store_cell]): an [int] of a fresh integer in the [int] range, as the
+   load's, or undefined bytes, CSE's [undef_at vp (o(p) + 4)]. *)
 let () =
   let a = fresh_loc () in
   let known = [ (a, "a") ] in
   let args = [ s "int32"; a; i 0; tint 1 ] in
   let expected =
-    "<mem_single>(a, 0i, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 : Int) / \
-     <mem_hole>(a, 0i, 4i)"
+    "<mem_single>(a, 0i, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 : Int) * \
+     ((-2147483648i i<= #v1) and (#v1 i< 2147483648i)) / <mem_hole>(a, 0i, 4i)"
   in
   let sp = state [ ("mem_perm", [ a; i 3 ]) ] in
   let fs = fixes "m6_store_size" ~known sp "mem_store" args ~expected in
@@ -462,6 +472,75 @@ let () =
     (fixes "m7_store_cell" ~known
        (state [ ("mem_perm", [ a; i 3 ]); ("mem_bounds", [ a; i 8 ]) ])
        "mem_store" args ~expected)
+
+(* A cell of a block whose location is a variable, as an allocation's is, at an
+   aligned offset the path names ([fresh_key_cell]). CSE's resources name a
+   pointer, so its fix pins a fresh one by its key and its offset
+   ([k(p) = loc], [o(p) = o]). The port's resources name a location and an
+   offset: the fix names the block's location, which the path ties to [#loc],
+   and [#o] itself. The rest is the load's fix. *)
+let () =
+  let o = lv "#o" in
+  let sp =
+    state
+      ~p:
+        (path
+           ~types:[ obj "#loc"; ("#o", Type.IntType) ]
+           Expr.Infix.
+             [
+               i 0 <= o;
+               o < Expr.int_z (Z.shift_left Z.one 64);
+               Expr.BinOp (o, IMod, i 4) == i 0;
+             ])
+      [ ("mem_perm", [ lv "#loc"; i 3 ]) ]
+  in
+  let args = [ s "int32"; lv "#loc"; lv "#o" ] in
+  (* the location the map keys the block at, which the produce tied to [#loc] *)
+  let l =
+    List.find_map
+      (function
+        | Expr.BinOp (LVar "#loc", Equal, l) -> Some l
+        | _ -> None)
+      (snd sp).facts
+    |> Option.get
+  in
+  let known = [ (l, "l") ] in
+  match
+    fixes "fresh_key_cell" ~known sp "mem_load" args
+      ~expected:
+        "<mem_single>(l, #o, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 : Int) \
+         * ((-2147483648i i<= #v1) and (#v1 i< 2147483648i))"
+  with
+  | f :: _ ->
+      check_eq "fresh_key_cell, retried" ~expected:"ok"
+        (outcomes_all ~known (apply_fix sp f) "mem_load" args)
+  | [] -> ()
+
+(* The range of each integer chunk, as a load's fix states it: [lo <= x < hi]
+   for CSE's [(lo - 1) < x < hi] with the literals of its [chunk_lo] and
+   [chunk_hi]. *)
+let () =
+  List.iter
+    (fun (ch, lo, hi) ->
+      let a = fresh_loc () in
+      ignore
+        (fixes ("the range at " ^ ch)
+           ~known:[ (a, "a") ]
+           (state [ ("mem_perm", [ a; i 3 ]) ])
+           "mem_load"
+           [ s ch; a; i 0 ]
+           ~expected:
+             (Fmt.str
+                "<mem_single>(a, 0i, \"%s\"; {{ \"int\", #v1 }}) * types(#v1 : \
+                 Int) * ((%si i<= #v1) and (#v1 i< %si))"
+                ch lo hi)))
+    [
+      ("int8signed", "-128", "128");
+      ("int8unsigned", "0", "256");
+      ("int16signed", "-32768", "32768");
+      ("int16unsigned", "0", "65536");
+      ("int32", "-2147483648", "2147483648");
+    ]
 
 (* {1 free} *)
 

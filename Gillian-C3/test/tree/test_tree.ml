@@ -519,8 +519,9 @@ let export_checks () =
        (run (B.compose { s1 with root = None } { s2 with bound = Some (i 8) })));
   (* fixes *)
   (* a fix as its atoms: a core predicate with its ins and the shape of its
-     outs, and each typed expression with its type, marked [!] when it does
-     not occur in the fix's outs *)
+     outs, each typed expression with its type, marked [!] when it does not
+     occur in the fix's outs, and a fact, a formula typed at [BooleanType], as
+     [fact] and the formula, each variable in it written [#x] *)
   let fixes e =
     let value_shape = function
       | Expr.EList [ Expr.Lit (String s); Expr.LVar _ ] -> Fmt.str "{{%s,#x}}" s
@@ -546,6 +547,14 @@ let export_checks () =
               | _ -> false)
             outs
         in
+        let typed e t =
+          (match e with
+          | Expr.ALoc _ -> "$l"
+          | Expr.LVar _ -> "#"
+          | _ -> "?")
+          ^ ":" ^ Type.str t
+          ^ if occurs e then "" else "!"
+        in
         String.concat " * "
           (List.map
              (function
@@ -557,30 +566,41 @@ let export_checks () =
                    String.concat " "
                      (List.map
                         (fun (e, t) ->
-                          (match e with
-                          | Expr.ALoc _ -> "$l"
-                          | Expr.LVar _ -> "#"
-                          | _ -> "?")
-                          ^ ":" ^ Type.str t
-                          ^ if occurs e then "" else "!")
+                          match (e, t) with
+                          | (Expr.ALoc _ | Expr.LVar _), _ -> typed e t
+                          | _, Type.BooleanType ->
+                              let named =
+                                Gillian.Utils.Containers.SS.fold
+                                  (fun x e ->
+                                    Expr.subst_expr_for_expr
+                                      ~to_subst:(Expr.LVar x)
+                                      ~subst_with:(Expr.LVar "#x") e)
+                                  (Expr.lvars e) e
+                              in
+                              "fact " ^ e_str named
+                          | _ -> typed e t)
                         tys))
              fix))
       (B.get_fixes e)
     |> String.concat " / "
   in
-  check "fixes: int32 load" "single 0,\"int32\" {{int,#x}} * #:Int"
+  check "fixes: int32 load"
+    "single 0,\"int32\" {{int,#x}} * #:Int * fact ((-2147483648 i<= #x) and \
+     (#x i< 2147483648))"
     (fixes
        (Missing_cells
           { reason = Cell; access = Load; ofs = i 0; chunk = Mint32 }));
   check "fixes: int64 load (pointer or integer)"
     "single 0,\"int64\" {{#l,#o}} * #:Obj #:Int / single 0,\"int64\" \
-     {{long,#x}} * #:Int"
+     {{long,#x}} * #:Int * fact ((-9223372036854775808 i<= #x) and (#x i< \
+     9223372036854775808))"
     (fixes
        (Missing_cells
           { reason = Size; access = Load; ofs = i 0; chunk = Mint64 }));
   check "fixes: ptr load (pointer or integer)"
     "single 0,\"ptr\" {{#l,#o}} * #:Obj #:Int / single 0,\"ptr\" {{long,#x}} * \
-     #:Int"
+     #:Int * fact ((-9223372036854775808 i<= #x) and (#x i< \
+     9223372036854775808))"
     (fixes
        (Missing_cells { reason = Cell; access = Load; ofs = i 0; chunk = Mptr }));
   check "fixes: float64 load" "single 0,\"float64\" {{float,#x}} * #:Num"
@@ -588,7 +608,8 @@ let export_checks () =
        (Missing_cells
           { reason = Cell; access = Load; ofs = i 0; chunk = Mfloat64 }));
   check "fixes: int32 store (value or undefined)"
-    "single 4,\"int32\" {{int,#x}} * #:Int / hole 4,8 "
+    "single 4,\"int32\" {{int,#x}} * #:Int * fact ((-2147483648 i<= #x) and \
+     (#x i< 2147483648)) / hole 4,8 "
     (fixes
        (Missing_cells
           { reason = Cell; access = Store; ofs = i 4; chunk = Mint32 }));
