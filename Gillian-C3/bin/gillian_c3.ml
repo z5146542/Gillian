@@ -7,14 +7,12 @@ module Lifter =
     (Base.ParserAndCompiler)
 
 module CLI =
-  Gillian.Command_line.Make
-    (Base.InitData)
-    (Gillian.Combinators.Cmemory.Make (Base.InitData))
-    (C3.MonadicSMemory)
+  Gillian.Command_line.Make (Base.InitData) (C3.CMemory) (C3.MonadicSMemory)
     (Base.ParserAndCompiler)
     (Base.ExternalSemantics)
     (struct
-      let runners : Gillian.Bulk.Runner.t list = [ (module C3.SRunner) ]
+      let runners : Gillian.Bulk.Runner.t list =
+        [ (module C3.CRunner); (module C3.SRunner) ]
     end)
     (Lifter)
 

@@ -70,10 +70,12 @@ struct
     [ (State.set_store state store, cs, i, i + 1) ]
 
   (** The result of a procedure that may decline an operand it cannot express:
-      [{{ "ok", v }}], or [{{ "unsupported" }}]. *)
-  let ok e = Expr.EList [ Expr.string "ok"; e ]
+      [{{ "ok", v }}], or [{{ "unsupported" }}]. A list of literals is built as
+      a literal ([Expr.list]), since a concrete run's values are literals only.
+  *)
+  let ok e = Expr.list [ Expr.string "ok"; e ]
 
-  let unsupported = Expr.EList [ Expr.string "unsupported" ]
+  let unsupported = Expr.list [ Expr.string "unsupported" ]
 
   (** [EXTERN_wrap(s, m, h, k)]: [wrap]. *)
   let execute_wrap _prog state cs i x v_args _j =
@@ -168,8 +170,7 @@ struct
         match Val.to_literal f with
         | Some (Literal.Num f) ->
             return_value state cs i x (ok (Expr.int_z (Z.of_float f)))
-        | _ -> return_value state cs i x (Expr.EList [ Expr.string "symbolic" ])
-        )
+        | _ -> return_value state cs i x (Expr.list [ Expr.string "symbolic" ]))
     | _ -> failwith "EXTERN_ftoi expects one argument"
 
   (** General External Procedure Treatment
