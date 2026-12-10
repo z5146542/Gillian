@@ -12,8 +12,8 @@
     Gillian-C's [Node.split] cuts a [Single]; beside anything it merges to
     [UndefMixed], which does not fold, so a float is not lost beside undefined
     bytes; and it never folds. A load at a float chunk reads the float at its
-    own chunk and [0.0] over zeros, as the port's symbolic [Node.load_read]
-    does, and [undefined] over anything else. *)
+    own chunk and [0.0] over bytes that are all zero, as the port's symbolic
+    [Node.load_read] does, and [undefined] over anything else. *)
 
 module DN = DefinedNode
 module ZN = ZeroNode
@@ -65,14 +65,20 @@ let merge (n1 : node) (lo : Z.t) (mid : Z.t) (n2 : node) (hi : Z.t) : node =
       Undefined_node UndefTotally
   | _, _ -> Undefined_node UndefMixed
 
-(** The port's float load: at [float32] or [float64]. *)
+(** The port's float load: at [float32] or [float64]. The float stored at that
+    chunk; [0.0] over defined content whose bytes ([ZN.bytes_of], which
+    [DN.node_load] decodes) are all the integer byte zero, however they were
+    stored; [undefined] over anything else, a float at the other chunk, a
+    pointer or a piece of one, or any undefined byte included. *)
 let float_load (n : node) (ch : NodeConfig.chunk) : Val.t =
   let float_val f =
     if Chunk.equal ch Mfloat32 then Val.VSingle f else VFloat f
   in
   match n with
   | Float_node (c, f) when Chunk.equal c ch -> float_val f
-  | FromDefined (ZN.Zeros _) -> float_val 0.
+  | FromDefined nn
+    when List.for_all (S.equal_value S.zero_value) (ZN.bytes_of nn) ->
+      float_val 0.
   | _ -> VNull
 
 (** [node_load]; at a float chunk, [float_load]. *)

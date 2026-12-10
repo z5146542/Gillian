@@ -2,8 +2,8 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds twelve small
-programs for forms the copies do not use.
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds thirteen
+small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
 
@@ -119,3 +119,4 @@ byte-order conversions defined as the identity.
 | `checks/first_byte.c` | a byte copied out of a `char` array of symbolic length is in `[0, 255]` |
 | `checks/store_300_is_44.c` | `300` stored as an `unsigned char` reads back as `44` |
 | `checks/array_window.c` | an element of an `ARRAY` of `int` at a symbolic offset and a symbolic index is written and read back: the array's alignment and fit keep the access from being misaligned or wrapping |
+| `checks/global_address.c` | a global initialised with another's address: `main`, whose body sets the globals up from their initialisers, reads through it with no resource in its precondition |

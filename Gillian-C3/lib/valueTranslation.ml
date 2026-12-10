@@ -156,4 +156,11 @@ let gil_init_data init_data =
       LList [ String "float64"; Num (Camlcoq.camlfloat_of_coqfloat n) ]
   | Init_space n -> LList [ String "space"; oint n ]
   | Init_addrof (sym, ofs) ->
-      LList [ String "addrof"; String (true_name sym); oint ofs ]
+      (* The symbol's location. The compiler renames it with the symbol where
+         the symbol has file scope ([CParserAndCompiler.mangle_cmd]). *)
+      LList
+        [
+          String "addrof";
+          Loc (Global_env.location_of_symbol (true_name sym));
+          oint ofs;
+        ]

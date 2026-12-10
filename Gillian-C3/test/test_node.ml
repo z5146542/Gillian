@@ -818,6 +818,164 @@ let () =
     (values (run (N.split sf ~lo:(i 0) ~hi:(i 4) ~at:(i 2)))
     = [ Ok (N.Undef, N.Undef) ])
 
+(* a float load over other content: the window read as an integer of its
+   width, 0.0 where that integer is 0 and undefined elsewhere; at float32 and
+   float64, over each way zero bytes arise and over each content that is not
+   zero bytes *)
+let () =
+  let f32 = Chunk.Mfloat32 and f64 = Chunk.Mfloat64 in
+  let num x = Expr.Lit (Num x) in
+  let at ch name = Fmt.str "%s: %s" (Chunk.to_string ch) name in
+  let fval ch x =
+    Expr.EList
+      [ Expr.string (if Chunk.equal ch f32 then "single" else "float"); num x ]
+  in
+  let fsingle ch x =
+    N.Single
+      {
+        chunk = ch;
+        value =
+          (if Chunk.equal ch f32 then SV.SVsingle (num x)
+           else SV.SVfloat (num x));
+      }
+  in
+  let load ?types ?facts t ch =
+    values
+      (run ?types ?facts (N.load t ~lo:(i 0) ~hi:(i (A.size ch)) ~chunk:ch))
+  in
+  let bytes ?(ranged = false) xs =
+    N.Array { chunk = int8u; values = Expr.EList xs; ranged }
+  in
+  let reads name ?types ?facts t ch expected =
+    check (at ch name) (load ?types ?facts t ch = [ Ok expected ])
+  in
+  let zero ch = fval ch 0. in
+  List.iter
+    (fun ch ->
+      let w = A.size ch in
+      let zs = List.init w (fun _ -> i 0) in
+      let p = Expr.EList [ loc; lv "#po" ] in
+      let frags k n = List.init n (fun j -> A.frag_value p (i (k + j))) in
+      (* the float at its chunk *)
+      reads "a float stored at its chunk" (fsingle ch 2.5) ch (fval ch 2.5);
+      (* zero bytes, however they arise *)
+      reads "a zeros node reads 0.0" N.Zeros ch (zero ch);
+      reads "zero bytes stored one at a time read 0.0" (bytes zs) ch (zero ch);
+      reads "an integer 0 of the chunk's width reads 0.0"
+        (if w = 4 then N.Single { chunk = int32; value = SV.SVint (i 0) }
+         else N.Single { chunk = int64; value = SV.SVlong (i 0) })
+        ch (zero ch);
+      reads "zeros beside zero bytes read 0.0"
+        (N.Merged
+           {
+             left = N.Zeros;
+             lwidth = i (w / 2);
+             right = bytes (List.init (w / 2) (fun _ -> i 0));
+           })
+        ch (zero ch);
+      reads "an integer 0 beside zeros reads 0.0"
+        (N.Merged
+           {
+             left = N.Single { chunk = int16s; value = SV.SVint (i 0) };
+             lwidth = i 2;
+             right = N.Zeros;
+           })
+        ch (zero ch);
+      (* anything else reads undefined, with no branch *)
+      reads "one non-zero byte among zeros reads undefined"
+        (bytes (List.mapi (fun k z -> if k = 2 then i 1 else z) zs))
+        ch undef;
+      reads "an undefined byte among zeros reads undefined"
+        (N.Merged { left = N.Zeros; lwidth = i (w - 1); right = N.Undef })
+        ch undef;
+      reads "pieces of a pointer read undefined" (bytes (frags 0 w)) ch undef;
+      (* at float32, half of a float64, which the cut leaves undefined; at
+         float64, two floats at float32 *)
+      reads "a float at the other chunk reads undefined"
+        (if w = 4 then
+           match
+             values
+               (run (N.split (fsingle f64 0.) ~lo:(i 0) ~hi:(i 8) ~at:(i 4)))
+           with
+           | [ Ok (half, _) ] -> half
+           | _ -> N.Mixed
+         else
+           N.Merged
+             { left = fsingle f32 0.; lwidth = i 4; right = fsingle f32 0. })
+        ch undef)
+    [ f32; f64 ];
+  reads "a whole pointer reads undefined"
+    (N.Single { chunk = int64; value = SV.Sptr ("$l_b", i 3) })
+    f64 undef;
+  (* bytes of unknown value: 0.0 where they are all zero, undefined where they
+     are not, each under its condition *)
+  let outcomes ?types ?facts t ch zero_cond =
+    run ?types ?facts
+      (Delayed.bind
+         (N.load t ~lo:(i 0) ~hi:(i (A.size ch)) ~chunk:ch)
+         (fun r ->
+           let goal =
+             if r = Ok (zero ch) then zero_cond else Expr.Infix.not zero_cond
+           in
+           Delayed.map (Delayed.entails [] goal) (fun b -> (r, b))))
+    |> values
+  in
+  let two_ways name ?types ?facts t ch zero_cond =
+    let os = outcomes ?types ?facts t ch zero_cond in
+    check (at ch name)
+      (List.length os = 2
+      && List.mem (Ok (zero ch), true) os
+      && List.mem (Ok undef, true) os)
+  in
+  let bvars n = List.init n (fun k -> lv (Fmt.str "#b%d" k)) in
+  let btypes n = List.init n (fun k -> (Fmt.str "#b%d" k, Type.IntType)) in
+  let all_zero es = Expr.conjunct (List.map (fun e -> e == i 0) es) in
+  List.iter
+    (fun ch ->
+      let w = A.size ch in
+      two_ways
+        "bytes of unknown value: 0.0 where all are zero, undefined where not"
+        ~types:(btypes w)
+        (bytes ~ranged:true (bvars w))
+        ch
+        (all_zero (bvars w));
+      reads "bytes of unknown value the path makes zero: 0.0, one branch"
+        ~types:(btypes w)
+        ~facts:(List.map (fun b -> b == i 0) (bvars w))
+        (bytes ~ranged:true (bvars w))
+        ch (zero ch);
+      reads
+        "bytes of unknown value the path makes non-zero: undefined, one branch"
+        ~types:(btypes w)
+        ~facts:[ lv "#b1" == i 3 ]
+        (bytes ~ranged:true (bvars w))
+        ch undef)
+    [ f32; f64 ];
+  let x = lv "#x" and y = lv "#y" in
+  let int_range e = Expr.Infix.[ i (-2147483648) <= e; e < i 2147483648 ] in
+  let long_range e =
+    let h = Z.shift_left Z.one 63 in
+    Expr.Infix.[ iz (Z.neg h) <= e; e < iz h ]
+  in
+  let sx = N.Single { chunk = int32; value = SV.SVint x } in
+  let sy = N.Single { chunk = int64; value = SV.SVlong y } in
+  two_ways "an int of unknown value: 0.0 where it is 0, undefined where not"
+    ~types:[ ("#x", Type.IntType) ]
+    ~facts:(int_range x) sx f32
+    (x == i 0);
+  two_ways "a long of unknown value: 0.0 where it is 0, undefined where not"
+    ~types:[ ("#y", Type.IntType) ]
+    ~facts:(long_range y) sy f64
+    (y == i 0);
+  reads "an int the path makes 0: 0.0, one branch"
+    ~types:[ ("#x", Type.IntType) ]
+    ~facts:[ x == i 0 ]
+    sx f32 (zero f32);
+  reads "an int the path makes positive: undefined, one branch"
+    ~types:[ ("#x", Type.IntType) ]
+    ~facts:Expr.Infix.[ i 0 < x; x < i 100 ]
+    sx f32 undef
+
 (* the kind assignment: a wide read over byte elements of unknown kind
    branches per element (Ptr_Single.scells_decode) *)
 let () =

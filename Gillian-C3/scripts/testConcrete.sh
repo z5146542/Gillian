@@ -9,9 +9,12 @@
 #    0 through bulk-exec, through exec (the return value of the final state
 #    --debug prints) and through symbolic testing (the return value of main's
 #    last state in the log at -l normal);
-# 3. the programs of examples/concrete/differs, on which the instance does not
+# 3. the programs of examples/integers with no symbolic input, which check
+#    themselves with ASSERT: each must return 0 through exec and through
+#    symbolic testing, as in 2;
+# 4. the programs of examples/concrete/differs, on which the instance does not
 #    give C's answer: each must give the result recorded here, in both modes;
-# 4. the programs of examples/concrete, which must fail: each exits as
+# 5. the programs of examples/concrete, which must fail: each exits as
 #    recorded here, and its error names the recorded reason.
 #
 # usage: Gillian-C3/scripts/testConcrete.sh
@@ -93,7 +96,18 @@ for file in "$EX"/pass/*.c; do
   fi
 done
 
-# 3. Programs on which the instance does not give C's answer: the result in
+# 3. Programs that check themselves with ASSERT: 0 through exec and wpst.
+for name in global_short literal_high_bit literal_long; do
+  both "$HERE/examples/integers/$name.c"
+  if [ "$eret" = "$zero" ] && [ "$sret" = "$zero" ]; then
+    echo "ok   integers/$name.c (exec and wpst return 0)"
+  else
+    echo "FAIL integers/$name.c (exec: exit $erc, returns $eret; wpst: exit $src, returns $sret)"
+    status=1
+  fi
+done
+
+# 4. Programs on which the instance does not give C's answer: the result in
 #    each mode, as recorded (a return value, or "fails").
 differs() {
   local exec_expected=$1 wpst_expected=$2 name=$3 eo so
@@ -109,10 +123,9 @@ differs() {
 }
 
 differs '{{ "int", 1i }}' '{{ "int", 1i }}' float_single
-differs fails fails strlen
-differs fails fails float_from_calloc
+differs fails fails float_from_int_bytes
 
-# 4. Programs that must fail: the exit status, and the reason the run prints
+# 5. Programs that must fail: the exit status, and the reason the run prints
 #    with --debug.
 fails() {
   local rc_expected=$1 reason=$2 name=$3 rc out

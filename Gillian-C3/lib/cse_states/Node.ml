@@ -397,8 +397,11 @@ let read_int_whole (e : Expr.t) (ch : Chunk.t) : read Delayed.t =
     ([Ptr_Single.scells_decode]): bytes read as their integer, wrapped; the
     eight fragments of one pointer in order read as that pointer at the pointer
     chunk, under the condition that they are, and as undefined under its
-    negation; any other mix, and any undefined byte, reads undefined. *)
-let decode_int (cs : cell list) (ch : Chunk.t) : read Delayed.t =
+    negation; any other mix, and any undefined byte, reads undefined. Without
+    [pointers], fragments read undefined with no condition, for a reader to
+    which a pointer is undefined too. *)
+let decode_int ?(pointers = true) (cs : cell list) (ch : Chunk.t) :
+    read Delayed.t =
   let ret = Delayed.return in
   if List.exists (fun c -> c = UCell) cs then ret RUndef
   else
@@ -419,7 +422,8 @@ let decode_int (cs : cell list) (ch : Chunk.t) : read Delayed.t =
     if List.length bytes = List.length cs then
       ret (RInt (A.int_of_bytes bytes ch))
     else if
-      List.length frags = List.length cs
+      pointers
+      && List.length frags = List.length cs
       && A.is_pointer_chunk ch
       && List.length frags = A.pointer_width
     then
@@ -448,12 +452,35 @@ let decode_int (cs : cell list) (ch : Chunk.t) : read Delayed.t =
 let zero_of_chunk ch =
   if A.is_float_chunk ch then Expr.Lit (Num 0.) else Expr.zero_i
 
+(** The integer chunk as wide as the float chunk [ch]. *)
+let int_chunk_of_float ch = if A.size ch = 4 then Chunk.Mint32 else Chunk.Mint64
+
+(** A float at [ch] read off integer content, given the integer the window
+    holds: [0.0] where that integer is 0, and undefined where it is not, in one
+    branch each unless the path decides it; undefined over anything else. *)
+let float_of_int_read ch : read -> read Delayed.t =
+  let zero () = Delayed.return (RFloat (zero_of_chunk ch)) in
+  let undef () = Delayed.return RUndef in
+  function
+  | RInt (Lit (Int z)) -> if Z.equal z Z.zero then zero () else undef ()
+  | RInt e ->
+      Delayed.branch_on Expr.Infix.(e == Expr.zero_i) ~then_:zero ~else_:undef
+  | RPtr _ | RFloat _ | RUndef -> undef ()
+
 (** What a load at [ch] reads off a node [w] bytes wide, [w] being [ch]'s width
     ([Defined_Node.snode_load], [Undefined_Node.snode_load]). One value of the
     chunk's width is read whole ([Zero_Node.sload_raw]); any other node is read
-    through its cells ([sload_window]). A float is read only at its own chunk,
-    and reads undefined anywhere else, as Gillian-C's. *)
-let load_read (t : t) ~(w : Expr.t) (ch : Chunk.t) : (read, decline) DR.t =
+    through its cells ([sload_window]). Without [pointers], fragments read
+    undefined with no condition ([decode_int]).
+
+    A float, the port's own, is read at its own chunk; over any other content
+    the window is read as an integer of its width, as a load at that integer
+    chunk reads it, and the float is [0.0] where that integer is 0 and undefined
+    elsewhere ([float_of_int_read]): zero bytes read [0.0] however they were
+    stored, and a float at another chunk, a pointer or a piece of one, or an
+    undefined byte reads undefined. *)
+let rec load_read ?(pointers = true) (t : t) ~(w : Expr.t) (ch : Chunk.t) :
+    (read, decline) DR.t =
   let okd x = Delayed.map x Result.ok in
   let n = A.size ch in
   if A.is_float_chunk ch then
@@ -464,7 +491,9 @@ let load_read (t : t) ~(w : Expr.t) (ch : Chunk.t) : (read, decline) DR.t =
     | Array { chunk; values; _ } when Chunk.equal chunk ch ->
         let e = nth values 0 in
         okd (Delayed.map (elem_kind ch e) (fun _ -> RFloat e))
-    | _ -> ok RUndef
+    | _ ->
+        let** r = load_read ~pointers:false t ~w (int_chunk_of_float ch) in
+        okd (float_of_int_read ch r)
   else
     match t with
     | Undef | Mixed -> ok RUndef
@@ -490,7 +519,7 @@ let load_read (t : t) ~(w : Expr.t) (ch : Chunk.t) : (read, decline) DR.t =
            | KPtr | KFloat -> Delayed.return RUndef)
     | _ ->
         let** cs = cells t ~w n in
-        okd (decode_int cs ch)
+        okd (decode_int ~pointers cs ch)
 
 let load t ~lo ~hi ~chunk =
   let ch = A.norm_chunk chunk in

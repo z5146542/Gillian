@@ -27,7 +27,7 @@ proc i__strlen(str) {
     loop: char_v := [mem_load]("int8signed", l-nth(str, 0i), l-nth(str, 1i) i+ i);
           char := l-nth(char_v, 0i);
           goto [ (char = {{ "int", 0i }}) ] end ctnl;
-    ctnl: i := i i+ 1;
+    ctnl: i := i i+ 1i;
           goto loop;
     end:  ret := {{ "long", i }};
           return;

@@ -11,22 +11,22 @@ pred i__is_ptr_opt (e: List):
 pred i__is_ptr_to_int_opt (e: List):
   e == {{ "int", 0i }},
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0, "int32"; {{ "int", #i }}, "Freeable");
+  <mem_single>(#l, 0i, "int32"; {{ "int", #i }}, "Freeable");
   
 pred i__is_ptr_to_float_opt (e: List):
   e == {{ "int", 0i }},
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0, "float32"; {{ "float", #i }}, "Freeable");
+  <mem_single>(#l, 0i, "float32"; {{ "float", #i }}, "Freeable");
   
 pred i__is_ptr_to_long_opt (e: List):
   e == {{ "int", 0i }},
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0, "int64"; {{ "long", #i }}, "Freeable");
+  <mem_single>(#l, 0i, "int64"; {{ "long", #i }}, "Freeable");
   
 pred i__is_ptr_to_single_opt (e: List):
   e == {{ "int", 0i }},
   i__ptr_to_0(e, #l) *
-  <mem_single>(#l, 0, "float64"; {{ "single", #i }}, "Freeable");
+  <mem_single>(#l, 0i, "float64"; {{ "single", #i }}, "Freeable");
   
   pred i__malloced(p: List, bytes: Int):
   i__is_ptr_to_0(p) *

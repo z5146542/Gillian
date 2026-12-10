@@ -970,8 +970,12 @@ let is_builtin_func func_name =
   in
   List.mem func_name builtins
 
+(* [ASSUME] and [ASSERT] are compiled to GIL's assume and assert in every mode
+   ([trans_stmt]), so they are not symbols for the linker to resolve. In
+   bi-abduction they are, as on Gillian-C. *)
 let is_gil_func func_name exec_mode =
-  (Exec_mode.is_symbolic_exec exec_mode
+  (Exec_mode.is_concrete_exec exec_mode
+  || Exec_mode.is_symbolic_exec exec_mode
   || Exec_mode.is_verification_exec exec_mode)
   && (String.equal func_name Builtin_Functions.assume_f
      || String.equal func_name Builtin_Functions.assert_f)

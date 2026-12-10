@@ -42,7 +42,7 @@ dune exec -- gillian-c3 act Gillian-C3/examples/findings/act_load.c -l disabled
 dune exec -- gillian-c  act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
 dune exec -- gillian-c3 act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
 
-# the concrete runs of 1.22, 1.23 and 2.16 to 2.25, on each instance (<file> as each entry
+# the concrete runs of 1.22 to 1.24 and 2.16 to 2.26, on each instance (<file> as each entry
 # names it; --debug prints the final state or the error)
 dune exec -- gillian-c  exec Gillian-C3/examples/<file>.c -l disabled --debug
 dune exec -- gillian-c3 exec Gillian-C3/examples/<file>.c -l disabled --debug
@@ -543,6 +543,17 @@ catches, so the run stops with an internal error, exit 125, where the symbolic r
 comparison reaches the runtime's `fail`. `Gillian-C/examples/symbolic/bug_examples/array_oob.c`,
 which reads an uninitialised local, stops the same way under `exec`.
 
+### 1.24 A concrete run that ends with no result is an internal error
+
+**Reproduced:** `examples/findings/concrete_false_assume.c`, on this instance (Gillian-C does
+not link it, 2.19).
+
+A false GIL `assume` ends the path it is on, and a concrete run has one path, so the run ends
+with no result. The concrete console asserts that a run has exactly one
+(`command_line/c_interpreter_console.ml:22`, `valid_concrete_result`), so `exec` stops with
+"Assertion failed", an internal error, exit 125, with or without `--debug` (which prints an
+empty final state first). Symbolic testing of the same program ends the path and succeeds.
+
 ## 2. Gillian-C
 
 ### 2.1 Its integers are unbounded
@@ -725,8 +736,7 @@ its proof fails. Only the proof of one other lemma applies it, and no procedure 
 ### 2.16 Its concrete memory runs no program with a global
 
 **Reproduced:** `examples/concrete/store_to_string_literal.c` and
-`examples/integers/global_short.c` (with `examples/concrete/support/asserts.c`, 2.19), on
-`gillian-c`.
+`examples/concrete/pass/globals.c`, on `gillian-c`.
 
 `i__initialize_genv` sets up each global, string literals included, with `mem_setZeros`
 (`runtime/global_environment_common.gil:4`), which the concrete memory refuses
@@ -743,35 +753,53 @@ into CompCert's memory with its block read off the location's name (`block_of_lo
 
 **Reproduced:** `examples/findings/global_address_init.c`, on both instances.
 
-`i__store_init_data` calls `i__store_init_addrof` with the symbol and the offset only, where it
-takes the block and the offset to store at as well, and then falls through to the numeric case
-(`runtime/global_environment_common.gil:43`, `:109`). `i__store_init_addrof` asks the action
-`genv_getsymbol`, which no memory answers: `gillian-c wpst` stops with "Unkown Global Env Action
-: getsymbol", `gillian-c3 wpst` and `exec` with "Action not found: genv_getsymbol", and
-`gillian-c exec` stops earlier, at 2.16. This instance's runtime is Gillian-C's here.
+Gillian-C's `i__store_init_data` calls `i__store_init_addrof` with the symbol and the offset
+only, where it takes the block and the offset to store at as well, and then falls through to the
+numeric case (`runtime/global_environment_common.gil:43`, `:109`). `i__store_init_addrof` asks
+the action `genv_getsymbol`, which no memory answers: `gillian-c wpst` and `verify` stop with
+"Unkown Global Env Action : getsymbol", and `gillian-c exec` stops earlier, at 2.16. The size
+`i__init_data_size` gives the same item calls `i__size_ptr()`, which names no function (`:71`);
+no run reaches it.
+
+In this instance the compiler puts the symbol's location in the initialiser's data, renamed with
+the symbol where the symbol has file scope, as a procedure's references are (`gil_init_data` in
+`lib/valueTranslation.ml`, `mangle_cmd` in `lib/cParserAndCompiler.ml`), and the runtime stores
+the pointer at the global's block and offset, goes on to the next item, and sizes the item with
+`i__ptr_size`. The program returns 0 under `exec` and `wpst`.
+`examples/concrete/pass/global_addresses.c` checks the forms (a global, an array's element, a
+string literal, a function, a `static`, pointer fields of a struct, an array of pointers), and
+`examples/verification/checks/global_address.c` verifies a `main` that reads through one.
 
 ### 2.18 `memcpy` returns a pointer only in its concrete memory
 
-**Reproduced:** `examples/findings/memcpy_value.c`, on both instances.
+**Reproduced:** `examples/findings/memcpy_value.c`, on Gillian-C.
 
-The runtime's `memcpy` and `memmove` return what the action `move` returns
-(`runtime/stdlib_archi64.gil:54`, `:60`). Gillian-C's concrete memory returns the destination,
+Its runtime's `memcpy` and `memmove` return what the action `move` returns
+(`runtime/stdlib_archi64.gil:54`, `:60`). Its concrete memory returns the destination,
 `[loc; ofs]`, a pointer's shape (`lib/CMemory.ml:73`); its symbolic memory returns nothing
-(`lib/MonadicSMemory.ml:497`), and so do this instance's memories, as CSE's move does. A
-program that uses the value `memcpy` returns passes `gillian-c exec` and fails `gillian-c wpst`,
-`gillian-c3 wpst` and `gillian-c3 exec`, where the runtime's load is handed an empty list.
+(`lib/MonadicSMemory.ml:497`). A program that uses the value `memcpy` returns passes
+`gillian-c exec` and fails `gillian-c wpst`, where the runtime's load is handed an empty list.
+
+This instance's memories return nothing from the move, as CSE's move does, and its runtime's
+`memcpy` and `memmove` return their first argument: the program returns 0 under `exec` and
+`wpst` (`examples/concrete/pass/memory_functions.c` checks both functions).
 
 ### 2.19 `ASSERT` and `ASSUME` do not link in a concrete run
 
-**Reproduced:** any program in `examples/integers/` that calls them, on both instances.
+**Reproduced:** any program in `examples/integers/` that calls them, on Gillian-C.
 
 `ASSERT` and `ASSUME` are declared in the header and compiled to GIL `assert` and `assume` in
-every mode (`lib/gilgen.ml:517`–`:528`), but are dropped from the symbols to
-resolve only in symbolic testing and verification (`is_gil_func`, `lib/gilgen.ml:890`). So
-`exec` refuses every program that calls them: "undefined reference to 'ASSERT'",
-`Linker_error`, exit 125. Compiling the program with a file that defines the two
-(`examples/concrete/support/asserts.c`) makes it link, and the calls stay assertions, so a
-false one fails the run. `scripts/testConcrete.sh` runs the closed programs that way.
+every mode (`lib/gilgen.ml:517`–`:528`), but Gillian-C drops them from the symbols to resolve
+only in symbolic testing and verification (`is_gil_func`, `lib/gilgen.ml:890`). So `gillian-c
+exec` refuses every program that calls them: "undefined reference to 'ASSERT'",
+`Linker_error`, exit 125. `act` refuses them the same way.
+
+This instance drops them in concrete runs too (`is_gil_func` in its `lib/gilgen.ml`), and leaves
+`act` as Gillian-C has it. The three programs of `examples/integers` with no symbolic input,
+`global_short.c`, `literal_high_bit.c` and `literal_long.c`, return 0 under `exec` and `wpst`
+(`scripts/testConcrete.sh`). A false `ASSERT` fails the run, exit 1, and `--debug` cannot print
+its error (1.22); a false `ASSUME` leaves the run with no result, which the console stops on
+(1.24).
 
 ### 2.20 A read just before a block reads the size `malloc` stored
 
@@ -795,13 +823,21 @@ instance return 0. Symbolic testing is not affected, since the symbolic memory k
 
 ### 2.22 `strlen` counts with a float
 
-**Reproduced:** `examples/concrete/differs/strlen.c`, on both instances.
+**Reproduced:** `examples/concrete/pass/strlen.c` under `wpst`, and
+`examples/findings/rand_value.c` under `exec` and `wpst`, on Gillian-C.
 
-The runtime's `i__strlen` increments its counter with `i i+ 1`, whose `1` is the number `1.`,
-not the integer `1i` (`runtime/internal_string.gil:30`). So `strlen` of a non-empty string
-fails at its first increment: "Expected integer, got 1." under `exec` (an internal error,
-exit 125, §1.23), "Couldn't reduce (0i i+ 1.)" under `wpst`. This instance's runtime is
-Gillian-C's here.
+Gillian-C's runtime's `i__strlen` increments its counter with `i i+ 1`, whose `1` is the number
+`1.`, not the integer `1i` (`runtime/internal_string.gil:30`). So `strlen` of a non-empty string
+fails at its first increment: "Couldn't reduce (0i i+ 1.)" under `wpst`, and "Expected integer,
+got 1." under `exec` (an internal error, exit 125, 1.23) where `exec` gets that far: a string
+literal stops it earlier (2.16). The same slip is in `rand`, which gives an `int` holding the
+number `m_floor($$random * 32768)` (`runtime/stdlib_archi64.gil:76`), so the first integer
+operation on it fails: "Expected integer, got 19132." under `exec` and `wpst`.
+
+This instance's runtime counts with `1i`, and makes `rand`'s value an integer with `as_int`:
+both programs return 0 under `exec` and `wpst`. The same slip in its 32-bit files, which a
+64-bit build does not load, is fixed with them: an `int` built from `0` in
+`binops_archi32_bi_exec.gil` and four offsets `0` in `logic_archi32.gil`.
 
 ### 2.23 `float` arithmetic is done in double precision
 
@@ -812,25 +848,34 @@ to single precision (`i__binop_addfs`, `runtime/binops_common.gil:306`). `167772
 is `16777217` there, where C gives `16777216.0f`. The program returns 1 under `exec` and
 `wpst`, on both instances; C returns 0.
 
-### 2.24 A `float` read from `calloc`'s zeros is 0 here and undefined in this instance
+### 2.24 A `float` read over integer bytes
 
-**Reproduced:** `examples/concrete/differs/float_from_calloc.c`, on both instances.
+**Reproduced:** `examples/concrete/pass/float_from_calloc.c`, `pass/float_zeroed.c` and
+`differs/float_from_int_bytes.c`, on both instances.
 
 The runtime's `calloc` outside verification stores its zeros one byte at a time
 (`runtime/stdlib_archi64_non_verif.gil:10`, and `i__init_to_zero` at
-`runtime/stdlib_archi64.gil:32`). Gillian-C reads a `float` over them as 0, in both modes. This
-instance's memories read a `float` as 0.0 only over a run of zeros held as one node, as a
-global's block is, and as `undefined` over integer zero bytes (`load_read` in
-`lib/cse_states/Node.ml`, `float_load` in `lib/cse_concrete/UndefinedNode.ml`), so `5 * q[1]`
-stops: `wpst` fails in `i__binop_mulfs` ("Couldn't reduce l-nth(undefined, 0i)"), and `exec`
-with the evaluator's `TypeError` (§1.23). A `double` read from `calloc` is the same. It is this
-instance's choice, not Gillian-C's defect; `examples/concrete/PORT.md` says what could be done.
+`runtime/stdlib_archi64.gil:32`), and `memset` and `memcpy` store integer bytes over a `float`.
+Gillian-C's concrete memory is CompCert's, which decodes a `float` from whatever bytes are
+stored: the three programs return 0 under `gillian-c exec`, as in C. `gillian-c wpst` reads a
+`float` as 0 over `calloc`'s and `memset`'s zeros, and as `undefined` where `memcpy` copied an
+`int` 0 or a `long` 0 in (`float_zeroed.c`'s second and third checks; not traced) and over the
+`int` 1 of `float_from_int_bytes.c`.
+
+This instance's memories read a `float` at its chunk as the float stored there, as 0.0 over a
+window whose bytes are all the integer zero however they were stored, and as `undefined` over
+anything else (`load_read` in `lib/cse_states/Node.ml`, `float_load` in
+`lib/cse_concrete/UndefinedNode.ml`; `examples/concrete/PORT.md`). `float_from_calloc.c` and
+`float_zeroed.c` return 0 under `exec` and `wpst`. `float_from_int_bytes.c`, whose float C
+defines (about `1.4e-45`), stops at the multiplication after the read: `wpst` fails in
+`i__binop_mulfs` ("Couldn't reduce l-nth(undefined, 0i)"), and `exec` with the evaluator's
+`TypeError` (1.23). It is this instance's choice, not Gillian-C's defect.
 
 ### 2.25 Gillian-C on the concrete examples
 
-**Measured** on 2026-12-02: `gillian-c exec --debug` on the programs of
+**Measured** on 2026-12-10: `gillian-c exec --debug` on the programs of
 `examples/concrete/pass` and `differs`, which return 0 in C, and on which this instance returns
-0 under `exec` and `wpst` but for the three of `differs`.
+0 under `exec` and `wpst` but for the two of `differs`.
 
 | program | `gillian-c exec` |
 | --- | --- |
@@ -838,14 +883,26 @@ instance's choice, not Gillian-C's defect; `examples/concrete/PORT.md` says what
 | `pass/int_arith.c` | returns 2 (§2.1) |
 | `pass/int_div.c`, `int_shift.c`, `int_bitwise.c`, `int_unary_casts.c` | internal error: an operator it does not translate (§2.6) |
 | `pass/floats.c` | internal error: `floatoflong` (§2.6) |
-| `pass/globals.c`, `memory_functions.c` | stops: `set_zeros` (§2.16) |
+| `pass/globals.c`, `memory_functions.c`, `strlen.c`, `global_addresses.c` | stops: `set_zeros` (§2.16) |
 | `pass/function_pointers.c` | stops: `int_of_string` (§2.16) |
+| `pass/float_from_calloc.c`, `float_zeroed.c` | returns 0, as this instance (§2.24) |
 | `differs/float_single.c` | returns 1, as this instance (§2.23) |
-| `differs/strlen.c` | stops, as this instance (§2.22) |
-| `differs/float_from_calloc.c` | returns 0, where this instance stops (§2.24) |
+| `differs/float_from_int_bytes.c` | returns 0, where this instance stops (§2.24) |
 
 `gillian-c wpst` fails `pass/memory_functions.c`, comparing an `undefined` with `'a'`: a
 `char` read after `memcpy` from a string literal into a local array. Not traced.
+
+### 2.26 An eight-byte load through a pointer loaded from memory does not compile
+
+**Reproduced:** `examples/findings/global_pointer_load.c`, on both instances.
+
+The compiler chooses the chunk of an eight-byte load by the shape of its address, so as to load
+a pointer at `ptr` (`to_gil_chunk_h`, `lib/gilgen.ml:224`): it knows an address that is a
+variable, an address taken, or a binary operation, and fails with "Unexpected expression" on any
+other. An address loaded from memory is another: `*pl` where `pl` is a global `long *`, or
+`*pp` where `pp` is a global `int **`. `exec` and `wpst` stop at compile time, an internal
+error, exit 125. Through a local whose address is not taken, which is a variable, the same
+reads compile.
 
 ## 3. Not explained
 

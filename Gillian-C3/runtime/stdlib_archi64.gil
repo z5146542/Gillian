@@ -46,13 +46,15 @@ proc i__free(ptr) {
 
 proc i__memmove(ptr1, ptr2, vsz) {
       n := "i__alloc_size"(vsz);
-      ret := [mem_move](l-nth(ptr1, 0i), l-nth(ptr1, 1i), l-nth(ptr2, 0i), l-nth(ptr2, 1i), n);
+      u := [mem_move](l-nth(ptr1, 0i), l-nth(ptr1, 1i), l-nth(ptr2, 0i), l-nth(ptr2, 1i), n);
+      ret := ptr1;
       return
 };
 
 proc i__memcpy(ptr1, ptr2, vsz) {
       n := "i__alloc_size"(vsz);
-      ret := [mem_move](l-nth(ptr1, 0i), l-nth(ptr1, 1i), l-nth(ptr2, 0i), l-nth(ptr2, 1i), n);
+      u := [mem_move](l-nth(ptr1, 0i), l-nth(ptr1, 1i), l-nth(ptr2, 0i), l-nth(ptr2, 1i), n);
+      ret := ptr1;
       return
 };
 
@@ -68,6 +70,6 @@ proc i__memset(ptr, vc, vsz) {
 };
 
 proc i__rand() {
-  ret := {{ "int", m_floor ($$random * 32768) }};
+  ret := {{ "int", as_int (m_floor ($$random * 32768)) }};
   return
 };

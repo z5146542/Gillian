@@ -1,6 +1,6 @@
-/* memcpy, memmove with overlap in both directions, memset, calloc, a char
-   array and a string literal read. main returns 0, or the number of the first
-   check that fails. */
+/* memcpy, memmove with overlap in both directions, the pointer each returns,
+   memset, calloc, a char array and a string literal read. main returns 0, or
+   the number of the first check that fails. */
 
 #include <stdlib.h>
 #include <string.h>
@@ -35,5 +35,12 @@ int main() {
   long big;
   memset(&big, 0xff, sizeof big);
   if (big != -1) return 10;
+  /* each returns its destination */
+  char src[4] = "abc";
+  char out[4];
+  char *r = memcpy(out, src, 4);
+  if (r != out || r[2] != 'c') return 11;
+  r = memmove(out + 1, out, 2);
+  if (r != out + 1 || r[0] != 'a' || out[2] != 'b') return 12;
   return 0;
 }

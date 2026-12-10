@@ -7,6 +7,9 @@
    2. Runs the check files do not state, each with the result Rocq computes
       for it ([Eval vm_compute] of [Shaped_Memory_F CC_UX]'s [step] on the
       same actions); the comment on each names what it runs.
+   3. The port's float single, which the Rocq does not have
+      ([GILLIAN_PORT.md] §8): what a load at a float chunk reads over each
+      kind of content, alone and through the step.
 
    The translation. A key [k] of the Rocq's map is the location [$l<k+1>],
    so the pointer [VPtr p o] is [VPtr ("$l<p>", o)], and the key [VNat k] in
@@ -749,10 +752,150 @@ let rocq_runs () =
        8)
     SM.Free.SZERO
 
+(* ------------------------------------------------------------------ *)
+(* The port's float single                                            *)
+(* ------------------------------------------------------------------ *)
+
+let float_checks () =
+  let f32 : Chunk.t = Mfloat32 and f64 : Chunk.t = Mfloat64 in
+  let fval (ch : Chunk.t) f =
+    if Chunk.equal ch f32 then V.VSingle f else V.VFloat f
+  in
+  let other (ch : Chunk.t) = if Chunk.equal ch f32 then f64 else f32 in
+  let emb n = UN.FromDefined (ZN.FromArray n) in
+  let check_load name n ch expected =
+    let actual = UN.node_load n ch in
+    check name (Option.equal V.equal (Some expected) actual) ~show:(fun () ->
+        Fmt.str "  expected: %a@.  actual:   %a" V.pp expected
+          Fmt.(option ~none:(any "None") V.pp)
+          actual)
+  in
+  List.iter
+    (fun ch ->
+      let w = NodeConfig.chunk_size ch in
+      let name s = Fmt.str "float load at %a: %s" Chunk.pp ch s in
+      let zero_bytes = List.init w (fun _ -> inner 0) in
+      check_load
+        (name "a float stored at its chunk")
+        (UN.Float_node (ch, 2.5))
+        ch (fval ch 2.5);
+      check_load (name "a zeros node")
+        (UN.FromDefined (ZN.Zeros (z w)))
+        ch (fval ch 0.);
+      check_load (name "zero bytes")
+        (emb (AN.Array_node (zero_bytes, Mint8unsigned)))
+        ch (fval ch 0.);
+      check_load
+        (name "an integer 0 of its width")
+        (emb (AN.Single_node (inner 0, if w = 4 then Mint32 else Mint64)))
+        ch (fval ch 0.);
+      check_load
+        (name "integer zeros at a narrower chunk")
+        (emb
+           (AN.Array_node (List.init (w / 2) (fun _ -> inner 0), Mint16unsigned)))
+        ch (fval ch 0.);
+      check_load
+        (name "a non-zero byte among zeros")
+        (emb
+           (AN.Array_node
+              ( List.mapi (fun k b -> if k = 2 then inner 1 else b) zero_bytes,
+                Mint8unsigned )))
+        ch VNull;
+      check_load
+        (name "pieces of a pointer")
+        (emb
+           (AN.Array_node
+              (List.init w (fun k -> S.Piece ("$l2", z 0, k)), Mint8unsigned)))
+        ch VNull;
+      check_load
+        (name "a summary of undefined bytes beside others")
+        (UN.Undefined_node UN.UndefMixed) ch VNull;
+      check_load
+        (name "a float at the other chunk")
+        (UN.Float_node (other ch, 0.))
+        ch VNull)
+    [ f32; f64 ];
+  check_load "float load at float64: a whole pointer"
+    (emb (AN.Single_node (S.Piece ("$l2", z 0, 0), Mint64)))
+    f64 VNull;
+  (* the same through the memory's step: zero bytes however they were stored *)
+  let check_last name acts expected =
+    match run acts with
+    | Some r, _, _ -> check_outs name (V.Cout_ok, [ expected ]) r
+    | None, _, _ -> check name false ~show:(fun () -> "  no step")
+  in
+  let alloc8 = (SM.alloc, [ V.VInt (z 8) ]) in
+  let st p o ch v = (SM.store, [ ptr p o; v; vs ch ]) in
+  let ld o ch = (SM.load, [ ptr 1 o; vs ch ]) in
+  let zero = V.VInt (z 0) in
+  check_last "float run: four zero bytes stored singly, read at float32"
+    [
+      alloc8;
+      st 1 0 "int8unsigned" zero;
+      st 1 1 "int8unsigned" zero;
+      st 1 2 "int8signed" zero;
+      st 1 3 "int8unsigned" zero;
+      ld 0 "float32";
+    ]
+    (VSingle 0.);
+  check_last "float run: an int 0 and two shorts 0, read at float64"
+    [
+      alloc8;
+      st 1 0 "int32" zero;
+      st 1 4 "int16unsigned" zero;
+      st 1 6 "int16signed" zero;
+      ld 0 "float64";
+    ]
+    (VFloat 0.);
+  check_last "float run: a long 0, read at float64"
+    [ alloc8; st 1 0 "int64" zero; ld 0 "float64" ]
+    (VFloat 0.);
+  check_last "float run: an int 0 moved in, read at float32"
+    [
+      alloc8;
+      alloc8;
+      st 2 4 "int32" zero;
+      (SM.move, [ ptr 1 0; ptr 2 4; V.VInt (z 4) ]);
+      ld 0 "float32";
+    ]
+    (VSingle 0.);
+  check_last "float run: a 1 among zero bytes, read at float32"
+    [
+      alloc8;
+      st 1 0 "int32" zero;
+      st 1 2 "int8unsigned" (VInt (z 1));
+      ld 0 "float32";
+    ]
+    VNull;
+  check_last "float run: three zero bytes beside an undefined one, at float32"
+    [
+      alloc8;
+      st 1 0 "int8unsigned" zero;
+      st 1 1 "int8unsigned" zero;
+      st 1 2 "int8unsigned" zero;
+      ld 0 "float32";
+    ]
+    VNull;
+  check_last "float run: a pointer, read at float64"
+    [ alloc8; alloc8; st 1 0 "int64" (ptr 2 0); ld 0 "float64" ]
+    VNull;
+  check_last "float run: two floats at float32, read at float64"
+    [
+      alloc8;
+      st 1 0 "float32" (VSingle 0.);
+      st 1 4 "float32" (VSingle 0.);
+      ld 0 "float64";
+    ]
+    VNull;
+  check_last "float run: a float at float64, read back"
+    [ alloc8; st 1 0 "float64" (VFloat 2.5); ld 0 "float64" ]
+    (VFloat 2.5)
+
 let () =
   shaped_tree_checks ();
   shaped_memory_checks ();
   ptr_array_checks ();
   rocq_runs ();
+  float_checks ();
   Fmt.pr "%d checks, %d failures@." !checks !failures;
   if !failures > 0 then exit 1

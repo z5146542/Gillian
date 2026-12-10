@@ -291,7 +291,7 @@ let parse_annots file =
   let () = close_in inx in
   wprog
 
-let mangle_proc proc mangled_syms =
+let mangling_visitor mangled_syms =
   let reserved_names = SS.of_list [ "pred"; "pure" ] in
   let mangle_var var =
     let prefix = if SS.mem var reserved_names then "v__" else "" in
@@ -302,22 +302,27 @@ let mangle_proc proc mangled_syms =
     | Some mangled_sym -> mangled_sym
     | None -> sym
   in
-  let mangling_visitor =
-    object
-      inherit [_] Gillian.Gil_syntax.Visitors.endo as super
+  object
+    inherit [_] Gillian.Gil_syntax.Visitors.endo as super
 
-      method! visit_proc env proc =
-        let proc_params = List.map mangle_var proc.proc_params in
-        let proc = super#visit_proc env proc in
-        { proc with proc_params }
+    method! visit_proc env proc =
+      let proc_params = List.map mangle_var proc.proc_params in
+      let proc = super#visit_proc env proc in
+      { proc with proc_params }
 
-      method! visit_PVar _ _ var = Gillian.Gil_syntax.Expr.PVar (mangle_var var)
+    method! visit_PVar _ _ var = Gillian.Gil_syntax.Expr.PVar (mangle_var var)
 
-      method! visit_Loc _ _ str =
-        Gillian.Gil_syntax.Literal.Loc (mangle_symbol str)
-    end
-  in
-  mangling_visitor#visit_proc () proc
+    method! visit_Loc _ _ str =
+      Gillian.Gil_syntax.Literal.Loc (mangle_symbol str)
+  end
+
+let mangle_proc proc mangled_syms =
+  (mangling_visitor mangled_syms)#visit_proc () proc
+
+(* A command that sets up a global: the addresses in its initialiser name
+   their symbols' locations, renamed as a procedure's are. *)
+let mangle_cmd cmd mangled_syms =
+  (mangling_visitor mangled_syms)#visit_cmd () cmd
 
 let optimise_calls_in_proc proc genv =
   let open Gil_syntax.Cmd in
@@ -390,7 +395,13 @@ let parse_and_compile_file path exec_mode =
         Hashtbl.add trans_procs proc_name (mangle_proc proc_body mangled_syms))
       prog.procs
   in
-  ({ prog with procs = trans_procs }, compilation_data)
+  let genv_init_cmds =
+    List.map
+      (fun cmd -> mangle_cmd cmd mangled_syms)
+      compilation_data.Gilgen.genv_init_cmds
+  in
+  ( { prog with procs = trans_procs },
+    { compilation_data with Gilgen.genv_init_cmds } )
 
 exception Linker_error
 

@@ -40,7 +40,8 @@ proc i__store_init_data(b, ofs, init_data) {
             constr := l-nth(init_data, 0i);
             goto [ constr = "space" ] end not_spc;
    not_spc: goto [ constr = "addrof" ] addrof numb;
-   addrof:  u := "i__store_init_addrof"(l-nth(init_data, 1i), l-nth(init_data, 2i));
+   addrof:  u := "i__store_init_addrof"(l-nth(init_data, 1i), l-nth(init_data, 2i), b, ofs);
+            goto end;
    numb:    chk_val := "i__chunk_and_value_of_num_init_data"(init_data);
             u := [mem_store](l-nth(chk_val, 0i), b, ofs, l-nth(chk_val, 1i));
    end:     ret := null;
@@ -68,7 +69,7 @@ proc i__init_data_size(init_data) {
    fl64:    ret := 8i;
             return;
    next_5:  goto [ constr = "addrof" ] adof next_6;
-   adof:    ret := i__size_ptr();
+   adof:    ret := "i__ptr_size"();
             return;
    next_6:  goto [ constr = "space" ] spce end_f;
    spce:    n := l-nth(init_data, 1i);
@@ -106,11 +107,10 @@ proc i__chunk_and_value_of_num_init_data(init_data) {
             fail[Init_data](ret)
 };
 
-proc i__store_init_addrof(sym, o_to_store, b, ofs) {
-  ll := [genv_getsymbol](sym);
-  l := l-nth(ll, 1i);
-  ptr := {{ l, o_to_store }};
-  u := [mem_store]("ptr", b, ofs, ptr);
+(* The initialiser's address: the symbol's location, as the compiler names it,
+   and the offset into it, stored as a pointer at [b] and [ofs]. *)
+proc i__store_init_addrof(l, o_to_store, b, ofs) {
+  u := [mem_store]("ptr", b, ofs, {{ l, o_to_store }});
   ret := null;
   return
 };
