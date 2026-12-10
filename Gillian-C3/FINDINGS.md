@@ -38,7 +38,8 @@ dune exec -- t_c        act Gillian-C3/examples/findings/act_load.c -l disabled
 dune exec -- gillian-c  act Gillian-C3/examples/findings/act_load.c -l disabled
 dune exec -- gillian-c3 act Gillian-C3/examples/findings/act_load.c -l disabled
 
-# the bi-abduction programs of 1.18 to 1.21, on each instance
+# the bi-abduction programs of 1.18 to 1.21 and 2.27, on each instance (act_ptr_eq_args.c
+# with --bi-unroll 2)
 dune exec -- gillian-c  act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
 dune exec -- gillian-c3 act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
 
@@ -903,6 +904,37 @@ other. An address loaded from memory is another: `*pl` where `pl` is a global `l
 `*pp` where `pp` is a global `int **`. `exec` and `wpst` stop at compile time, an internal
 error, exit 125. Through a local whose address is not taken, which is a variable, the same
 reads compile.
+
+### 2.27 In bi-abduction, `==` between two pointers is false
+
+**Reproduced:** `examples/findings/act_ptr_eq_same.c`, `act_ptr_ne_same.c` and
+`act_ptr_eq_args.c` (at `--bi-unroll 2`), on Gillian-C; `act_ptr_eq_offsets.c`,
+`act_ptr_eq_blocks.c` and `act_ptr_eq_null.c` beside them.
+
+Gillian-C's bi-abduction runtime computes `==` between two pointers as "the same block and the
+same offset", and then falls through into the next label, which overwrites the answer with 0
+(`i__binop_cmplu_eq`, `runtime/binops_archi64_bi_exec.gil:71`–`:72`; `i__binop_cmpu_eq` of the
+32-bit file the same). So under `act` two pointers are never equal: `same()`, which compares
+two pointers to one cell, has the specification `ret == 0` where C returns 1, and `!=` gives 1.
+Over two pointer arguments at `--bi-unroll 2`, one of the five specifications has the two
+pointers equal on its path and `ret == 0` in its postcondition, a result no run has. The other
+modes load `binops_archi64_non_bi.gil`, whose `i__binop_cmplu_eq` returns.
+
+This instance's bi-abduction runtime returns the comparison: `same()` has `ret == 1`,
+`ne_same()` `ret == 0`, and the arguments' specification with the two equal `ret == 1`. Two pointers into one block
+at different offsets, into two blocks, and a pointer against `NULL` give 0 on both instances.
+No program of `examples/act` compares two pointers, so none of their counts moves.
+
+The bi-abduction file answers other comparisons differently from the non-bi file, and is left
+as Gillian-C has it:
+- `==` of a pointer and an integer is 0 for any integer. The non-bi file answers 0 only for
+  the integer 0 and a weakly valid pointer, and fails on any other, as CompCert leaves the
+  comparison undefined.
+- `==` of two pointers asks nothing of the memory. The non-bi file fails unless both are weakly
+  valid (one block) or valid (two blocks).
+- `<`, `<=`, `>` and `>=` of two pointers into one block compare their offsets, where the
+  non-bi file first fails unless both are weakly valid; the file's first comment gives the
+  reason, to give meaning to comparing freed pointers. Into two blocks, both files fail.
 
 ## 3. Not explained
 

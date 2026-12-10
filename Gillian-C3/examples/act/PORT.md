@@ -16,6 +16,11 @@ the branch that raised it, and a fixed action is retried from the state of the b
 missed, as CSE's `BIE_nomiss` and `BIE_miss` do. `../../FINDINGS.md` §1.17 to §1.21 say what
 upstream's engine does instead, and the last table below sets the two side by side.
 
+The bi-abduction runtime compares pointers as Gillian-C's does but in one place: `==` between
+two pointers answers whether they are the same block and offset, where Gillian-C's answers false
+(`runtime/binops_archi64_bi_exec.gil`, `i__binop_cmplu_eq`; `../../FINDINGS.md` §2.27). The
+programs here compare pointers only with `NULL`, so no count below depends on it.
+
 ## Running it
 
     Gillian-C3/scripts/testACT.sh          # every program at --bi-unroll 1 and 2, but bst.c at 2
