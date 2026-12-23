@@ -1,9 +1,10 @@
 (* Checks of the CSE port's node layer, run against Gillian's solver.
 
    Most checks are the compiled checks of the CSE Rocq development
-   (bot_theories/PtrArrayChecks.v, CellsChecks.v) at the CompCert
-   configuration, restated over Gillian values; each names the check it
-   restates. A check that fails prints FAIL and the program exits with 1. *)
+   (bot_theories/Stacks/CompCert/PtrArrayChecks.v, bot_theories/CellsChecks.v)
+   at the CompCert configuration, restated over Gillian values; each names the
+   check it restates. A check that fails prints FAIL and the program exits
+   with 1. *)
 
 open Gil_syntax
 open Monadic
