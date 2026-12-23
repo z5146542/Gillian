@@ -128,15 +128,15 @@ From BoT Require Import OwnedNode TreeNode BlockTree CanonicalTree CC_NodeInstan
 
 Module SM := Shaped_Memory_F CC_UX.
 
-Definition alloc : SM.action_t := SM.MV.act_base act_new.
+Definition alloc : SM.action_t := SM.VA.act_map act_new.
 Definition tree_act (β : CC_BTC.action_t) : SM.action_t :=
-  SM.MV.act_base (act_subaction' (act_subaction (SM.PL.pa_tree β))).
+  SM.VA.act_map (act_subaction' (act_subaction (SM.PL.pa_tree β))).
 Definition load := tree_act CC_BTC.act_lookup.
 Definition store := tree_act CC_BTC.act_mutate.
-Definition free : SM.action_t := SM.MV.act_base (act_subaction' act_free).
-Definition drop : SM.action_t := SM.MV.act_base (act_subaction' (act_subaction SM.PL.pa_drop_perm)).
-Definition valid : SM.action_t := SM.MV.act_base (act_subaction' (act_subaction SM.PL.pa_valid_pointer)).
-Definition move : SM.action_t := SM.MV.act_added SM.MV.Addition.Move.
+Definition free : SM.action_t := SM.VA.act_map (act_subaction' act_free).
+Definition drop : SM.action_t := SM.VA.act_map (act_subaction' (act_subaction SM.PL.pa_drop_perm)).
+Definition valid : SM.action_t := SM.VA.act_valid.
+Definition move : SM.action_t := SM.VA.act_move.
 
 Fixpoint run_all (μ : SM.t) (acts : list (SM.action_t * list val)) (acc : list (option (coutcome * list val)))
   : list (option (coutcome * list val)) * SM.free_t * SM.free_t :=

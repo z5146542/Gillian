@@ -22,6 +22,10 @@
    - In bi-abduction an abort vanishes and an error does not; in verification
      an abort is a failure.
    - A failure prints and recovers as the map's or the move's own error.
+   - Bi-abduction of a program with no global variable runs on the stack
+     without levels: its misses are the full stack's with the permission left
+     out, and a step that needs a level is refused, naming [--full-stack]: an
+     action or a consume aborts, and a produce raises.
    A check that fails prints FAIL and the program exits with 1. *)
 
 open Gil_syntax
@@ -604,7 +608,10 @@ let () =
   | [] -> ()
 
 (* [g]'s [free] after the bound's fix ([m9_g_tail]): under a bound [n] past the
-   [int], the tail is a gap, undefined bytes or a byte array over [\[4, n)]. *)
+   [int], the tail is a gap, undefined bytes or a byte array over [\[4, n)].
+   After the first fix [free] succeeds on two branches: the tree's root joins
+   the [int] and the undefined tail into one run where the tail's width
+   divides 4, and keeps them side by side otherwise. *)
 let () =
   let a = fresh_loc () in
   let n = lv "#n" in
@@ -628,7 +635,7 @@ let () =
     (fun k f ->
       check_eq
         (Fmt.str "m9_g_tail, retried after fix %d" k)
-        ~expected:"ok"
+        ~expected:(if k = 0 then "ok | ok" else "ok")
         (outcomes_all ~known (apply_fix sp f) "mem_free" [ a ]))
     fs
 
@@ -868,6 +875,228 @@ let () =
            ~prefix:"(Product.Make.E1 (ActionAdder.Make.AddedErr" printed
         && not (contains printed "With_index"))
   | None -> ()
+
+(* {1 The stack without levels} *)
+
+module Choice = C3gil_lib.Stacks.Choice
+
+(* The stack chosen for a run ([Choice.stack_for]): bi-abduction of a program
+   with no variable runs without levels, unless [--full-stack] is given or
+   [--allocated-functions] gives a function a block; every other mode keeps the
+   full stack. *)
+let () =
+  let module G = C3gil_lib.Global_env in
+  let fn = G.add_fundef G.empty (ALoc.alloc ()) "f" in
+  let var = G.add_globvar fn (ALoc.alloc ()) "x" in
+  let literal =
+    G.add_globvar G.empty (ALoc.alloc ()) "string_literal____stringlit_1"
+  in
+  let stack mode genv = Choice.stack_name (fst (Choice.stack_for mode genv)) in
+  let bi = Gillian.Utils.Exec_mode.BiAbduction in
+  let with_ref r v f =
+    let saved = !r in
+    r := v;
+    Fun.protect ~finally:(fun () -> r := saved) f
+  in
+  check_eq "the stack, act, no symbol" ~expected:"CompCertNoGlobals"
+    (stack bi G.empty);
+  check_eq "the stack, act, a function" ~expected:"CompCertNoGlobals"
+    (stack bi fn);
+  check_eq "the stack, act, a variable" ~expected:"CompCert" (stack bi var);
+  check_eq "the stack, act, a string literal" ~expected:"CompCert"
+    (stack bi literal);
+  check_eq "the stack, act, a function under --allocated-functions"
+    ~expected:"CompCert"
+    (with_ref C3gil_lib.Config.allocated_functions true (fun () -> stack bi fn));
+  check_eq "the stack, act, --full-stack" ~expected:"CompCert"
+    (with_ref Choice.full_stack true (fun () -> stack bi G.empty));
+  List.iter
+    (fun (name, mode) ->
+      check_eq ("the stack, " ^ name) ~expected:"CompCert" (stack mode G.empty))
+    Gillian.Utils.Exec_mode.
+      [
+        ("verification", Verification);
+        ("symbolic testing", Symbolic);
+        ("concrete execution", Concrete);
+      ]
+
+(* A state of the stack without levels, built as [state] builds one. [M.init]
+   chooses the stack for the mode the checks run in; [M.clear] makes a state of
+   the stack [Choice.current] names. *)
+let initial = M.init C3gil_lib.Global_env.empty
+
+let small_state ?(p = path []) resources =
+  List.fold_left
+    (fun sp (name, args) -> produce sp name args)
+    (M.clear initial, p)
+    resources
+
+let on_small_stack f =
+  let saved = !Choice.current in
+  Choice.current := Choice.CompCertNoGlobals;
+  Fun.protect ~finally:(fun () -> Choice.current := saved) f
+
+(* The stack's refusals: a step that needs a level is refused, saying so,
+   rather than answered as if the level were there. A produce has no failure to
+   return, so it raises; an action or a consume aborts, so outside bi-abduction
+   it fails with no fix, and in bi-abduction the action's path vanishes. *)
+let refused label f =
+  match f () with
+  | _ -> check (label ^ ": refused") false
+  | exception Failure msg ->
+      check
+        (label ^ ": refused, naming --full-stack")
+        (contains msg "--full-stack")
+
+let refused_abort label e =
+  check (label ^ ": no fix") (not (M.can_fix e));
+  check
+    (label ^ ": naming --full-stack")
+    (contains (flat (Fmt.to_to_string M.pp_err e)) "--full-stack")
+
+(* With no level, [m1_load]'s load and store at no block miss their cells at
+   once, as the full stack's do once the permission is held, and
+   [m8_free_absent]'s [free] the bound alone ([move_miss_fixes] and [pfree_step]
+   with the level left out). *)
+let () =
+  on_small_stack (fun () ->
+      let sp = small_state ~p:(path ~types:[ obj "#p" ] []) [] in
+      ignore
+        (fixes "no level, m1_load" sp "mem_load"
+           [ s "int32"; lv "#p"; i 0 ]
+           ~expected:
+             "<mem_single>(#L1, 0i, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 \
+              : Int) * ((-2147483648i i<= #v1) and (#v1 i< 2147483648i)) * (#p \
+              == #L1)");
+      ignore
+        (fixes "no level, m1_any_level, store" sp "mem_store"
+           [ s "int32"; lv "#p"; i 0; tint 1 ]
+           ~expected:
+             "<mem_single>(#L1, 0i, \"int32\"; {{ \"int\", #v1 }}) * types(#v1 \
+              : Int) * ((-2147483648i i<= #v1) and (#v1 i< 2147483648i)) * (#p \
+              == #L1) / <mem_hole>(#L1, 0i, 4i) * (#p == #L1)");
+      ignore
+        (fixes "no level, m8_free_absent" sp "mem_free"
+           [ lv "#p" ]
+           ~expected:"<mem_bounds>(#L1; #v1) * types(#v1 : Int) * (#p == #L1)");
+      (* A block held nothing of is missed before the block refuses an access,
+         as the full stack misses its level there: a load at an offset not
+         aligned to its chunk misses, fixed by the bound, and the load retried
+         errs, on one path. A load at an offset of either kind branches on the
+         block's test: the misaligned side misses the same way, the aligned
+         side its cells, as [m1_load]. *)
+      let misaligned = [ s "int32"; lv "#p"; i 1 ] in
+      (match
+         nth_fix "no level, a misaligned load at no block"
+           (fixes "no level, a misaligned load at no block" sp "mem_load"
+              misaligned
+              ~expected:
+                "<mem_bounds>(#L1; #v1) * types(#v1 : Int) * (#p == #L1)")
+           0
+       with
+      | Some f ->
+          check_eq "no level, the misaligned load, retried after the bound"
+            ~expected:"error"
+            (outcomes_all (apply_fix sp f) "mem_load" misaligned)
+      | None -> ());
+      ignore
+        (fixes "no level, a misaligned store at no block" sp "mem_store"
+           [ s "int32"; lv "#p"; i 1; tint 1 ]
+           ~expected:"<mem_bounds>(#L1; #v1) * types(#v1 : Int) * (#p == #L1)");
+      check_eq "no level, a load at an offset of either kind, at no block"
+        ~expected:
+          "miss: <mem_bounds>(#L1; #v1) * types(#v1 : Int) * (#p == #L1) | \
+           miss: <mem_single>(#L1, (((#o i% 18446744073709551616i) i+ \
+           18446744073709551616i) i% 18446744073709551616i), \"int32\"; {{ \
+           \"int\", #v1 }}) * types(#v1 : Int) * ((-2147483648i i<= #v1) and \
+           (#v1 i< 2147483648i)) * (#p == #L1)"
+        (outcomes
+           (small_state
+              ~p:(path ~types:[ obj "#p"; ("#o", Type.IntType) ] [])
+              [])
+           "mem_load"
+           [ s "int32"; lv "#p"; lv "#o" ]);
+      (* At a freed block the access is a use after free, whatever its offset.
+         An offset of either kind branches on the block's alignment test, as
+         at no block, and each side is the use after free. *)
+      (let b = fresh_loc () in
+       match
+         failure "no level, a misaligned load at a freed block"
+           (small_state [ ("mem_freed", [ b ]) ])
+           "mem_load"
+           [ s "int32"; b; i 1 ]
+       with
+       | Some e ->
+           check
+             "no level, a misaligned load at a freed block: a use after free"
+             (contains (flat (Fmt.to_to_string M.pp_err e)) "Use_after_free")
+       | None -> ());
+      (let b = fresh_loc () in
+       let st, p =
+         small_state
+           ~p:(path ~types:[ ("#o", Type.IntType) ] [])
+           [ ("mem_freed", [ b ]) ]
+       in
+       let cause = function
+         | Ok _, _ -> "ok"
+         | Error e, _ ->
+             if contains (flat (Fmt.to_to_string M.pp_err e)) "Use_after_free"
+             then "use after free"
+             else "another error"
+       in
+       check_eq "no level, a load at an offset of either kind, at a freed block"
+         ~expected:"use after free | use after free"
+         (run p
+            (M.execute_action ~action_name:"mem_load" st
+               [ s "int32"; b; lv "#o" ])
+         |> List.map cause |> String.concat " | "));
+      (* [memcpy(d, s, 4)] from no precondition, as [m10_move_absent] to
+         [m13_move_dst_cells] run on the full stack: each absent window misses
+         its cells at once, undefined bytes or a byte array, on a location
+         stated to be the pointer's; then the copy. *)
+      let args = [ lv "#d"; i 0; lv "#s"; i 0; i 4 ] in
+      let sp = small_state ~p:(path ~types:[ obj "#d"; obj "#s" ] []) [] in
+      let move_step label sp ~expected =
+        let fs = fixes label sp "mem_move" args ~expected in
+        Option.bind (nth_fix label fs 0) (apply_fix1 label sp)
+      in
+      let ( let* ) = Option.bind in
+      check_eq "no level, memcpy from no precondition: the copy" ~expected:"ok"
+        (Option.value ~default:"(stopped)"
+           (let* sp =
+              move_step "no level, the source absent" sp
+                ~expected:
+                  "<mem_hole>(#L1, 0i, 4i) * (#s == #L1) / <mem_array>(#L1, \
+                   0i, 4i, \"int8unsigned\"; #v1) * types(#v1 : List) * (#s == \
+                   #L1)"
+            in
+            let* sp =
+              move_step "no level, the destination absent" sp
+                ~expected:
+                  "<mem_hole>(#L1, 0i, 4i) * (#d == #L1) / <mem_array>(#L1, \
+                   0i, 4i, \"int8unsigned\"; #v1) * types(#v1 : List) * (#d == \
+                   #L1)"
+            in
+            Some (outcomes sp "mem_move" args)));
+      let a = fresh_loc () in
+      let sp = small_state [ ("mem_bounds", [ a; i 8 ]) ] in
+      (match
+         failure "no level, dropperm" sp "mem_dropperm" [ a; s "Readable" ]
+       with
+      | Some e -> refused_abort "no level, dropperm" e
+      | None -> ());
+      check_eq "no level, dropperm, bi-abduction: vanishes" ~expected:""
+        (in_mode Gillian.Utils.Exec_mode.BiAbduction (fun () ->
+             outcomes sp "mem_dropperm" [ a; s "Readable" ]));
+      refused "no level, a permission produced" (fun () ->
+          run (snd sp) (M.produce ~core_pred:"mem_perm" (fst sp) [ a; i 3 ]));
+      match run (snd sp) (M.consume ~core_pred:"mem_perm" (fst sp) [ a ]) with
+      | [ (Error e, _) ] -> refused_abort "no level, a permission consumed" e
+      | l ->
+          check
+            (Fmt.str "no level, a permission consumed: one failure, not %d"
+               (List.length l))
+            false)
 
 let () =
   Fmt.pr "%d passed, %d failed@." !passes !failures;

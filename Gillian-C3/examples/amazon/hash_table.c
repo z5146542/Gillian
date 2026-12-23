@@ -54,7 +54,7 @@
             valid_hash_table_ptr(map, #alloc, #mapRawContent, #mapContent) *
             FirstProj(#mapContent, #keys) *
             ListToSet(#keys, #keySet) *
-            writable_ints(#wc, 1) *
+            ARRAY(#wc, int, 1, [ #trash ]) *
             PERM(map, #map_level) * (1 <=# #map_level) *
             PERM(#wc, #wc_level) * (2 <=# #wc_level)
 

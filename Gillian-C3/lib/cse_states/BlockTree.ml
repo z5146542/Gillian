@@ -26,6 +26,8 @@
 
 open Gil_syntax
 open Monadic
+module Delayed = Fast.Delayed
+module Ppx_sat_runtime = Fast.Ppx_sat_runtime
 module DR = Delayed_result
 module SS = Gillian.Utils.Containers.SS
 module Subst = Gillian.Symbolic.Subst
@@ -60,7 +62,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
     | NotOwned Totally -> true
     | _ -> false
 
-  (** [NodeFold.v] at the CompCert configuration ([Undefined_Fold]): Gillian-C's
+  (** [NodeFold.v] at the CompCert configuration ([Compact_Fold]): Gillian-C's
       guard of [of_children_s] (SHeapTree.ml:617-622) on the merged node, with
       no permission clause. *)
   let tfolds = function
@@ -416,28 +418,47 @@ module Make_unsealed (N : Sigs.NODE) = struct
     | Misaligned of { ofs : Expr.t; chunk : Chunk.t }
     | Unknown_chunk of string
     | Ill_shaped_args of string
+    | Valid_pointer_no_bound
+        (** a miss: the bound is not held, and the block holds neither the byte
+            at the offset nor, for the weak test, the one before it
+            ([ValidEntry.v] [TV_miss]) *)
+    | Valid_pointer_args of Expr.t list  (** an error *)
     | Abort of string  (** The model declines: no fix repairs it. *)
   [@@deriving show, yojson]
 
   let classify : err_t -> Sigs.failure = function
-    | Missing_cells _ | Missing_window _ | Missing_resource _ -> Miss
-    | Out_of_bounds _ | Misaligned _ | Unknown_chunk _ | Ill_shaped_args _ ->
-        Error
+    | Missing_cells _
+    | Missing_window _
+    | Missing_resource _
+    | Valid_pointer_no_bound -> Miss
+    | Out_of_bounds _
+    | Misaligned _
+    | Unknown_chunk _
+    | Ill_shaped_args _
+    | Valid_pointer_args _ -> Error
     | Abort _ -> Abort
 
   let abort d = DR.error (Abort d)
 
-  type action = Load_action | Store_action
+  type action = Load_action | Store_action | Valid_pointer of bool
   type pred = Node_pred of Sigs.node_pred | Bounds_pred [@@deriving yojson]
 
   let action_to_str = function
     | Load_action -> "load"
     | Store_action -> "store"
+    | Valid_pointer false -> "validpointer"
+    | Valid_pointer true -> "weakvalidpointer"
 
   let action_from_str = function
     | "load" -> Some Load_action
     | "store" -> Some Store_action
+    | "validpointer" -> Some (Valid_pointer false)
+    | "weakvalidpointer" -> Some (Valid_pointer true)
     | _ -> None
+
+  let is_valid_pointer = function
+    | Valid_pointer _ -> true
+    | Load_action | Store_action -> false
 
   let pred_to_str = function
     | Node_pred Single -> "single"
@@ -456,6 +477,8 @@ module Make_unsealed (N : Sigs.NODE) = struct
 
   let list_actions () =
     [
+      (Valid_pointer false, [ "ofs" ], [ "valid" ]);
+      (Valid_pointer true, [ "ofs" ], [ "valid" ]);
       (Load_action, [ "chunk"; "ofs" ], [ "value" ]);
       (Store_action, [ "chunk"; "ofs"; "value" ], []);
     ]
@@ -615,8 +638,62 @@ module Make_unsealed (N : Sigs.NODE) = struct
         Error (Ill_shaped_args (action ^ ": the chunk is not a string"))
     | _ -> Error (Abort (action ^ ": the chunk is not a literal"))
 
+  (** Whether the tree owns the byte at [ofs] ([BlockView.view_cell] is [Some]).
+      A node's constructor says whether its whole span is owned, so the descent
+      stops at the first node that is not partly owned, and otherwise enters the
+      child holding the byte, as Gillian-C's [get_perm_at] does
+      (SHeapTree.ml:969-984). It reads no node and changes nothing. *)
+  let owns_byte t ofs : bool Delayed.t =
+    let range = (ofs, Expr.Infix.(ofs + Expr.one_i)) in
+    let rec descend (tr : tree) =
+      match (tr.node, tr.children) with
+      | Owned _, _ -> Delayed.return true
+      | NotOwned Totally, _ -> Delayed.return false
+      | NotOwned Partially, Some (left, right) ->
+          if%sat Range.is_inside range left.span then descend left
+          else descend right
+      | NotOwned Partially, None ->
+          failwith "BlockTree.owns_byte: a partly owned leaf"
+    in
+    match t.root with
+    | None -> Delayed.return false
+    | Some tr ->
+        if%sat Range.is_inside range tr.span then descend tr
+        else Delayed.return false
+
+  (* [svalid_at] ([ValidEntry.v]): weakly valid at [o] when the block is
+     not empty and [o <= size]; strictly valid when [o < size]. The answer is
+     the comparison, with no branch. *)
+  let valid_at ~bound ~ofs ~weak =
+    let open Expr.Infix in
+    if weak then Expr.zero_i < bound && ofs <= bound else ofs < bound
+
+  (* [validpointer] and [weakvalidpointer] ([ValidEntry.v], [Tree_Valid]):
+     from the bound, or, without it, [true] where the block holds the byte at
+     the offset, as CompCert's [valid_pointer] at that byte, since a byte the
+     block holds lies below the bound held elsewhere; the weak test also takes
+     the byte before the offset, as [weak_valid_pointer] does. *)
+  let valid_pointer t ~weak args : (t * Expr.t list, err_t) DR.t =
+    match t.bound with
+    | None -> (
+        match args with
+        | [ ofs ] ->
+            let true_ = DR.ok (t, [ Expr.true_ ]) in
+            let* here = owns_byte t ofs in
+            if here then true_
+            else if not weak then DR.error Valid_pointer_no_bound
+            else
+              let* before = owns_byte t Expr.Infix.(ofs - Expr.one_i) in
+              if before then true_ else DR.error Valid_pointer_no_bound
+        | _ -> DR.error Valid_pointer_no_bound)
+    | Some bound -> (
+        match args with
+        | [ ofs ] -> DR.ok (t, [ valid_at ~bound ~ofs ~weak ])
+        | _ -> DR.error (Valid_pointer_args args))
+
   let execute_action action t args : (t * Expr.t list, err_t) DR.t =
     match (action, args) with
+    | Valid_pointer weak, _ -> valid_pointer t ~weak args
     | Load_action, [ chunk; ofs ] -> (
         match chunk_arg "load" chunk with
         | Error e -> DR.error e
@@ -724,7 +801,13 @@ module Make_unsealed (N : Sigs.NODE) = struct
         let* () = Delayed.assume_types [ (n, Type.IntType) ] in
         produce_bound t n
     | Node_pred p, lo :: rest -> (
-        match split_list (node_pred_ins p) rest with
+        (* An array with a class list ([Node.is_defined_class]) has a third in. *)
+        let n_ins =
+          match p with
+          | Sigs.Array when List.length rest = 4 -> 3
+          | _ -> node_pred_ins p
+        in
+        match split_list n_ins rest with
         | Some (ins, outs) -> produce_node p t ~lo ~ins ~outs
         | None -> ill_shaped pred args)
     | _ -> ill_shaped pred args
@@ -932,29 +1015,6 @@ module Make_unsealed (N : Sigs.NODE) = struct
           else gaps_under tr n ~root_owned:true
         else gaps_under tr n ~root_owned:false
 
-  (** Whether the tree owns the byte at [ofs] ([BlockView.view_cell] is [Some]).
-      A node's constructor says whether its whole span is owned, so the descent
-      stops at the first node that is not partly owned, and otherwise enters the
-      child holding the byte, as Gillian-C's [get_perm_at] does
-      (SHeapTree.ml:969-984). It reads no node and changes nothing. *)
-  let owns_byte t ofs : bool Delayed.t =
-    let range = (ofs, Expr.Infix.(ofs + Expr.one_i)) in
-    let rec descend (tr : tree) =
-      match (tr.node, tr.children) with
-      | Owned _, _ -> Delayed.return true
-      | NotOwned Totally, _ -> Delayed.return false
-      | NotOwned Partially, Some (left, right) ->
-          if%sat Range.is_inside range left.span then descend left
-          else descend right
-      | NotOwned Partially, None ->
-          failwith "BlockTree.owns_byte: a partly owned leaf"
-    in
-    match t.root with
-    | None -> Delayed.return false
-    | Some tr ->
-        if%sat Range.is_inside range tr.span then descend tr
-        else Delayed.return false
-
   let is_exclusively_owned t _ =
     let+ r = covered t in
     Result.is_ok r
@@ -1036,8 +1096,8 @@ module Make_unsealed (N : Sigs.NODE) = struct
 
   (** The values a fix produces at a chunk, as Gillian-C's values are written,
       each with the type of its fresh variables and the facts it states
-      ([BiAbductionInstance.v] [single_fixes]: the value is of the chunk's
-      kind): an integer of the chunk's type, in the chunk's range; at the 64-bit
+      ([BiAbductionFixes.v] [single_fixes]: the value is of the chunk's kind):
+      an integer of the chunk's type, in the chunk's range; at the 64-bit
       chunks, which are the pointer chunk here, a pointer first and then such an
       integer. The range is the test a load at the chunk branches on
       ([ByteArith.in_range], CSE's [sin_range]), so the load the fix is for
@@ -1072,15 +1132,86 @@ module Make_unsealed (N : Sigs.NODE) = struct
         [ ranged VTypes.int_type ]
 
   let can_fix = function
-    | Missing_cells _ | Missing_window _ | Missing_resource _ -> true
+    | Missing_cells _
+    | Missing_window _
+    | Missing_resource _
+    | Valid_pointer_no_bound -> true
     | _ -> false
+
+  (** The bound, fresh. *)
+  let bounds_fix () =
+    let n = Expr.LVar (LVar.alloc ()) in
+    [ Fix.core_pred Bounds_pred [] [ n ]; Fix.types [ (n, Type.IntType) ] ]
+
+  (** The two ways to own [\[lo, hi)] with unknown contents: undefined bytes, or
+      a byte array of fresh contents, at [int8unsigned] ([BiAbductionFixes.v]
+      [byte_chunk], [span_fixes]). *)
+  let cells_fixes ~lo ~hi =
+    let xs = Expr.LVar (LVar.alloc ()) in
+    [
+      [ Fix.core_pred (Node_pred Hole) [ lo; hi ] [] ];
+      [
+        Fix.core_pred (Node_pred Array)
+          [
+            lo;
+            Expr.Infix.(hi - lo);
+            Expr.string (Chunk.to_string Mint8unsigned);
+          ]
+          [ xs ];
+        Fix.types [ (xs, Type.ListType) ];
+      ];
+    ]
+
+  (** A move's window that missed lacks its cells ([BiAbductionFixes.v]
+      [move_miss_fixes]). *)
+  let window_fixes e ~lo ~hi =
+    match classify e with
+    | Miss -> cells_fixes ~lo ~hi
+    | Error | Abort -> []
+
+  let absent_window_fixes ~lo ~hi = cells_fixes ~lo ~hi
+
+  (** A block of the given size holding zeros: the bound, then zeros over
+      [\[0, size)] unless the size is zero. *)
+  let alloc_zeroed ~size =
+    let* blk = produce Bounds_pred (empty ()) [ size ] in
+    if%sat Expr.Infix.(size == Expr.zero_i) then Delayed.return blk
+    else produce (Node_pred Zeros) blk [ Expr.zero_i; size ]
+
+  (** {1 Free} *)
+
+  type lack = Sigs.free_report [@@deriving show, yojson]
+
+  (** [free]'s test ([FreeOverride.v] [Bare_Block]): the tree refuses nothing,
+      frees a block it covers ([covered]), and otherwise lacks the bound if it
+      is not held and the gaps. *)
+  let free_test t : (err_t, lack) Sigs.free_answer Delayed.t =
+    let+ c = covered t in
+    match c with
+    | Ok () -> Sigs.Frees
+    | Error report -> Sigs.Lacks report
+
+  (** [BiAbductionFixes.v] [read_free] and [gaps_fixes]: the bound if missing,
+      and each gap as undefined bytes or a byte array, one alternative for every
+      choice. *)
+  let lack_fixes ({ bound_missing; gaps } : lack) =
+    let whole = if bound_missing then bounds_fix () else [] in
+    let rec choices = function
+      | [] -> [ [] ]
+      | (lo, hi) :: rest ->
+          let tails = choices rest in
+          List.concat_map
+            (fun f -> List.map (fun t -> f @ t) tails)
+            (cells_fixes ~lo ~hi)
+    in
+    List.map (fun g -> whole @ g) (choices gaps)
 
   (** The cells a miss lacks, one alternative per list, each with the types of
       the fresh variables it introduces: a load's cells as a [single] of a fresh
       value, with the value's facts ([fix_values]); a store's also as undefined
       bytes; a move's window as undefined bytes or a byte array of fresh
-      contents ([BiAbductionInstance.v] [miss_fixes]). A fact travels as the
-      typing of the formula at [BooleanType], as the memory above writes its own
+      contents ([BiAbductionFixes.v] [miss_fixes]). A fact travels as the typing
+      of the formula at [BooleanType], as the memory above writes its own
       ([CseMemory.get_fixes]). A consume's miss offers none: the matcher
       recovers from it by unfolding, and no fix stands in for a resource a
       specification asks for. *)
@@ -1109,21 +1240,8 @@ module Make_unsealed (N : Sigs.NODE) = struct
         | Load -> singles
         | Store ->
             singles @ [ [ Fix.core_pred (Node_pred Hole) [ ofs; hi ] [] ] ])
-    | Missing_window { lo; hi } ->
-        let xs = Expr.LVar (LVar.alloc ()) in
-        [
-          [ Fix.core_pred (Node_pred Hole) [ lo; hi ] [] ];
-          [
-            Fix.core_pred (Node_pred Array)
-              [
-                lo;
-                Expr.Infix.(hi - lo);
-                Expr.string (Chunk.to_string Mint8unsigned);
-              ]
-              [ xs ];
-            Fix.types [ (xs, Type.ListType) ];
-          ];
-        ]
+    | Missing_window { lo; hi } -> cells_fixes ~lo ~hi
+    | Valid_pointer_no_bound -> [ bounds_fix () ]
     | Missing_resource _ -> []
     | _ -> []
 
@@ -1195,4 +1313,14 @@ module Make_unsealed (N : Sigs.NODE) = struct
       { bound = Option.map le_subst s.bound; root = Option.map on_tree s.root }
 end
 
-module Make (N : Sigs.NODE) : Sigs.BLOCK = Make_unsealed (N)
+(** The block, which spans [\[0, bound)].
+
+    Its actions are [validpointer] and [weakvalidpointer] with arguments
+    [[ofs]], answering [[valid]]; [load] with [[chunk; ofs]], answering
+    [[value]]; and [store] with [[chunk; ofs; value]]. Its predicates are the
+    node resources with the window's start first in the ins ([single]:
+    [[ofs; chunk]]; [array]: [[ofs; count; chunk]]; [hole] and [zeros]:
+    [[lo; hi]]) and [bounds], with no ins and the size as its one out. *)
+module Make (N : Sigs.NODE) :
+  Sigs.STACK_BLOCK with type lack = Sigs.free_report =
+  Make_unsealed (N)

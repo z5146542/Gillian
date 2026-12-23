@@ -162,11 +162,11 @@ int aws_cryptosdk_enc_ctx_deserialize(struct aws_allocator *alloc,
             (was_created == [#l_wc, 4])");
     GILLIAN("assert [[bind #keys]] FirstProj(#elements, #keys)");
     GILLIAN(
-        "invariant: [[bind i, #i, #togo, #restBuffer, #restLength, \
+        "invariant: [[bind i, #i, #togo, #length_trash, #restBuffer, #restLength, \
                         #cbptr, #consumedLength, #consumedBuffer, #restEsLength, \
                         #consumedKeys, #consumedUtf8Keys, #restKeys, #consumedUtf8Elements, \
                         #consumedElements, #restElements, \
-                        #b1, #b2, #length_trash]] "
+                        #res_1_trash, #res_trash, #k_trash, #v_trash, #wc_trash, #b1, #b2]] "
             // The allocator and error global variable
             "   default_allocator(#alloc) * \
                 any_aws_last_error() * "
@@ -213,15 +213,15 @@ int aws_cryptosdk_enc_ctx_deserialize(struct aws_allocator *alloc,
             "(elem_count == [#l_ec, 2]) * ARRAY(ptr(#l_ec, 0), int16, 1, [ #elem_count ]) * \
             PERM(ptr(#l_ec, 0), Freeable) * \
             writable_memory(#lengthPtr, 2, #length_trash) * PERM(#lengthPtr, Freeable) * \
-            (_res == [#l_res, 16]) * writable_longs(ptr(#l_res, 0), 2) * \
+            (_res == [#l_res, 16]) * ARRAY(ptr(#l_res, 0), long, 2, #res_trash) * \
             PERM(ptr(#l_res, 0), Freeable) * \
-            (_res__1 == [#l_res_1, 16]) * writable_longs(ptr(#l_res_1, 0), 2) * \
+            (_res__1 == [#l_res_1, 16]) * ARRAY(ptr(#l_res_1, 0), long, 2, #res_1_trash) * \
             PERM(ptr(#l_res_1, 0), Freeable) * \
-            (k_cursor == [#l_k_cursor, 16]) * writable_longs(ptr(#l_k_cursor, 0), 2) * \
+            (k_cursor == [#l_k_cursor, 16]) * ARRAY(ptr(#l_k_cursor, 0), long, 2, #k_trash) * \
             PERM(ptr(#l_k_cursor, 0), Freeable) * \
-            (v_cursor == [#l_v_cursor, 16]) * writable_longs(ptr(#l_v_cursor, 0), 2) * \
+            (v_cursor == [#l_v_cursor, 16]) * ARRAY(ptr(#l_v_cursor, 0), long, 2, #v_trash) * \
             PERM(ptr(#l_v_cursor, 0), Freeable) * \
-            (was_created == [#l_wc, 4]) * writable_ints(ptr(#l_wc, 0), 1) * \
+            (was_created == [#l_wc, 4]) * ARRAY(ptr(#l_wc, 0), int, 1, [#wc_trash]) * \
             PERM(ptr(#l_wc, 0), Freeable)");
     for (uint16_t i = 0; i < elem_count; i++) {
         uint16_t length;

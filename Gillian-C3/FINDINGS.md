@@ -171,7 +171,7 @@ long path conditions that share a prefix share a bucket.
 
 With unbounded integers the port made about 360,000 such checks on four Collections-C tests
 where Gillian-C makes 2,600, and its `bulk-wpst` run reached 21 of 159 tests in 40 minutes.
-With bounded integers the whole suite runs in 18 s.
+With bounded integers the whole suite runs in 17 s.
 
 ### 1.8 The unsigned right shift is the signed one
 
@@ -223,10 +223,25 @@ fresh pair, and once as the list element that another predicate equates with the
   variable that the list equalities make the allocator's location. Its 18 paths pass because
   none of its checks unifies the lists.
 
-The port asks whether the expression is entailed to be one of the locations the path names,
-before it falls back to a fresh one (`resolve_location`, `lib/cse_states/CseMemory.ml`). Its map
-then finds the block by that name (`PMap.ALocImpl`, `combinators/PMap.ml:805`–`:809`); the
-index check is the same `MyUtils.get_loc` (`:802`–`:803`).
+The port resolves a location in three steps before it falls back to a fresh one
+(`resolve_location`, `lib/cse_states/CseMemory.ml`):
+- `Delayed.resolve_loc`, as on `gillian-c`.
+- A conjunct of the path's formulas that equates the expression with a location
+  (`stated_location`). An equality of two pointer values reduces to one formula, a
+  conjunction, whose conjuncts are not top-level equalities, so the first step does not see
+  them. This step asks the solver nothing.
+- Entailment, against the locations the map holds and the path names that share a symbol
+  with the expression through the path. This step finds a location that the path fixes only
+  through other facts, such as the list equalities of `hdr_clear`.
+
+Its map then finds the block by that name (`PMap.ALocImpl`, `combinators/PMap.ml:805`–`:809`);
+the index check is the same `MyUtils.get_loc` (`:802`–`:803`).
+
+`gillian-c` misses the conjuncts too. Counted in an instrumented build of it, over its own
+amazon suite: `parse_edk` takes a fresh location in 154 produces, 115 of them where a conjunct
+of the path equates the expression with a location, and `hdr_clear` in 139, 78 of them. With
+the conjuncts read as well, 2,370 lookups get the location a conjunct states, and every
+procedure's markers are as without them: 374 `s`, 4 `v` and no `f` over 42 tests.
 
 ### 1.11 An entailment asked on a false path answers no
 
@@ -242,7 +257,8 @@ block's boundary asked `0 <= o < 2^64` this way. On dead paths it wrote
 `((o mod 2^64) + 2^64) mod 2^64`, every later check simplified hundreds of facts over that
 term, and `parse_edk` passed 4 GB without an answer. The wrap now asks whether the offset can
 leave the range, a satisfiability check, which a false path answers with no
-(`may_leave_range`, `lib/cse_states/CseMemory.ml`); `parse_edk` then verifies in three minutes.
+(`may_leave_range`, `lib/cse_states/CseMemory.ml`); `parse_edk` then verifies, in 44 s on
+2026-12-23.
 
 ### 1.12 A test with no path left is reported as verified
 
@@ -352,12 +368,13 @@ condition instead unfolds the predicates that mention its values
 on `x == 0` in place of the call, the program has no infeasible path.
 
 **In the amazon suite (measured).**
-- All 52 `v` of Gillian-C3's `aws_cryptosdk_hdr_parse` are such paths, and so are Gillian-C's
-  4, the same 4 states as 4 of Gillian-C3's.
-- So are the seven `v` of the short procedures' broken postconditions.
-- Infeasible paths also end in `s` there: 8 of `aws_cryptosdk_hdr_parse`'s 16 successful
-  complete-header paths, and 4 of Gillian-C's 8.
-- `examples/amazon/PORT.md` accounts for each.
+- Gillian-C's 4 `v` of `aws_cryptosdk_hdr_parse` are such paths: each reads the count of
+  encrypted data keys with fewer than two bytes left, which the precondition's malformed-keys
+  predicate does not allow. Infeasible paths also end in `s` there: 4 of Gillian-C's 8
+  successful complete-header paths.
+- Gillian-C3's run of `aws_cryptosdk_hdr_parse` ends in 4 `v` too, and the short procedures'
+  broken postconditions (`examples/amazon/PORT.md`) in 5 among their failures. These have not
+  been traced one by one.
 
 ### 1.17 The shared map's fix names a fresh location, and nothing ties it to the index
 
@@ -394,8 +411,9 @@ with a memory of its own, and this instance finish.
     `engine/symbolic_semantics/SState.ml:249`–`:265`), and a fixed action is retried from it
     (`biabduction/BiState.ml:466`–`:489`).
   - `act_load.c` on `t_c` ends in 0.07 s, but `l` gets no specification (§1.20).
-  - On this instance it gives one success and three bug specifications at the default, and on
-    Gillian-C one and one.
+  - On this instance it gives one success and two bug specifications at the default, three with
+    `--full-stack` (`examples/act/PORT.md`, "The stack `act` runs on"), and on Gillian-C one
+    and one.
 
 ### 1.18 A bug specification is written from the state before the failed action, and a callee's bug specification is its caller's failure
 
@@ -418,9 +436,9 @@ with a memory of its own, and this instance finish.
   postcondition the state before the store `p[i] = 0`, with no condition on `i`. It says every
   `i` fails, where `h`'s success specifications have it succeed for `i` from 0 to 3. `call_h`'s
   three bug specifications are `h`'s, used at the call.
-- **On this instance** a fixed action can fail: the level a fix gives is a fresh value, and an
-  access checks its alignment. So even `examples/act/table/l.c`, a single load, gets the bug
-  specification "any pointer fails" at the default.
+- **On this instance** a fixed action can fail: an access checks its alignment, and on the full
+  stack the level a fix gives is a fresh value. So even `examples/act/table/l.c`, a single
+  load, gets the bug specification "any pointer fails" at the default.
 - **This branch, commit `406d8cc3`.**
   - Each error is a failure of its own, written from the state of the branch that raised it,
     with the fixes made before it (`g_interpreter.ml:1226`–`:1251`, `BiState.ml:474`–`:478`,
@@ -429,7 +447,9 @@ with a memory of its own, and this instance finish.
     `(i < -8) or (3 < i)` in its postcondition, and so is true. `call_h`'s that uses it has
     the same condition. `h`'s second and third, which fail after the store, are unchanged.
   - On this instance, `table/l.c` gets one bug specification per check that fails:
-    `! (o mod 4 == 0)` with `1 <= q`; `q < 1`; and `p == NULL`.
+    `! (o mod 4 == 0)`, whose precondition holds the block's bound, and `p == NULL`; with
+    `--full-stack`, the first holds the permission instead, with `1 <= q`, and `q < 1` is
+    beside them.
   - `examples/act/PORT.md` (F6) counts the kinds.
 
 ### 1.19 The anti-frame branches without the path's facts
@@ -454,11 +474,11 @@ with a memory of its own, and this instance finish.
     - In 4 more the precondition holds `i == {{ "int", 0i }}` while the postcondition keeps
       `i`'s variable away from 0. That is a fact inside a list, which the z3 test does not see.
   - **This instance:** `k` gets 16, 12 of them so (z3).
-  - **`examples/act` on this instance:** 32 specifications contradict at `--bi-unroll` 2
-    (`PORT.md` F3).
-  - **Bug specifications:** this instance's `act` runs of `examples/act` at 1 and 2 give 280
-    classes, and 16 of them have no input that fails them. Each one's pre and post are
-    satisfiable apart and not together.
+  - **`examples/act` on this instance**, with `--full-stack`: 40 specifications contradict at
+    `--bi-unroll` 2 (`PORT.md` F3).
+  - **Bug specifications:** this instance's `act` runs of `examples/act` at 1 and 2, with
+    `--full-stack`, give 280 classes, and 16 of them have no input that fails them. Each one's
+    pre and post are satisfiable apart and not together.
 
 ### 1.20 A fix is applied without what the failed attempt learned
 
@@ -555,6 +575,87 @@ with no result. The concrete console asserts that a run has exactly one
 "Assertion failed", an internal error, exit 125, with or without `--debug` (which prints an
 empty final state first). Symbolic testing of the same program ends the path and succeeds.
 
+### 1.25 A test the path condition already decides goes to the solver
+
+**Measured**, on this instance's `examples/act` programs.
+
+- **The monad asks.** `Delayed.branch_on` asks `FOSolver.sat` whether the guard is satisfiable,
+  then whether its negation is (`monadic/delayed.ml:46`, `:52`). `Delayed.if_sure` asks
+  `FOSolver.check_entailment` (`:71`), and `Delayed.check_sat` asks `FOSolver.sat` (`:115`).
+  Both reduce the formula against the path's facts first, and answer without the solver only
+  when the reduction gives a literal (`monadic/FOSolver.ml:47`–`:54`,
+  `engine/FOLogic/FOSolver.ml:108`–`:114`).
+- **The reduction decides few of them.** It consults the facts in particular shapes only: a
+  comparison whose converse is a fact, and the operands of `&&` and `||`
+  (`engine/FOLogic/Reduction.ml:2016`–`:2035`, `:2197`–`:2221`). A guard that is itself a fact,
+  an equality for instance, reduces to itself. So the solver is asked whether it is
+  satisfiable, and whether its negation is, on a path that holds it.
+- **This instance** skips the questions such a fact answers by itself
+  (`lib/cse_states/Fast.ml`; `examples/act/PORT.md`, "Tests the path condition already
+  decides"). A branch on a held guard still asks whether the guard is satisfiable, so the
+  questions it skips are fewer than the tests a fact decides.
+- **How many.** On the six programs of `examples/act` at `--bi-unroll 3`, on 2026-12-23, the
+  skips save 644 of the 11,724 questions on the full stack (5.5%), and between 1.1% and 6.4%
+  in the five configurations of `examples/act/PORT.md`'s table: the most with no flag, the
+  least on the full stack with all three flags. Over the instance's test scripts and the
+  amazon suite, a build that also put each skipped test to the monad found the monad's answer
+  in all 10,613.
+
+### 1.26 A consume that branches gives every branch the outs of its last branch
+
+**Read**, and **measured** in the amazon suite's `aws_cryptosdk_enc_ctx_deserialize` with
+Gillian-C's loop invariant.
+
+- `consume_core_pred_step` checks each branch that a core predicate's consumer returns with
+  `match_ins_outs_lists`, against the one substitution it was given
+  (`engine/Abstraction/matching_walker.ml:533`–`:538`). That function writes the branch's outs
+  into it (`SESubst.put`, `:362`), so each branch overwrites the one before.
+- `match_mp'` then continues every branch with that substitution: in over-approximation each
+  with a copy of it (`:664`–`:685`, the copy at `:676`), in under-approximation the first with
+  it and the others with copies (`:688`–`:696`). Every branch goes on with the last branch's
+  outs.
+- In over-approximation every branch has to match, so one that the wrong outs make fail fails
+  the match.
+
+In the measured run the loop invariant gives the local `length` as
+`ARRAY(#lengthPtr, int16, 1, [ #trash ])`. The callee `aws_byte_cursor_read_be16` asks for
+`writable_memory(&length, 2, _)`, whose fold consumes two `char` elements over the one `int16`
+element.
+- On this instance that consume branches on whether `#trash` is undefined, since an array's
+  element may be (`lib/cse_states/Node.ml`, `branch_undef`). One branch gets two undefined
+  bytes, the other the two bytes of `#trash`.
+- Both branches match, but both fold `writable_memory` with the second branch's bytes.
+- On the first branch those bytes type `#trash` as an integer, so its path condition
+  `#trash == undefined` reduces to false. The entailment asked there answers no (1.11), the
+  equation of the bytes with themselves.
+- The match fails at the call in every iteration, the recovery takes over (1.13, 1.14), and 10
+  of the procedure's paths fail.
+
+Gillian-C's memory gives one branch there, so Gillian-C does not meet it.
+
+- **This branch repairs it** in `engine/Abstraction/matching_walker.ml`.
+  - `consume_core_pred_step` gives each successful branch of the consume a substitution of its
+    own: the first branch the one it was given, each other a copy taken before any branch
+    learns its outs.
+  - `match_mp'` continues each branch with its own substitution.
+  - The single-assertion match the engine exports (`match_assertion`, `match_assertion_safely`)
+    keeps one shared substitution.
+  - `examples/verification/checks/branch_outs.c` fails with upstream's matcher and passes with
+    this one.
+  - The measured run above verifies, with 38 paths over the procedure's three specifications
+    (`examples/amazon/PORT.md`, cause 2).
+- **Bi-abduction's matcher has the same shape**: **read**, not reproduced. This branch leaves
+  it as upstream.
+  - `BiState.match_` asks the state's `match_assertion` with one substitution
+    (`biabduction/BiState.ml:225`), and copies the substitution for each result only afterwards
+    (`:234`–`:240`, the copy at `:238`). So each branch of a consume goes on with the last
+    branch's outs, as in `match_mp'`.
+  - The state interface's `match_assertion` returns states and no substitution
+    (`engine/general_semantics/state.ml:139`), so the repair above does not reach it.
+  - Counted in an instrumented build, no consume with several successful branches occurs in
+    this instance's `testACT.sh --all`, with no other flag, with `--cuts` or with
+    `--full-stack`.
+
 ## 2. Gillian-C
 
 ### 2.1 Its integers are unbounded
@@ -584,7 +685,7 @@ under `-ftrapv`.
 **In verification, measured:** two specifications of `Gillian-C/examples/verification` hold
 only of unbounded integers, and `gillian-c` verifies them. `gillian-c3` fails each without a
 bound in its precondition and verifies it with one (`examples/verification/README.md`, edits
-1 and 3).
+1 and 2).
 
 - `sll.c`'s `listLength` returns `1 + listLength(x->next)` as an `int`, and is specified to
   return the length of any list. The sum wraps at `INT_MAX`.
@@ -663,7 +764,7 @@ a capacity whose double overflows. With the real `SIZE_MAX` it lets through capa
 and `memcpy` get wrapped sizes and the store after them is out of bounds. With the header's
 32-bit value the guard stops below `2^31`, which hides it. On `gillian-c3`,
 `examples/verification/array.c` without the capacity bound of its `push` fails at that store
-(`examples/verification/README.md`, edit 6).
+(`examples/verification/README.md`, edit 5).
 
 ### 2.8 The float generators assume an integer
 
@@ -866,7 +967,7 @@ stored: the three programs return 0 under `gillian-c exec`, as in C. `gillian-c 
 This instance's memories read a `float` at its chunk as the float stored there, as 0.0 over a
 window whose bytes are all the integer zero however they were stored, and as `undefined` over
 anything else (`load_read` in `lib/cse_states/Node.ml`, `float_load` in
-`lib/cse_concrete/UndefinedNode.ml`; `examples/concrete/PORT.md`). `float_from_calloc.c` and
+`lib/cse_concrete/CompactNode.ml`; `examples/concrete/PORT.md`). `float_from_calloc.c` and
 `float_zeroed.c` return 0 under `exec` and `wpst`. `float_from_int_bytes.c`, whose float C
 defines (about `1.4e-45`), stops at the multiplication after the read: `wpst` fails in
 `i__binop_mulfs` ("Couldn't reduce l-nth(undefined, 0i)"), and `exec` with the evaluator's
@@ -971,5 +1072,7 @@ stopped. `bugs/string.c` allocates 8 bytes more than `logic/StringStruct.gil` st
 of the postcondition rewrites nested `l-sub` and `l+` terms that grow as it goes. Whether the
 run ends was not established.
 
-On `gillian-c3` the same target fails in under a second: consuming the string's bytes runs
-into the 8 undefined ones.
+On `gillian-c3` the same target fails in under a second, on all 4 paths, with "Couldn't satisfy
+postcondition" (2026-12-23). Read through `logic/StringStruct.gil`, the string's array ends in
+the 8 undefined bytes, so its last element, which `valid_aws_string_ptr` states is 0, is
+undefined (`examples/amazon/PORT.md`, `bugs/`).

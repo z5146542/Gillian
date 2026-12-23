@@ -44,10 +44,11 @@ sequences and the expected results, and says how).
 | `cse_concrete/Val.ml` | CSE's values, the part the step reads, and the port's two floats | `theories/Basics.v` |
 | `cse_concrete/NodeConfig.ml` | the chunks, their names, alignment, the pointer chunk, byte order | `CC_NodeInstantiation.v` |
 | `cse_concrete/IntSingle.ml`, `PtrSingle.ml` | an integer, or a piece of a pointer, and their bytes | `IntSingle.v`, `PtrSingle.v` |
-| `cse_concrete/ArrayNode.ml`, `ZeroNode.ml`, `DefinedNode.ml`, `UndefinedNode.ml` | what a leaf holds: values at a chunk, zeros, undefined bytes; split, merge, load, store, the fold test | the concrete halves of `ArrayNode.v`, `ZeroNode.v`, `DefinedNode.v`, `UndefinedNode.v` |
-| `cse_concrete/TreeNode.ml` | owned or not owned | `TreeNode.v` |
+| `cse_concrete/UndefinedSingle.ml` | the full single: a pointer single's value, or undefined; the runs of zeros and of undefined bytes | `UndefinedSingle.v`, `UniformFamily.v` |
+| `cse_concrete/ArrayNode.ml`, `CompactNode.ml` | what a leaf holds: values at a chunk, any of which may be undefined, or a run of zeros or of undefined bytes; split, merge, load, store | the concrete halves of `ArrayNode.v` and `CompactNode.v` |
+| `cse_concrete/TreeNode.ml` | owned or not owned; the fold test | `TreeNode.v`, `CompactNode.v` (`Compact_Fold`) |
 | `cse_concrete/ShapedTree.ml` | the block: Gillian-C's tree over CSE's nodes | `ShapedTree.v` |
-| `cse_concrete/ShapedMemory.ml` | the permission level, `free_mm` and its override, the map and its pointer boundary, the move, the step | `ShapedMemory.v` |
+| `cse_concrete/ShapedMemory.ml` | the permission level, `free_mm` and its override, the map and its pointer boundary, the move, `valid_pointer` above them, the step | `ShapedMemory.v`, `ValidAdder.v` |
 | `CMemory.ml` | Gillian's concrete memory: the runtime's actions crossed to the step, the global environment beside it | |
 | `cRunner.ml` | `bulk-exec` | Gillian-C's |
 
@@ -69,12 +70,12 @@ names the block, the free layer the reason.
 
 **Where it is not the Rocq, it is the port's symbolic memory**, for a reason recorded in
 `bot_theories/GILLIAN_PORT.md` §11.2:
-- **Floats** (§8): a `single` at `float32` and a `float` at `float64` are stored as the
-  port's float node (`UndefinedNode.Float_node`), read back at their own chunk, read as `0.0`
-  over a window whose bytes are all the integer zero, however they were stored, and as
-  `undefined` anywhere else (`UndefinedNode.float_load`). A float's bytes are undefined: a store
-  over part of it leaves the rest undefined, and it merges with its neighbours into a summary
-  that does not fold. CSE has no float chunk.
+- **Floats** (§8): a `single` at `float32` and a `float` at `float64` are stored as a value of
+  the full single at their own chunk (`UndefinedSingle.Float`). They are read back at their own
+  chunk, read as `0.0` over a window whose bytes are all the integer zero, however they were
+  stored, and as `undefined` anywhere else (`CompactNode.float_load`). A float's bytes are
+  undefined: a store over part of it leaves the rest undefined, and merged with its neighbours
+  it is an array, which does not fold, so its own leaf keeps it. CSE has no float chunk.
 - **The chunk `ptr`** is `int64`, as the symbolic memory's `ByteArith.norm_chunk` reads it.
 - **Globals** are allocated at their location, holding zeros at level 3 (`allocglobal`), then
   stored and given their permission by `dropperm`, as the symbolic memory does them. CSE's map
@@ -107,11 +108,12 @@ Gillian-C's concrete memory is CompCert's `Mem` behind Gillian-C's runtime
   destination, and its runtime's `memcpy` returns that answer. Here the runtime's `memcpy` and
   `memmove` return their first argument, in both modes (`FINDINGS.md` §2.18).
 - **The errors say why**: Gillian-C's concrete error is `unit`.
-- **Cost.** A write rebuilds each parent on its path as the merge of its children, and CSE's
-  merge of two defined nodes materialises their bytes, so a write into defined content costs
-  the spans on its path. The shaped tree, as Gillian-C's, is not rebalanced: a block written
-  byte by byte from the start becomes a chain as deep as the block is long, each parent holding
-  its span's bytes, and each access walks it and computes its height for the descent's fuel
+- **Cost.** A write rebuilds each parent on its path. A parent's node is the merge of its
+  children, as in the Rocq, but it is computed when it is first read: CSE's merge of two
+  defined nodes, or of defined bytes and undefined ones, materialises their bytes, so a write
+  costs its path and a read the window it reads. The shaped tree, as Gillian-C's, is not
+  rebalanced: a block written byte by byte from the start becomes a chain as deep as the block
+  is long, and each access walks it and computes its height for the descent's fuel
   (`frame_fuel`, as in the Rocq). So `calloc(n)` followed by a read of each byte is quadratic
   in `n`. Undefined and zero runs stay compact.
 
@@ -182,7 +184,7 @@ over a window whose bytes are all the integer zero, however they were stored (`c
 zeros, which the runtime stores one byte at a time outside verification; `memset`; an `int` or
 a `long` 0; zero bytes copied in by `memcpy`); and `undefined` over anything else: a float at
 the other chunk, a pointer or a piece of one, an undefined byte, an integer byte that is not
-zero. Both memories read it so (`float_load` in `lib/cse_concrete/UndefinedNode.ml`, `load_read`
+zero. Both memories read it so (`float_load` in `lib/cse_concrete/CompactNode.ml`, `load_read`
 in `lib/cse_states/Node.ml`); the symbolic one, over bytes whose values the path does not
 decide, has two outcomes, `0.0` where they are all zero and `undefined` where they are not. It
 is the load only: a store, a split and a merge are unchanged, and a specification's `float`
@@ -195,23 +197,23 @@ the bytes, as C does, and returns 0 (`FINDINGS.md` §2.24).
 
 ## Measured beside Gillian-C
 
-On 2026-12-02, each run alone, the median of three; wall-clock time of the whole command
+On 2026-12-23, each run alone, the median of three; wall-clock time of the whole command
 (compilation included) and peak resident memory.
 
 | program | `gillian-c exec` | `gillian-c3 exec` |
 | --- | --- | --- |
-| `sll.c` | 52.7 ms, 31.9 MB | 54.2 ms, 33.2 MB |
-| `bst.c` | 52.3 ms, 32.2 MB | 52.2 ms, 33.6 MB |
-| `dll.c` | 54.9 ms, 32.1 MB | 56.3 ms, 33.7 MB |
-| `sort.c` | 51.5 ms, 32.1 MB | 53.2 ms, 33.7 MB |
-| `priQ.c` | 50.4 ms, 32.2 MB | 51.4 ms, 33.6 MB |
-| `kvmap.c` | 50.4 ms, 32.1 MB | 51.4 ms, 33.0 MB |
-| all six, `bulk-exec` | 156.9 ms, 33.3 MB | 158.7 ms, 35.5 MB |
+| `sll.c` | 54.5 ms, 32.0 MB | 55.2 ms, 33.0 MB |
+| `bst.c` | 53.3 ms, 32.3 MB | 54.2 ms, 32.7 MB |
+| `dll.c` | 56.7 ms, 32.1 MB | 58.1 ms, 32.7 MB |
+| `sort.c` | 52.3 ms, 32.2 MB | 54.0 ms, 32.8 MB |
+| `priQ.c` | 52.5 ms, 31.9 MB | 54.2 ms, 33.0 MB |
+| `kvmap.c` | 51.0 ms, 32.0 MB | 53.8 ms, 32.9 MB |
+| all six, `bulk-exec` | 160.0 ms, 34.0 MB | 161.9 ms, 34.4 MB |
 
 The cost the reference carries, on `calloc(n, 1)` followed by a read of each byte:
 
 | `n` | `gillian-c exec` | `gillian-c3 exec` |
 | --- | --- | --- |
-| 1024 | 91 ms, 32.7 MB | 162 ms, 39.4 MB |
-| 4096 | 219 ms, 35.1 MB | 1.4 s, 71.7 MB |
-| 16384 | 0.72 s, 44.6 MB | 30.7 s, 160 MB |
+| 1024 | 95 ms, 32.5 MB | 165 ms, 39.4 MB |
+| 4096 | 226 ms, 35.4 MB | 1.5 s, 52.9 MB |
+| 16384 | 0.74 s, 44.6 MB | 36.3 s, 90.7 MB |

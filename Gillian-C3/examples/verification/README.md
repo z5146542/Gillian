@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds thirteen
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds fourteen
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -25,10 +25,10 @@ specification with a false precondition passes vacuously.
   precondition that states one twice therefore passes vacuously, with "Obtained 0 symbolic
   tests", which the script reports as a failure.
 - **An integer states its range.** `int(e)` and `long(e)` state the range of their word, and a
-  struct's integer member the range of its type. An `ARRAY` of `char`, `int16` or `int` states
-  that its elements are integers in the range of its chunk: `[0, 2^8)`, `[0, 2^16)`,
-  `[-2^31, 2^31)`. An `ARRAY` of `long` states nothing of its elements: a pointer is stored at
-  the same chunk, so an element may be either.
+  struct's integer member the range of its type. An element of an `ARRAY` of `char`, `int16`
+  or `int` is undefined or an integer in the range of its chunk: `[0, 2^8)`, `[0, 2^16)`,
+  `[-2^31, 2^31)`. An element of an `ARRAY` of `long` may also be a pointer, which is stored
+  at the same chunk.
 - **A pointer is valid where the specification owns its byte.** C's test of a pointer against
   `NULL`, and its comparisons of pointers, ask whether a pointer is valid. The memory answers
   from the block's bound where the specification owns it (`MALLOCED`, `-m>`). Elsewhere it
@@ -44,7 +44,11 @@ specification with a false precondition passes vacuously.
   specification gives, `ptr(l, o)` and a struct's pointer member each state it. C's pointer
   arithmetic and the memory take an offset modulo `2^64`, and these facts make that the
   identity for every pointer a specification names.
-- **An `ARRAY` does not describe undefined memory.** `UNDEFS` does, and `ZEROS` describes zeros.
+- **An `ARRAY`'s elements may be undefined**, as CompCert's memory may hold undefined bytes.
+  A specification that reads an array's values and needs them defined states
+  `ints_in(list, lo, hi)`: every element of the list is an integer in `[lo, hi]`.
+  `../defined/README.md` says how it is carried and what it cannot be. `UNDEFS` describes
+  undefined bytes, and `ZEROS` zeros.
 - **`ARRAY`, `ZEROS` and `UNDEFS` of size 0 own nothing.**
 - **Integers wrap**, as in CompCert, so a specification whose arithmetic can overflow states
   the bound under which it holds.
@@ -77,24 +81,18 @@ byte-order conversions defined as the identity.
 1. **`sll.c` and `sll_b.c`, `listLength`:** the precondition adds
    `((len #alpha) <=# 2147483647)`. `return 1 + listLength(x->next)` wraps at `INT_MAX`, so
    for a longer list the result is not the length the postcondition states.
-2. **`vector.c`, the predicate `vector`:** its second case
-   `MARRAY(#buffer, int, cap, #raw_content) * (#raw_content == alpha @ #rest)` becomes two
-   cases, each with `MALLOCED(#buffer, cap * 4) * ARRAY(#buffer, int, #size, alpha)` and a
-   tail. The tail is `UNDEFS(...)` in the first case and `ZEROS(...)` in the second.
-   `vector_new_capacity` leaves the tail as `malloc` left it, undefined, which an `ARRAY` does
-   not describe. `vector_realloc_buffer` leaves it as `calloc` left it, zeros.
-3. **`vector.c`, `vector_new_capacity`:** the precondition adds
+2. **`vector.c`, `vector_new_capacity`:** the precondition adds
    `(#capacity <# 2305843009213693952)` (`2^61`). `malloc(sizeof(int) * capacity)` wraps at 64
    bits for `capacity >= 2^62`, and the buffer is then smaller than the predicate says.
-4. **`vector.c`, `vector_realloc_buffer`:** the precondition adds `(0 <=# #nc)` and
+3. **`vector.c`, `vector_realloc_buffer`:** the precondition adds `(0 <=# #nc)` and
    `(#nc <# 2305843009213693952)`.
-   - The bound is needed for the reason of 3, and because `calloc`'s specification excludes a
+   - The bound is needed for the reason of 2, and because `calloc`'s specification excludes a
      product of `2^63` or more.
    - `0 <=# #nc` is needed because `vector` is `nounfold`, so its fact `0 <= cap` is not
      available at the call to `calloc`.
-5. **`array.c`, the predicate `valid_array`:** it adds `PERM(ar, #lvl) * (2 <=# #lvl)`. `ar`
+4. **`array.c`, the predicate `valid_array`:** it adds `PERM(ar, #lvl) * (2 <=# #lvl)`. `ar`
    is reached only by `->`, so nothing else states its permission, and `push` stores to it.
-6. **`array.c`, `valid_array` and `push`:** `valid_array` gains an out parameter `capacity`,
+5. **`array.c`, `valid_array` and `push`:** `valid_array` gains an out parameter `capacity`,
    bounded by `2^61`, and `push`'s precondition requires `capacity < 2^60`.
    - `push`'s guard `SIZE_MAX / 2 - 1 < ar->capacity` lets a capacity up to `2^63 - 2` through.
      The doubled capacity times `sizeof(int)` then wraps, `malloc` and `memcpy` get wrapped
@@ -115,8 +113,9 @@ byte-order conversions defined as the identity.
 | `checks/big_endian.c` | run with `--big-endian`: a 16-bit integer written one byte at a time reads back with its first byte most significant; without the option it fails |
 | `checks/null_test.c` | a pointer tested against `NULL`, where the specification owns the `int` it points at but not its block's bound: the test is true |
 | `checks/null_test_malloced.c` | the same test, where the specification owns the whole block |
-| `checks/byte_is_a_byte.c` | the element of a `char` array the specification gives is in `[0, 255]` |
-| `checks/first_byte.c` | a byte copied out of a `char` array of symbolic length is in `[0, 255]` |
+| `checks/byte_is_a_byte.c` | the element of a `char` array the specification states defined is in `[0, 255]` |
+| `checks/first_byte.c` | a byte copied out of a `char` array of symbolic length that the specification states defined is in `[0, 255]` |
 | `checks/store_300_is_44.c` | `300` stored as an `unsigned char` reads back as `44` |
 | `checks/array_window.c` | an element of an `ARRAY` of `int` at a symbolic offset and a symbolic index is written and read back: the array's alignment and fit keep the access from being misaligned or wrapping |
 | `checks/global_address.c` | a global initialised with another's address: `main`, whose body sets the globals up from their initialisers, reads through it with no resource in its precondition |
+| `checks/branch_outs.c` | a predicate folded over an `int16` the specification does not state defined: reading its two bytes as `char`s gives two branches, two undefined bytes and the integer's two bytes, and each branch folds the predicate with its own |

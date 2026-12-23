@@ -1,6 +1,7 @@
 ; Checks of bi-abduction's fixes on the memory (lib/MonadicSMemory.ml over
 ; lib/cse_states/): each miss's fixes against the fixes CSE states for it, the
-; action retried after them, and the aborts that vanish in bi-abduction; and
+; action retried after them, the aborts that vanish in bi-abduction, and the
+; stack bi-abduction chooses for a program with no global variable; and
 ; checks of the cuts bi-abduction may make behind --assume-aligned,
 ; --assume-level and --assume-no-wrap (lib/cse_states/Cuts.ml).
 

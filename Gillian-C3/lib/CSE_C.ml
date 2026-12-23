@@ -1,22 +1,15 @@
 (** The CSE block-tree stack, assembled for this instance's front end.
 
-    From the bottom: CSE's node layer and block ([Node], [BlockTree]), the
-    block's permission ([PermLayer]), the freeable entry ([FreeOverride]), and
-    the map with the move, allocation and the pointer boundary ([CseMemory]).
-    Beside it, the global environment ([CGEnv]). Programs are compiled by the
-    instance's parser and compiler and run against its runtime ([runtime/]),
-    whose [malloc], [calloc] and [free] keep no size header, since a block holds
-    its bound. *)
+    The memory is one of two stacks ([Stacks.Choice]), chosen for each run once
+    the program is compiled: the full stack ([Stacks.CompCert]), and for
+    bi-abduction of a program with no global variable the same stack without
+    permission levels ([Stacks.CompCertNoGlobals]). Beside it, the global
+    environment ([CGEnv]). Programs are compiled by the instance's parser and
+    compiler and run against its runtime ([runtime/]), whose [malloc], [calloc]
+    and [free] keep no size header, since a block holds its bound. *)
 
-module Block = Cse_states.BlockTree.Make (Cse_states.Node)
-module PermBlock = Cse_states.PermLayer.Make (Block)
-module Entry = Cse_states.FreeOverride.Make (PermBlock)
-
-module Genv = struct
-  let genv () = !CGEnv.init_data
-end
-
-module Memory = Cse_states.CseMemory.Make (Genv) (Entry)
+module Memory =
+  Stacks.Choice.Make (Stacks.CompCert.Memory) (Stacks.CompCertNoGlobals.Memory)
 
 module MonadicSMemory_Base = struct
   include
@@ -38,5 +31,9 @@ module InitData = Global_env
 module MyInitData = struct
   type t = InitData.t [@@deriving yojson]
 
-  let init = CGEnv.set_init_data
+  (* The stack is chosen from the program's symbols, before the engine makes
+     the first state ([MyMonadicSMemory.Make]'s [init]). *)
+  let init genv =
+    CGEnv.set_init_data genv;
+    Stacks.Choice.choose genv
 end

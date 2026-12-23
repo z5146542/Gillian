@@ -150,7 +150,12 @@ let () =
   in
   let ptr_int =
     N.Array
-      { chunk = int64; values = Expr.EList [ ptr 3; i 5 ]; ranged = false }
+      {
+        chunk = int64;
+        values = Expr.EList [ ptr 3; i 5 ];
+        ranged = false;
+        defined = false;
+      }
   in
   check "merge_ptr_int (:75)" (merged = [ ptr_int ]);
   check "merge_ptr_int_array (:85)"
@@ -175,6 +180,7 @@ let () =
         chunk = int8u;
         values = Expr.EList (List.init (b - a) (fun k -> frag (a + k)));
         ranged = false;
+        defined = false;
       }
   in
   check "split_ptr_3 (:176)"
@@ -190,6 +196,7 @@ let () =
                   chunk = int8u;
                   values = Expr.EList [ frag 0 ];
                   ranged = false;
+                  defined = false;
                 })
              ~lo:(i 0) ~hi:(i 1) ~chunk:int8u))
     = [ Ok undef ]);
@@ -220,6 +227,7 @@ let () =
                   frag 1; frag 0; frag 2; frag 3; frag 4; frag 5; frag 6; frag 7;
                 ];
             ranged = false;
+            defined = false;
           })
        int64 8
     = [ Ok undef ])
@@ -238,7 +246,9 @@ let () =
   let bs =
     run ~types:ints (N.produce Array ~lo:slo ~ins:[ i 2; i64 ] ~outs:[ edk ])
   in
-  let fixed = N.Array { chunk = int64; values = edk; ranged = false } in
+  let fixed =
+    N.Array { chunk = int64; values = edk; ranged = false; defined = false }
+  in
   check "produce_fixed (:241): leaf and end" (values bs = [ (fixed, s 16) ]);
   check
     "produce_fixed (:241): the length (the per-element kind is read per branch)"
@@ -257,21 +267,26 @@ let () =
      path condition (gillian_findings.ml, finding 3), so the learned set is
      read directly, in the form [Pc.extend] stores a type equality about a
      non-variable *)
-  check "produce at int32 (AN.selems_pc): each element an integer"
-    (match
-       run ~types:ints
-         (N.produce Array ~lo:slo
-            ~ins:[ i 2; Expr.string "int32" ]
-            ~outs:[ edk ])
-     with
+  let elements_typed cls =
+    match
+      run ~types:ints
+        (N.produce Array ~lo:slo
+           ~ins:([ i 2; Expr.string "int32" ] @ cls)
+           ~outs:[ edk ])
+    with
     | [ b ] ->
         let l = Branch.learned b in
         let ty k =
           Expr.BinOp
             (Expr.type_ IntType, Equal, Expr.typeof (Expr.list_nth edk k))
         in
-        Expr.Set.mem (ty 0) l && Expr.Set.mem (ty 1) l
-    | _ -> false);
+        Some (Expr.Set.mem (ty 0) l && Expr.Set.mem (ty 1) l)
+    | _ -> None
+  in
+  check "produce at int32: no element typed, since an element may be undefined"
+    (elements_typed [] = Some false);
+  check "produce at int32 in the class {{ \"int\" }}: each element an integer"
+    (elements_typed [ N.defined_class_expr ] = Some true);
   (* consume_fixed (:263) *)
   check "consume_fixed (:263)"
     (values
@@ -308,7 +323,13 @@ let () =
   (* split_fixed (:362), consume_fixed_elem (:371, OX :755) *)
   let e0 = Expr.list_nth edk 0 and e1 = Expr.list_nth edk 1 in
   let el e =
-    N.Array { chunk = int64; values = Expr.EList [ e ]; ranged = false }
+    N.Array
+      {
+        chunk = int64;
+        values = Expr.EList [ e ];
+        ranged = false;
+        defined = false;
+      }
   in
   check "split_fixed (:362)"
     (values (run ~types:ints (N.split fixed ~lo:slo ~hi:(s 16) ~at:(s 8)))
@@ -318,8 +339,11 @@ let () =
       (run ~types:ints
          (N.consume Single (el e1) ~lo:(s 8) ~hi:(s 16) ~ins:[ i64 ]))
   in
-  check "consume_fixed_elem (:371): the element as an integer and as a pointer"
-    (List.sort compare reads = List.sort compare [ Ok [ tlong e1 ]; Ok [ e1 ] ]);
+  check
+    "consume_fixed_elem (:371): the element as an integer, as a pointer and \
+     undefined"
+    (List.sort compare reads
+    = List.sort compare [ Ok [ tlong e1 ]; Ok [ e1 ]; Ok [ undef ] ]);
   (* split_fixed_sym (:451), consume_fixed_sym (:465): a cut at a symbolic
      offset [o] on an element boundary *)
   let o = lv "#o" in
@@ -349,6 +373,7 @@ let () =
         chunk = int64;
         values = Expr.list_sub ~lst:edk ~start:j ~size:Expr.Infix.(i 2 - j);
         ranged = false;
+        defined = false;
       }
   in
   let facts1 = Expr.Infix.(o == s 8) :: facts in
@@ -401,6 +426,7 @@ let () =
                      chunk = int8u;
                      values = Expr.EList [ i 0; i 0 ];
                      ranged = false;
+                     defined = false;
                    })
                 ~lo:(i 0) ~hi:(i 2)
                 ~ins:[ i 2 ]))))
@@ -445,7 +471,8 @@ let () =
 let () =
   let e = lv "#e" in
   let el ch =
-    N.Array { chunk = ch; values = Expr.EList [ e ]; ranged = false }
+    N.Array
+      { chunk = ch; values = Expr.EList [ e ]; ranged = false; defined = false }
   in
   let r ch w =
     values
@@ -460,14 +487,17 @@ let () =
       (run
          (N.consume Single (el int64) ~lo:(i 0) ~hi:(i 8)
             ~ins:[ Expr.string "int64" ]));
-  check "restore_readings (:694): int64 element as integer or pointer"
-    (List.sort compare r64 = List.sort compare [ Ok [ tlong e ]; Ok [ e ] ]);
+  check
+    "restore_readings (:694): int64 element as integer, pointer or undefined"
+    (List.sort compare r64
+    = List.sort compare [ Ok [ tlong e ]; Ok [ e ]; Ok [ undef ] ]);
   let r8 = r int8u 1 in
   check
-    "restore_byte_reading (:738): int8u element as integer, a fragment declines"
-    (List.length r8 = 2
+    "restore_byte_reading (:738): int8u element as integer or undefined, a \
+     fragment declines"
+    (List.length r8 = 3
     && List.mem (Ok [ tint e ]) r8
-    && List.exists is_error r8)
+    && List.mem (Ok [ undef ]) r8 && List.exists is_error r8)
 
 (* CellsChecks.v *)
 let () =
@@ -498,6 +528,7 @@ let () =
         chunk = int8u;
         values = Expr.EList (List.init 8 (fun _ -> i 0));
         ranged = false;
+        defined = false;
       }
   in
   check "long_of_zero_bytes (CellsChecks.v:76)"
@@ -518,7 +549,13 @@ let () =
   let b0 = lv "#b0" and b1 = lv "#b1" in
   let btypes = [ ("#b0", Type.IntType); ("#b1", Type.IntType) ] in
   let two =
-    N.Array { chunk = int8u; values = Expr.EList [ b0; b1 ]; ranged = false }
+    N.Array
+      {
+        chunk = int8u;
+        values = Expr.EList [ b0; b1 ];
+        ranged = false;
+        defined = false;
+      }
   in
   check "int16_of_bytes (CellsChecks.v:138): the reassembly, wrapped"
     (all_entail ~types:btypes
@@ -567,7 +604,13 @@ let () =
   | [
    Ok
      ( N.Single { chunk = c; value = SV.SVint b },
-       N.Array { chunk = c'; values = Expr.EList rest; ranged = false } );
+       N.Array
+         {
+           chunk = c';
+           values = Expr.EList rest;
+           ranged = false;
+           defined = false;
+         } );
   ] ->
       check "split of an int32 at 1: a byte, then three bytes at int8u"
         (Chunk.equal c int8u && Chunk.equal c' int8u
@@ -587,40 +630,35 @@ let () =
           ~facts:Expr.Infix.[ i 0 < lv "#d"; lv "#d" < i 4 ]
           (N.split s32 ~lo:(i 0) ~hi:(i 4) ~at:(lv "#d")))
     = 3);
-  (* undefined beside defined content *)
-  let mixed =
+  (* undefined beside defined content: undefined merges as zeros do *)
+  let beside =
     values
       (run (N.merge ~left:N.Undef ~lo:(i 0) ~mid:(i 4) ~right:s32 ~hi:(i 8)))
   in
-  check "undefined beside a value merges to the summary" (mixed = [ N.Mixed ]);
-  check "the summary loads undefined"
-    (values (run (N.load N.Mixed ~lo:(i 0) ~hi:(i 8) ~chunk:int64))
-    = [ Ok undef ]);
-  check "a single over undefined memory declines, and does not vanish"
-    (match
-       values
-         (run
-            (N.consume Single N.Undef ~lo:(i 0) ~hi:(i 4)
-               ~ins:[ Expr.string "int32" ]))
-     with
-    | [ Error _ ] -> true
+  check "undefined beside a value at its chunk merges to one run"
+    (match beside with
+    | [ N.Array { chunk; _ } ] -> Chunk.equal chunk int32
     | _ -> false);
-  check "an array over undefined memory declines"
-    (match
-       values
-         (run
-            (N.consume Array N.Undef ~lo:(i 0) ~hi:(i 4)
-               ~ins:[ i 4; Expr.string "int8unsigned" ]))
-     with
-    | [ Error _ ] -> true
-    | _ -> false);
+  check "a single over undefined memory reads undefined"
+    (values
+       (run
+          (N.consume Single N.Undef ~lo:(i 0) ~hi:(i 4)
+             ~ins:[ Expr.string "int32" ]))
+    = [ Ok [ undef ] ]);
+  check "an array over undefined memory reads undefined elements"
+    (values
+       (run
+          (N.consume Array N.Undef ~lo:(i 0) ~hi:(i 4)
+             ~ins:[ i 4; Expr.string "int8unsigned" ]))
+    = [ Ok [ Expr.EList [ undef; undef; undef; undef ] ] ]);
   check "folds: zeros and undefined only"
-    (N.folds N.Zeros && N.folds N.Undef
-    && (not (N.folds N.Mixed))
-    && not (N.folds s32));
+    (N.folds N.Zeros && N.folds N.Undef && not (N.folds s32));
   (* an array beside zeros of symbolic width (vector.c's realloc) *)
   let w = lv "#w" in
-  let arr = N.Array { chunk = int32; values = lv "#xs"; ranged = false } in
+  let arr =
+    N.Array
+      { chunk = int32; values = lv "#xs"; ranged = false; defined = false }
+  in
   let joined =
     run
       ~types:[ ("#w", Type.IntType); ("#xs", Type.ListType) ]
@@ -638,13 +676,16 @@ let () =
               Expr.list_cat (lv "#xs")
                 (Expr.list_repeat (i 0) (Expr.BinOp (w, IDiv, i 4)));
             ranged = false;
+            defined = false;
           };
       ])
 
 (* a cut inside one element of unknown kind: the element is kept as two slices
-   and no kind is read (Zero_Node.sarr_split) *)
+   and no kind is read (Compact_Node.sarr_split) *)
 let () =
-  let a = N.Array { chunk = int64; values = edk; ranged = false } in
+  let a =
+    N.Array { chunk = int64; values = edk; ranged = false; defined = false }
+  in
   let e0 = Expr.list_nth edk 0 in
   let sl from len = N.Sliced { chunk = int64; elem = e0; from; len } in
   let bs = run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3)) in
@@ -669,6 +710,7 @@ let () =
                        chunk = int64;
                        values = Expr.EList [ Expr.list_nth edk 1 ];
                        ranged = false;
+                       defined = false;
                      };
                });
       check "a slice cut again: two slices of the element, one branch"
@@ -685,7 +727,13 @@ let () =
 let () =
   let e1 = Expr.list_nth edk 1 in
   let a =
-    N.Array { chunk = int64; values = Expr.EList [ ptr 3; e1 ]; ranged = false }
+    N.Array
+      {
+        chunk = int64;
+        values = Expr.EList [ ptr 3; e1 ];
+        ranged = false;
+        defined = false;
+      }
   in
   let frag k = Expr.EList [ loc; i ((3 * 8) + k) ] in
   let frags a b =
@@ -694,6 +742,7 @@ let () =
         chunk = int8u;
         values = Expr.EList (List.init (b - a) (fun k -> frag (a + k)));
         ranged = false;
+        defined = false;
       }
   in
   match values (run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3))) with
@@ -713,6 +762,7 @@ let () =
                        chunk = int64;
                        values = Expr.EList [ e1 ];
                        ranged = false;
+                       defined = false;
                      };
                });
       (* the fragments are no resource, so the leaf exported is the same cut of
@@ -723,6 +773,7 @@ let () =
             chunk = int64;
             values = Expr.EList [ i 0x0102; e1 ];
             ranged = false;
+            defined = false;
           }
       in
       check "the merged leaf's assertions: two resources, the second at 8"
@@ -791,13 +842,18 @@ let () =
     ~types:[ ("#x", Type.IntType) ];
   roundtrip "a pointer single" ptr_node (i 0) (i 8);
   roundtrip "an array of symbolic count"
-    (N.Array { chunk = int64; values = edk; ranged = false })
+    (N.Array { chunk = int64; values = edk; ranged = false; defined = false })
     slo
     Expr.Infix.(slo + (i 8 * lv "#k"))
     ~types:ints;
   roundtrip "a byte array"
     (N.Array
-       { chunk = int8u; values = Expr.EList [ i 1; i 2; i 3 ]; ranged = true })
+       {
+         chunk = int8u;
+         values = Expr.EList [ i 1; i 2; i 3 ];
+         ranged = true;
+         defined = false;
+       })
     (i 0) (i 3)
 
 (* floats: the port's own single, the value at its chunk and undefined at
@@ -844,7 +900,7 @@ let () =
       (run ?types ?facts (N.load t ~lo:(i 0) ~hi:(i (A.size ch)) ~chunk:ch))
   in
   let bytes ?(ranged = false) xs =
-    N.Array { chunk = int8u; values = Expr.EList xs; ranged }
+    N.Array { chunk = int8u; values = Expr.EList xs; ranged; defined = false }
   in
   let reads name ?types ?facts t ch expected =
     check (at ch name) (load ?types ?facts t ch = [ Ok expected ])
@@ -898,7 +954,7 @@ let () =
                (run (N.split (fsingle f64 0.) ~lo:(i 0) ~hi:(i 8) ~at:(i 4)))
            with
            | [ Ok (half, _) ] -> half
-           | _ -> N.Mixed
+           | _ -> N.Zeros
          else
            N.Merged
              { left = fsingle f32 0.; lwidth = i 4; right = fsingle f32 0. })
@@ -981,11 +1037,17 @@ let () =
 let () =
   let b0 = lv "#c0" and b1 = lv "#c1" in
   let two =
-    N.Array { chunk = int8u; values = Expr.EList [ b0; b1 ]; ranged = false }
+    N.Array
+      {
+        chunk = int8u;
+        values = Expr.EList [ b0; b1 ];
+        ranged = false;
+        defined = false;
+      }
   in
   let bs = run (N.load two ~lo:(i 0) ~hi:(i 2) ~chunk:int16s) in
-  check "two bytes of unknown kind read at int16: four kind assignments"
-    (List.length bs = 4);
+  check "two bytes of unknown kind read at int16: nine kind assignments"
+    (List.length bs = 9);
   check "only the all-integer assignment reads an integer"
     (List.length (List.filter (fun v -> v <> Ok undef) (values bs)) = 1)
 
@@ -993,7 +1055,12 @@ let () =
 let () =
   let a =
     N.Array
-      { chunk = int64; values = Expr.EList [ i 0x0102; i 7 ]; ranged = false }
+      {
+        chunk = int64;
+        values = Expr.EList [ i 0x0102; i 7 ];
+        ranged = false;
+        defined = false;
+      }
   in
   match values (run (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3))) with
   | [ Ok (left, right) ] ->
@@ -1005,6 +1072,7 @@ let () =
               chunk = int8u;
               values = Expr.EList [ b 0; b 1; b 2 ];
               ranged = false;
+              defined = false;
             });
       check "the right side: five bytes, then the second value at int64"
         (right
@@ -1016,6 +1084,7 @@ let () =
                     chunk = int8u;
                     values = Expr.EList [ b 3; b 4; b 5; b 6; b 7 ];
                     ranged = false;
+                    defined = false;
                   };
               lwidth = i 5;
               right = N.Single { chunk = int64; value = SV.SVlong (i 7) };
@@ -1029,6 +1098,7 @@ let () =
                     chunk = int8u;
                     values = Expr.EList [ b 3; b 4; b 5; b 6; b 7 ];
                     ranged = false;
+                    defined = false;
                   },
                 N.Single { chunk = int64; value = SV.SVlong (i 7) } );
           ]);
@@ -1041,6 +1111,7 @@ let () =
                     chunk = int8u;
                     values = Expr.EList [ b 3; b 4 ];
                     ranged = false;
+                    defined = false;
                   },
                 N.Merged
                   {
@@ -1050,6 +1121,7 @@ let () =
                           chunk = int8u;
                           values = Expr.EList [ b 5; b 6; b 7 ];
                           ranged = false;
+                          defined = false;
                         };
                     lwidth = i 3;
                     right = N.Single { chunk = int64; value = SV.SVlong (i 7) };
@@ -1118,13 +1190,18 @@ let () =
     = [ Asrt.Types [ (x, Type.IntType) ] ]);
   check "assertions_others of an array of symbolic list: its length"
     (N.assertions_others
-       (N.Array { chunk = int64; values = edk; ranged = false })
+       (N.Array { chunk = int64; values = edk; ranged = false; defined = false })
        ~lo:(i 0) ~hi:(i 16)
     = [ Asrt.Pure (Expr.list_length edk == i 2) ]);
   check "assertions_others of a literal list: nothing"
     (N.assertions_others
        (N.Array
-          { chunk = int8u; values = Expr.EList [ i 1; i 2 ]; ranged = false })
+          {
+            chunk = int8u;
+            values = Expr.EList [ i 1; i 2 ];
+            ranged = false;
+            defined = false;
+          })
        ~lo:(i 0) ~hi:(i 2)
     = []);
   let al = N.Single { chunk = int64; value = SV.Sptr ("#loc_a", lv "#oo") } in
@@ -1161,6 +1238,7 @@ let () =
               chunk = int8u;
               values = Expr.EList [ lv "#tx"; i 1 ];
               ranged = false;
+              defined = false;
             };
         lwidth = lv "#tw";
         right = N.Zeros;
@@ -1177,6 +1255,7 @@ let () =
                    chunk = int8u;
                    values = Expr.EList [ i 300; i 1 ];
                    ranged = false;
+                   defined = false;
                  };
              lwidth = i 2;
              right = N.Zeros;
@@ -1198,11 +1277,16 @@ let () =
     [
       N.Zeros;
       N.Undef;
-      N.Mixed;
       ptr_node;
       int_node;
       N.Array
-        { chunk = int8u; values = Expr.EList [ i 1; lv "#j" ]; ranged = false };
+        {
+          chunk = int8u;
+          values = Expr.EList [ i 1; lv "#j" ];
+          ranged = false;
+          defined = false;
+        };
+      N.Array { chunk = int8u; values = lv "#d"; ranged = true; defined = true };
       N.Merged { left = N.Zeros; lwidth = lv "#jw"; right = ptr_node };
       N.Single
         { chunk = Chunk.Mfloat64; value = SV.SVfloat (Expr.Lit (Num 2.5)) };
@@ -1211,17 +1295,18 @@ let () =
   check "yojson round trip"
     (List.for_all (fun n -> N.of_yojson (N.to_yojson n) = Ok n) nodes)
 
-(* The long read over a byte array a spec gives with eight elements: the
-   elements of a produced byte array are integers in [0, 255], so the read tests
-   no kind. Measured with no facts on the elements, with a type fact on each,
-   and with elements that are eight typed variables. *)
+(* The long read over a byte array a spec gives with eight elements: an element
+   of a produced byte array is undefined or an integer in [0, 255], so the read
+   tests each element for undefined, unless the array is in the class
+   {{ "int" }}. Measured with no facts on the elements, with a type fact on
+   each, with elements that are eight typed variables, and with the class. *)
 let () =
   let bytes = lv "#bytes" in
-  let measure name ?(types = []) ?(facts = []) values_e =
+  let measure name ?(types = []) ?(facts = []) ?(cls = []) values_e =
     let leaf =
       run ~types ~facts
         (N.produce Array ~lo:(i 0)
-           ~ins:[ i 8; Expr.string "int8unsigned" ]
+           ~ins:([ i 8; Expr.string "int8unsigned" ] @ cls)
            ~outs:[ values_e ])
     in
     match leaf with
@@ -1265,10 +1350,15 @@ let () =
       ~types:(List.init 8 (fun k -> (Fmt.str "#v%d" k, Type.IntType)))
       (Expr.EList vars)
   in
-  check "eight produced bytes read as a long: one branch"
-    (match none with
-    | Some n -> n = 1
-    | None -> false);
+  let defined =
+    measure "untyped list in the class {{ \"int\" }}"
+      ~types:[ ("#bytes", Type.ListType) ]
+      ~cls:[ N.defined_class_expr ] bytes
+  in
+  check "eight produced bytes read as a long: a branch per undefined assignment"
+    (none = Some 256);
+  check "eight produced bytes in the class read as a long: one branch"
+    (defined = Some 1);
   check "with a type fact per element: one branch" (typed = Some 1);
   check "with typed variables: one branch" (tvars = Some 1)
 

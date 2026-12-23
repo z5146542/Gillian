@@ -1,7 +1,8 @@
-(* A specification's array at an integer chunk holds integers in the chunk's
-   range: the answers of the node layer, and of the block tree over it, for
-   such an array produced, read, stored into, consumed, cut, merged and
-   exported, and for the values a program stores. Every branch is resolved with
+(* A specification's array at an integer chunk holds undefined values and
+   integers in the chunk's range, and integers in range alone where it is in
+   the class {{ "int" }}: the answers of the node layer, and of the block tree
+   over it, for such an array produced, read, stored into, consumed, cut,
+   merged and exported, and for the values a program stores. Every branch is resolved with
    the solver and taken back as the engine takes it ([Pc.to_gpc]). With [-show]
    the answers are printed instead of checked. *)
 
@@ -118,9 +119,10 @@ let ( >>> ) d step =
 
 let start = Delayed.return (Ok (B.empty (), []))
 
-let prod_array ~ofs ~count ch xs s =
+let prod_array ?(cls = []) ~ofs ~count ch xs s =
   Delayed.map
-    (B.produce (B.Node_pred Array) s [ ofs; count; A.chunk_expr ch; xs ])
+    (B.produce (B.Node_pred Array) s
+       ([ ofs; count; A.chunk_expr ch ] @ cls @ [ xs ]))
     (fun s -> Ok (s, []))
 
 let load ch ofs s =
@@ -133,8 +135,10 @@ let store ch ofs v s =
     | Ok s -> Ok (s, [])
     | Error e -> Error e)
 
-let cons_array ~ofs ~count ch s =
-  B.consume (B.Node_pred Array) s [ ofs; count; A.chunk_expr ch ]
+let cons_array ?(cls = []) ~ofs ~count ch s =
+  B.consume (B.Node_pred Array) s ([ ofs; count; A.chunk_expr ch ] @ cls)
+
+let int_class = [ N.defined_class_expr ]
 
 (* the one value the last step of a chain answered *)
 let last d =
@@ -158,6 +162,11 @@ let typed_int e = Expr.typeof e == Expr.type_ IntType
 let typed_in_range ch elem v =
   v == int_v elem && typed_int elem && A.in_range ch elem
 
+(* the same, or [elem] undefined and read as undefined *)
+let undef_or_in_range ch elem v =
+  (v == Expr.Lit Undefined && elem == Expr.Lit Undefined)
+  || typed_in_range ch elem v
+
 (* reading an element of a specification's array of symbolic count, at an
    index the path puts strictly inside it, so that the tree's frame takes one
    branch *)
@@ -173,28 +182,45 @@ let () =
       ("#k", Type.IntType);
     ]
   in
-  let byte_read =
+  let byte_read ?cls () =
     last
       (start
-      >>> prod_array ~ofs:(i 0) ~count:n int8u (lv "#xs")
+      >>> prod_array ?cls ~ofs:(i 0) ~count:n int8u (lv "#xs")
       >>> load int8u k)
   in
-  check "a char array of symbolic count, a byte loaded at #k: branches" "1"
-    (count (run ~pfs ~types byte_read));
+  check
+    "a char array of symbolic count, a byte loaded at #k: branches (undefined, \
+     or a byte)"
+    "2"
+    (count (run ~pfs ~types (byte_read ())));
+  check "... the byte, undefined, or typed and in [0, 256)" "true"
+    (all_entail ~pfs ~types (byte_read ())
+       (undef_or_in_range int8u (Expr.list_nth_e (lv "#xs") k)));
+  check "the same array in the class {{ \"int\" }}: branches" "1"
+    (count (run ~pfs ~types (byte_read ~cls:int_class ())));
   check "... the byte, typed and in [0, 256)" "true"
-    (all_entail ~pfs ~types byte_read
+    (all_entail ~pfs ~types
+       (byte_read ~cls:int_class ())
        (typed_in_range int8u (Expr.list_nth_e (lv "#xs") k)));
-  let int_read =
+  let int_read ?cls () =
     last
       (start
-      >>> prod_array ~ofs:(i 0) ~count:n int32 (lv "#zs")
+      >>> prod_array ?cls ~ofs:(i 0) ~count:n int32 (lv "#zs")
       >>> load int32 (i 4 * k))
   in
-  check "an int array of symbolic count, an element loaded at 4 * #k: branches"
-    "1"
-    (count (run ~pfs ~types int_read));
+  check
+    "an int array of symbolic count, an element loaded at 4 * #k: branches \
+     (undefined, or an int)"
+    "2"
+    (count (run ~pfs ~types (int_read ())));
+  check "... the element, undefined, or typed and in [-2^31, 2^31)" "true"
+    (all_entail ~pfs ~types (int_read ())
+       (undef_or_in_range int32 (Expr.list_nth_e (lv "#zs") k)));
+  check "the same array in the class {{ \"int\" }}: branches" "1"
+    (count (run ~pfs ~types (int_read ~cls:int_class ())));
   check "... the element, typed and in [-2^31, 2^31)" "true"
-    (all_entail ~pfs ~types int_read
+    (all_entail ~pfs ~types
+       (int_read ~cls:int_class ())
        (typed_in_range int32 (Expr.list_nth_e (lv "#zs") k)));
   let long_read =
     last
@@ -204,16 +230,22 @@ let () =
   in
   check
     "a long array of symbolic count, an element loaded at 8 * #k: branches \
-     (its kind is tested)"
-    "3"
+     (undefined, or its kind is tested)"
+    "4"
     (count (run ~pfs ~types long_read));
   (* the be16 shape: two bytes of a cursor read at int16 *)
-  check "two bytes of a char array loaded at int16unsigned: branches" "1"
-    (count
-       (run ~types
-          (start
-          >>> prod_array ~ofs:(i 0) ~count:(i 2) int8u (lv "#xs")
-          >>> load Mint16unsigned (i 0))))
+  let be16 ?cls () =
+    start
+    >>> prod_array ?cls ~ofs:(i 0) ~count:(i 2) int8u (lv "#xs")
+    >>> load Mint16unsigned (i 0)
+  in
+  check
+    "two bytes of a char array loaded at int16unsigned: branches (each \
+     undefined, or a byte)"
+    "4"
+    (count (run ~types (be16 ())));
+  check "the same in the class {{ \"int\" }}: branches" "1"
+    (count (run ~types (be16 ~cls:int_class ())))
 
 (* a consume gives the list back *)
 let () =
@@ -236,7 +268,9 @@ let () =
     >>> prod_array ~ofs:(i 0) ~count:n int8u (lv "#xs")
     >>> load int8u k >>> whole
   in
-  check "... with a byte loaded at #k first: branches" "1"
+  check
+    "... with a byte loaded at #k first: branches (the byte undefined, or not)"
+    "2"
     (count (run ~pfs ~types after_load));
   check "... the list consumed is #xs" "true"
     (all_entail ~pfs ~types
@@ -264,11 +298,12 @@ let () =
     "{{ \"int\", #v }}"
     (reads (run ~pfs ~types (last (stored v >>> load int8u (i 3)))));
   let at5 = last (stored v >>> load int8u (i 5)) in
-  check "... the byte at 5 loaded after the store: branches" "1"
+  check "... the byte at 5 loaded after the store: branches (undefined, or not)"
+    "2"
     (count (run ~pfs ~types at5));
-  check "... it is element 5 of #xs, typed and in [0, 256)" "true"
+  check "... it is element 5 of #xs, undefined, or typed and in [0, 256)" "true"
     (all_entail ~pfs ~types at5
-       (typed_in_range int8u (Expr.list_nth_e (lv "#xs") (i 5))));
+       (undef_or_in_range int8u (Expr.list_nth_e (lv "#xs") (i 5))));
   let consumed value = stored value >>> cons_array ~ofs:(i 0) ~count:n int8u in
   let third_of d =
     Delayed.map d
@@ -404,43 +439,51 @@ let () =
           (run ~pfs ~types (N.produce p ~lo:start ~ins ~outs))
     | _ -> "?")
 
-(* facts about elements nobody reads: a produce at a literal count and a
-   consume at a literal width learn each element's type and range *)
+(* facts about elements nobody reads: an element may be undefined, so a produce
+   and a consume learn nothing of it; in the class {{ "int" }}, a produce at a
+   literal count and a consume at a literal width learn each element's type and
+   range *)
 let () =
   let a = lv "#a" and b = lv "#b" in
   let types = [ ("#xs", Type.ListType); ("#n", Type.IntType) ] in
-  check "a char array {{ #a, #b }} produced: #b typed and in [0, 256)" "true"
-    (all_entail
-       (Delayed.map
-          (N.produce Array ~lo:(i 0)
-             ~ins:[ i 2; A.chunk_expr int8u ]
-             ~outs:[ Expr.EList [ a; b ] ])
-          (fun _ -> Ok ()))
-       (fun () -> typed_int b && A.in_range int8u b));
-  check "an int array {{ #a }} produced: #a in [-2^31, 2^31)" "true"
-    (all_entail
-       (Delayed.map
-          (N.produce Array ~lo:(i 0)
-             ~ins:[ i 1; A.chunk_expr int32 ]
-             ~outs:[ Expr.EList [ a ] ])
-          (fun _ -> Ok ()))
-       (fun () -> A.in_range int32 a));
-  let first =
+  let produced_learns ?(cls = []) count ch xs goal =
+    all_entail
+      (Delayed.map
+         (N.produce Array ~lo:(i 0)
+            ~ins:([ i count; A.chunk_expr ch ] @ cls)
+            ~outs:[ Expr.EList xs ])
+         (fun _ -> Ok ()))
+      (fun () -> goal)
+  in
+  check "a char array {{ #a, #b }} produced: #b not known to be a byte" "false"
+    (produced_learns 2 int8u [ a; b ] (typed_int b && A.in_range int8u b));
+  check "... in the class {{ \"int\" }}: #b typed and in [0, 256)" "true"
+    (produced_learns ~cls:int_class 2 int8u [ a; b ]
+       (typed_int b && A.in_range int8u b));
+  check "an int array {{ #a }} produced: #a not known in [-2^31, 2^31)" "false"
+    (produced_learns 1 int32 [ a ] (A.in_range int32 a));
+  check "... in the class {{ \"int\" }}: #a in [-2^31, 2^31)" "true"
+    (produced_learns ~cls:int_class 1 int32 [ a ] (A.in_range int32 a));
+  let first ?cls () =
     start
-    >>> prod_array ~ofs:(i 0) ~count:(lv "#n") int8u (lv "#xs")
-    >>> cons_array ~ofs:(i 0) ~count:(i 1) int8u
+    >>> prod_array ?cls ~ofs:(i 0) ~count:(lv "#n") int8u (lv "#xs")
+    >>> cons_array ?cls ~ofs:(i 0) ~count:(i 1) int8u
+  in
+  let first_is_byte ?cls () =
+    all_entail
+      ~pfs:[ i 1 < lv "#n" ]
+      ~types
+      (Delayed.map (first ?cls ()) (Result.map (fun (_, vs) -> List.hd vs)))
+      (fun l ->
+        let e = Expr.list_nth_e l (i 0) in
+        typed_int e && A.in_range int8u e)
   in
   check
-    "a char array of symbolic count, its first byte consumed: the byte typed \
-     and in [0, 256)"
-    "true"
-    (all_entail
-       ~pfs:[ i 1 < lv "#n" ]
-       ~types
-       (Delayed.map first (Result.map (fun (_, vs) -> List.hd vs)))
-       (fun l ->
-         let e = Expr.list_nth_e l (i 0) in
-         typed_int e && A.in_range int8u e))
+    "a char array of symbolic count, its first byte consumed: the byte not \
+     known to be a byte"
+    "false" (first_is_byte ());
+  check "... in the class {{ \"int\" }}: the byte typed and in [0, 256)" "true"
+    (first_is_byte ~cls:int_class ())
 
 (* the export of a run of a pointer's bytes *)
 let () =

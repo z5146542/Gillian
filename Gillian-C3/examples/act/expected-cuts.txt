@@ -1,8 +1,8 @@
 # What gillian-c3 act reports for each program of this directory with
 # --assume-aligned --assume-level --assume-no-wrap, per procedure: program,
-# --bi-unroll, procedure, tests, success specifications, bug specifications.
-# scripts/testACT.sh --cuts compares each run with these lines, and PORT.md
-# says what the flags cost.
+# --bi-unroll, procedure, tests, success specifications, bug specifications;
+# and per run, after "STACK:", the stack it ran on. scripts/testACT.sh --cuts
+# compares each run with these lines, and PORT.md says what the flags cost.
 bst.c 1 a_makeNode 1 1 0
 bst.c 1 b_insert 2 0 0
 bst.c 1 c_find 2 1 0
@@ -11,6 +11,7 @@ bst.c 1 e_remove 2 1 0
 bst.c 1 peek_left_unsafe 2 0 2
 bst.c 1 peek_right_unsafe 2 0 2
 bst.c 1 peek_unsafe 2 1 1
+bst.c 1 STACK: CompCertNoGlobals
 bst.c 2 a_makeNode 1 1 0
 bst.c 2 b_insert 2 1 0
 bst.c 2 c_find 2 2 0
@@ -19,6 +20,7 @@ bst.c 2 e_remove 2 1 0
 bst.c 2 peek_left_unsafe 2 1 2
 bst.c 2 peek_right_unsafe 2 1 2
 bst.c 2 peek_unsafe 2 1 1
+bst.c 2 STACK: CompCertNoGlobals
 dll.c 1 a_makeNode 1 1 0
 dll.c 1 b_listConcat 4 3 0
 dll.c 1 c_listPrepend 2 0 0
@@ -27,6 +29,7 @@ dll.c 1 e_listCopy 2 1 0
 dll.c 1 f_peekNextUnsafe 2 0 2
 dll.c 1 f_PeekPreviousUnsafe 2 0 2
 dll.c 1 f_peekUnsafe 2 1 1
+dll.c 1 STACK: CompCertNoGlobals
 dll.c 2 a_makeNode 1 1 0
 dll.c 2 b_listConcat 4 5 1
 dll.c 2 c_listPrepend 2 3 0
@@ -35,55 +38,108 @@ dll.c 2 e_listCopy 2 1 1
 dll.c 2 f_peekNextUnsafe 2 1 2
 dll.c 2 f_PeekPreviousUnsafe 2 1 2
 dll.c 2 f_peekUnsafe 2 1 1
+dll.c 2 STACK: CompCertNoGlobals
 kvmap.c 1 a_makeNode 1 1 0
 kvmap.c 1 b_get 2 1 0
 kvmap.c 1 b_put 2 0 0
+kvmap.c 1 STACK: CompCertNoGlobals
 kvmap.c 2 a_makeNode 1 1 0
 kvmap.c 2 b_get 2 2 0
 kvmap.c 2 b_put 2 2 0
+kvmap.c 2 STACK: CompCertNoGlobals
 priQ.c 1 a_makeNode 1 1 0
 priQ.c 1 b_insert 4 2 1
 priQ.c 1 c_enqueue 2 0 0
 priQ.c 1 d_peek 2 2 0
 priQ.c 1 e_dequeue 2 0 1
+priQ.c 1 STACK: CompCertNoGlobals
 priQ.c 2 a_makeNode 1 1 0
 priQ.c 2 b_insert 4 4 1
 priQ.c 2 c_enqueue 2 0 0
 priQ.c 2 d_peek 2 2 0
-priQ.c 2 e_dequeue 2 5 2
+priQ.c 2 e_dequeue 2 12 2
+priQ.c 2 STACK: CompCertNoGlobals
 sll.c 1 listAppend 2 1 0
 sll.c 1 listConcat 4 2 0
 sll.c 1 listCopy 2 1 0
 sll.c 1 listDispose 2 1 0
 sll.c 1 listLength 2 1 0
 sll.c 1 listPrepend 4 4 2
+sll.c 1 STACK: CompCertNoGlobals
 sll.c 2 listAppend 2 2 1
 sll.c 2 listConcat 4 4 2
 sll.c 2 listCopy 2 2 1
 sll.c 2 listDispose 2 1 1
 sll.c 2 listLength 2 2 1
 sll.c 2 listPrepend 4 6 2
+sll.c 2 STACK: CompCertNoGlobals
 sort.c 1 a_makeNode 1 1 0
 sort.c 1 b_listPrepend 2 0 0
 sort.c 1 c_insert 2 0 0
 sort.c 1 d_sort 2 1 0
+sort.c 1 STACK: CompCertNoGlobals
 sort.c 2 a_makeNode 1 1 0
 sort.c 2 b_listPrepend 2 2 0
 sort.c 2 c_insert 2 2 0
 sort.c 2 d_sort 2 1 1
+sort.c 2 STACK: CompCertNoGlobals
+stacks/frees.c 1 after_free 2 0 1
+stacks/frees.c 1 after_free_at 2 0 1
+stacks/frees.c 1 release 2 1 0
+stacks/frees.c 1 STACK: CompCertNoGlobals
+stacks/frees.c 2 after_free 2 0 4
+stacks/frees.c 2 after_free_at 2 0 4
+stacks/frees.c 2 release 2 3 1
+stacks/frees.c 2 STACK: CompCertNoGlobals
+stacks/global.c 1 count 1 1 0
+stacks/global.c 1 incr 2 1 1
+stacks/global.c 1 STACK: CompCert
+stacks/global.c 2 count 1 1 0
+stacks/global.c 2 incr 2 1 1
+stacks/global.c 2 STACK: CompCert
+stacks/moves.c 1 copy 4 3 4
+stacks/moves.c 1 STACK: CompCertNoGlobals
+stacks/moves.c 2 copy 4 4 4
+stacks/moves.c 2 STACK: CompCertNoGlobals
+stacks/no_global.c 1 incr 2 1 1
+stacks/no_global.c 1 STACK: CompCertNoGlobals
+stacks/no_global.c 2 incr 2 1 1
+stacks/no_global.c 2 STACK: CompCertNoGlobals
+stacks/string_literal.c 1 first 1 1 0
+stacks/string_literal.c 1 incr 2 1 1
+stacks/string_literal.c 1 STACK: CompCert
+stacks/string_literal.c 2 first 1 1 0
+stacks/string_literal.c 2 incr 2 1 1
+stacks/string_literal.c 2 STACK: CompCert
 table/d2.c 1 k 2 1 1
+table/d2.c 1 STACK: CompCertNoGlobals
 table/d2.c 2 k 2 2 1
+table/d2.c 2 STACK: CompCertNoGlobals
 table/f.c 1 f 2 0 1
-table/f.c 2 f 2 5 2
+table/f.c 1 STACK: CompCertNoGlobals
+table/f.c 2 f 2 12 2
+table/f.c 2 STACK: CompCertNoGlobals
 table/g.c 1 g 2 0 1
-table/g.c 2 g 2 2 2
+table/g.c 1 STACK: CompCertNoGlobals
+table/g.c 2 g 2 5 2
+table/g.c 2 STACK: CompCertNoGlobals
 table/h.c 1 h 2 1 0
+table/h.c 1 STACK: CompCertNoGlobals
 table/h.c 2 h 2 3 1
+table/h.c 2 STACK: CompCertNoGlobals
 table/l.c 1 l 2 1 1
+table/l.c 1 STACK: CompCertNoGlobals
 table/l.c 2 l 2 1 1
+table/l.c 2 STACK: CompCertNoGlobals
 table/ll.c 1 ll 2 1 1
+table/ll.c 1 STACK: CompCertNoGlobals
 table/ll.c 2 ll 2 2 1
+table/ll.c 2 STACK: CompCertNoGlobals
 table/m.c 1 m 4 3 4
+table/m.c 1 STACK: CompCertNoGlobals
 table/m.c 2 m 4 4 4
+table/m.c 2 STACK: CompCertNoGlobals
 table/s.c 1 s 2 1 1
+table/s.c 1 STACK: CompCertNoGlobals
 table/s.c 2 s 2 2 1
+table/s.c 2 STACK: CompCertNoGlobals

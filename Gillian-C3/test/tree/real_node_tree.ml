@@ -65,13 +65,12 @@ let run ?(pfs = []) ?(ints = []) d =
   in
   List.map Branch.value (Delayed.resolve ~curr_pc d)
 
-(* a node by its kind: Z zeros, U undefined, M mixed, S/A a single or an array
-   at a chunk, a merge as its two sides *)
+(* a node by its kind: Z zeros, U undefined, S/A a single or an array at a
+   chunk, a merge as its two sides *)
 let rec kind (n : Node.t) =
   match n with
   | Zeros -> "Z"
   | Undef -> "U"
-  | Mixed -> "M"
   | Single { chunk; _ } -> "S" ^ C3gil_lib.Chunk.to_string chunk
   | Array { chunk; _ } -> "A" ^ C3gil_lib.Chunk.to_string chunk
   | Sliced { chunk; from; len; _ } ->
@@ -141,10 +140,10 @@ let shaped_tree_checks () =
   check "alloc8 (alloc8_tree)" "bound=8 tree=U[0,8)" (state_str alloc8);
   let a1 = oks (store alloc8 Mint32 (i 0) x) |> one "run A store" in
   check "run A store (run_A_store_tree)"
-    "bound=8 tree=(M[0,8) Sint32[0,4) U[4,8))" (state_str a1);
+    "bound=8 tree=(Aint32[0,8) Sint32[0,4) U[4,8))" (state_str a1);
   let a2 = load a1 Mint16unsigned (i 2) in
   check "run A load: x's upper bytes (run_A_load)"
-    "ok bound=8 tree=(M[0,8) (Sint32[0,4) Aint8unsigned[0,2) \
+    "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) Aint8unsigned[0,2) \
      Aint8unsigned[2,4)) U[4,8)) {{ \"int\", 258 }}"
     (outcomes with_value a2);
   let a2 =
@@ -276,13 +275,13 @@ let symbolic_checks () =
      little-endian *)
   let a1 = oks (store alloc8 Mint32 (i 0) x) |> one "store x" in
   check "a byte of x at a symbolic offset in [0,4)"
-    "ok bound=8 tree=(M[0,8) (Sint32[0,4) Sint8unsigned[0,(o + 1)) \
+    "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) Sint8unsigned[0,(o + 1)) \
      Aint8unsigned[(o + 1),4)) U[4,8)) {{ \"int\", 4 }} | ok bound=8 \
-     tree=(M[0,8) (Sint32[0,4) Aint8unsigned[0,o) Sint8unsigned[o,4)) U[4,8)) \
-     {{ \"int\", 1 }} | ok bound=8 tree=(M[0,8) (Sint32[0,4) \
+     tree=(Aint32[0,8) (Sint32[0,4) Aint8unsigned[0,o) Sint8unsigned[o,4)) \
+     U[4,8)) {{ \"int\", 1 }} | ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) \
      Sint8unsigned[0,o) (Aint8unsigned[o,4) Sint8unsigned[o,(o + 1)) \
      Aint8unsigned[(o + 1),4))) U[4,8)) {{ \"int\", 3 }} | ok bound=8 \
-     tree=(M[0,8) (Sint32[0,4) Aint8unsigned[0,o) (Aint8unsigned[o,4) \
+     tree=(Aint32[0,8) (Sint32[0,4) Aint8unsigned[0,o) (Aint8unsigned[o,4) \
      Sint8unsigned[o,(o + 1)) Aint8unsigned[(o + 1),4))) U[4,8)) {{ \"int\", 2 \
      }}"
     (outcomes with_value
@@ -293,16 +292,19 @@ let symbolic_checks () =
   check
     "a store at a symbolic offset: in place at 0 or 4, out of bounds, \
      misaligned"
-    "ok bound=8 tree=(M[0,8) Sint32[0,(o + 4)) U[(o + 4),8)) | ok bound=8 \
-     tree=(M[0,8) U[0,o) Sint32[o,8)) | err \
+    "ok bound=8 tree=(Aint32[0,8) Sint32[0,(o + 4)) U[(o + 4),8)) | ok bound=8 \
+     tree=(Aint32[0,8) U[0,o) Sint32[o,8)) | err \
      BlockTree.Make_unsealed.Out_of_bounds {lo = o; hi = (o + 4)} | err \
      BlockTree.Make_unsealed.Misaligned {ofs = o; chunk = int32}"
     (outcomes state_str
        (store ~pfs:[ Expr.Infix.(Expr.zero_i <= o) ] alloc8 Mint32 o x));
-  (* a block of symbolic size, then a store at 0, which cuts its leaf at 4 *)
+  (* a block of symbolic size, then a store at 0, which cuts its leaf at 4; the
+     root joins the [int] and the undefined tail into one run where the tail's
+     width divides 4, and keeps them side by side otherwise *)
   check "a store at 0 into a block of symbolic size"
     "err BlockTree.Make_unsealed.Out_of_bounds {lo = 0; hi = 4} | ok bound=n \
-     tree=Sint32[0,n) | ok bound=n tree=(M[0,n) Sint32[0,4) U[4,n)) | err \
+     tree=Sint32[0,n) | ok bound=n tree=(Aint32[0,n) Sint32[0,4) U[4,n)) | ok \
+     bound=n tree=((Sint32|U)[0,n) Sint32[0,4) U[4,n)) | err \
      BlockTree.Make_unsealed.Out_of_bounds {lo = 0; hi = 4}"
     (outcomes state_str
        (run

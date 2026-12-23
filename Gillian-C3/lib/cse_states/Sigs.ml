@@ -111,42 +111,68 @@ type free_report = { bound_missing : bool; gaps : (Expr.t * Expr.t) list }
     is the model declining. *)
 type failure = Miss | Error | Abort [@@deriving show, yojson]
 
-(** One block: CSE's canonical block, a tree and a bound. A block spans
-    [\[0, bound)].
+(** What [free] finds in a block ([FreeOverride.v] [Free_Block]). *)
+type ('err, 'lack) free_answer =
+  | Frees  (** nothing refuses, and the block is wholly held *)
+  | Refuses of 'err  (** an error ([Free_Block.refuse]) *)
+  | Lacks of 'lack
+      (** a miss, reporting what the block lacks ([Free_Block.lack_outs]) *)
 
-    Its actions are [load] with arguments [[chunk; ofs]], answering [[value]],
-    and [store] with [[chunk; ofs; value]]. Its predicates are the node
-    resources with the window's start first in the ins ([single]:
-    [[ofs; chunk]]; [array]: [[ofs; count; chunk]]; [hole] and [zeros]:
-    [[lo; hi]]) and [bounds], with no ins and the size as its one out. *)
-module type BLOCK = sig
+(** A block the stacks are built on ([StackBlock.v] [Stack_Block]): a memory
+    model, the move's windows ([Move_Entry]), which of its actions is a validity
+    query ([Valid_Entry]), and what it decides of [free] ([Free_Block]). A block
+    tree is one ([BlockTree]); the permission level over any [STACK_BLOCK] is
+    another ([PermLayer]), so the stack with the level and the stack without it
+    are one assembly over the two ([Stacks.CC_Stack]). Beside these, the
+    allocations and the fixes bi-abduction asks of a block. *)
+module type STACK_BLOCK = sig
   include Gillian.Combinators.MyMonadicSMemory.S
 
   val classify : err_t -> failure
 
-  (** A fresh block of the given size: the bound and one undefined leaf, or the
-      bound alone when the size is zero. Branches on which. *)
+  (** A fresh block of the given size: the tree's is the bound and one undefined
+      leaf, or the bound alone when the size is zero, and the level's holds it
+      at [Freeable] ([PermissionLayer.v] [cmm_init]). Branches on which. *)
   val alloc : size:Expr.t -> t Delayed.t
 
-  val bound : t -> Expr.t option
+  (** A fresh block of the given size holding zeros, as Gillian-C's [prod_zeros]
+      initialises a global: the bound, then zeros over [\[0, size)] unless the
+      size is zero. *)
+  val alloc_zeroed : size:Expr.t -> t Delayed.t
 
-  (** [free]'s test: the bound is held and every address under it holds a cell.
-      Branches on whether the tree ends at the bound and, when the tree's start
-      is not a literal, on whether it starts at 0. *)
-  val covered : t -> (unit, free_report) result Delayed.t
+  (** Whether an action is a validity query ([validpointer],
+      [weakvalidpointer]): on a freed block the stack answers it [false]
+      ([ValidEntry.v]). *)
+  val is_valid_pointer : action -> bool
 
-  (** Whether the block holds the byte at the offset: the tree's node over it is
-      owned, whatever it holds ([BlockView.view_cell] is [Some]). Branches on
-      where a symbolic offset falls. *)
-  val owns_byte : t -> Expr.t -> bool Delayed.t
+  (** What a block that [free] misses lacks ([Free_Block.lack_outs]). *)
+  type lack [@@deriving show, yojson]
+
+  (** [free]'s test of a live block. *)
+  val free_test : t -> (err_t, lack) free_answer Delayed.t
+
+  (** What provides a lack: one alternative per fix. *)
+  val lack_fixes : lack -> pred Gillian.Combinators.Fix.t list
 
   (** A window of a block as the move carries it. *)
   type subtree
 
-  (** The window [\[lo, hi)], which must be owned; the block is unchanged. *)
+  (** The move's source window [\[lo, hi)] ([MoveEntry.v] [Move_Entry.load]). *)
   val load_subtree : t -> lo:Expr.t -> hi:Expr.t -> (subtree, err_t) DR.t
 
-  (** Overwrite the window of the subtree's width starting at [lo], which must
-      be owned. *)
+  (** The move's destination window, of the subtree's width, starting at [lo]
+      ([MoveEntry.v] [Move_Entry.store]). *)
   val store_subtree : t -> lo:Expr.t -> subtree -> (t, err_t) DR.t
+
+  (** The fixes of a move's window operation that missed. *)
+  val window_fixes :
+    err_t -> lo:Expr.t -> hi:Expr.t -> pred Gillian.Combinators.Fix.t list
+
+  (** The fixes of a move's window [\[lo, hi)] on a block the map does not hold
+      ([BiAbductionFixes.v] [move_miss_fixes]). *)
+  val absent_window_fixes :
+    lo:Expr.t -> hi:Expr.t -> pred Gillian.Combinators.Fix.t list
+
+  (** The bound, fresh. *)
+  val bounds_fix : unit -> pred Gillian.Combinators.Fix.t
 end

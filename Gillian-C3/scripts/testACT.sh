@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
 # Runs Gillian-C3's bi-abduction examples (examples/act/PORT.md): Gillian-C's six
-# examples/act programs and the small programs of examples/act/table/, each with
-# act at the default --bi-unroll and at --bi-unroll 2. Each run's numbers of
-# tests, success specifications and bug specifications, per procedure, are
-# compared with those recorded in examples/act/expected.txt, or, with --cuts,
-# with the runs under --assume-aligned --assume-level --assume-no-wrap compared
-# with examples/act/expected-cuts.txt.
+# examples/act programs and the small programs of examples/act/table/ and
+# examples/act/stacks/, each with act at the default --bi-unroll and at
+# --bi-unroll 2. Each run's numbers of tests, success specifications and bug
+# specifications, per procedure, and the stack it ran on, are compared with
+# those recorded in examples/act/expected.txt; with --cuts, the runs under
+# --assume-aligned --assume-level --assume-no-wrap are compared with
+# examples/act/expected-cuts.txt, and with --full-stack the runs on the full
+# stack with examples/act/expected-full.txt.
 #
 # A run fails if gillian-c3 exits non-zero, does not finish within its time
 # limit, or reports counts other than the recorded ones. Each run is limited to
 # ACT_MEM_KB kilobytes of virtual memory (default 4000000) and ACT_TIMEOUT seconds
 # (default 300).
 #
-# usage: Gillian-C3/scripts/testACT.sh [--all] [--cuts]
+# usage: Gillian-C3/scripts/testACT.sh [--all] [--cuts | --full-stack]
 #        --all also runs bst.c at --bi-unroll 2, which takes about 4 s and
-#        60 MB; the other runs take about 17 s together.
+#        54 MB; the other runs take about 21 s together.
 #        --cuts runs with the three flags that cut cases in bi-abduction and
 #        checks examples/act/expected-cuts.txt.
+#        --full-stack runs every program on the stack with permission levels,
+#        which act otherwise keeps for a program with a global variable alone,
+#        and checks examples/act/expected-full.txt.
 #        GILLIAN_C3=<command> overrides the gillian-c3 this script builds.
 set -u
 
@@ -25,6 +30,11 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MEM=${ACT_MEM_KB:-4000000}
 LIMIT=${ACT_TIMEOUT:-300}
 
+usage() {
+  echo "usage: $0 [--all] [--cuts | --full-stack]"
+  exit 2
+}
+
 all=0
 FLAGS=
 EXPECTED=$HERE/expected.txt
@@ -32,13 +42,16 @@ for arg in "$@"; do
   case "$arg" in
   --all) all=1 ;;
   --cuts)
+    [ -z "$FLAGS" ] || usage
     FLAGS="--assume-aligned --assume-level --assume-no-wrap"
     EXPECTED=$HERE/expected-cuts.txt
     ;;
-  *)
-    echo "usage: $0 [--all] [--cuts]"
-    exit 2
+  --full-stack)
+    [ -z "$FLAGS" ] || usage
+    FLAGS="--full-stack"
+    EXPECTED=$HERE/expected-full.txt
     ;;
+  *) usage ;;
   esac
 done
 
@@ -72,9 +85,12 @@ run() {
     status=1
     return
   fi
-  got=$(awk '/^Proc, GIL Commands/ { p = 1; next } /^Ok 3/ { p = 0 } p' <<<"$out" |
-    awk -F', ' -v P="$prog" -v U="$unroll" '{ print P, U, $1, $3, $4, $5 }' |
-    sort)
+  got=$({
+    awk '/^Proc, GIL Commands/ { p = 1; next } /^Ok 3/ { p = 0 } p' <<<"$out" |
+      awk -F', ' -v P="$prog" -v U="$unroll" '{ print P, U, $1, $3, $4, $5 }'
+    awk -F', ' -v P="$prog" -v U="$unroll" \
+      '/^STACK: / { print P, U, $1 }' <<<"$out"
+  } | sort)
   want=$(awk -v P="$prog" -v U="$unroll" '$1 == P && $2 == U' \
     "$EXPECTED" | sort)
   if [ "$got" != "$want" ]; then
@@ -88,7 +104,9 @@ run() {
 
 for unroll in 1 2; do
   for prog in table/g.c table/l.c table/s.c table/ll.c table/h.c table/f.c \
-    table/m.c table/d2.c sll.c dll.c priQ.c kvmap.c sort.c bst.c; do
+    table/m.c table/d2.c stacks/no_global.c stacks/global.c \
+    stacks/string_literal.c stacks/frees.c stacks/moves.c sll.c dll.c priQ.c \
+    kvmap.c sort.c bst.c; do
     if [ "$prog" = bst.c ] && [ "$unroll" = 2 ] && [ "$all" = 0 ]; then
       echo "skip $prog --bi-unroll 2 (run with --all)"
       continue

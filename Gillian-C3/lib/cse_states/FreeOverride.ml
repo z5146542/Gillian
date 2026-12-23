@@ -1,28 +1,47 @@
 (** A block that may be freed: CSE's [free_mm]
-    ([theories/Combinators/Freeable.v]) over the permission layer, with [free]
-    and a freed block's validity query decided by the free override
-    ([PermissionFree.v], [Permission_Free]).
+    ([theories/Combinators/Freeable.v]) over a block, with [free] and a freed
+    block's validity query decided by the free override ([FreeOverride.v],
+    [Free_Override]).
 
-    An entry is absent, live, or freed. The rules, as [ShapedMemory.v]'s
-    [pfree_step] and [free_step] give them:
-    - [free] on a live block is an error below level 3; otherwise it frees the
-      block when the block is covered ([ShapedMemory.v] [covered]) and misses
-      when it is not, reporting what the block lacks: the permission, the bound,
-      and the runs of addresses holding no cell. On an absent block it misses,
-      reporting the permission and the bound; on a freed block it is a double
-      free. [free] takes no argument besides the block's location.
+    An entry is absent, live, or freed. The rules:
+    - [free] on a live block asks the block's [free_test]: it frees the block,
+      or is the error the block refuses with, or misses, reporting what the
+      block lacks. On an absent block it asks the empty block, which lacks
+      everything; on a freed block it is a double free. [free] takes no argument
+      besides the block's location.
     - every other action runs on the live block, or on the empty one where the
       entry is absent. On a freed block it runs on the empty one too: an error
       there stays that error, and a miss becomes a use-after-free error, except
-      the validity queries, which answer [false]. *)
+      the validity queries, which answer [false].
+
+    The predicate [perm] is the memory's, which the runtime's logic names
+    ([<mem_perm>]); a block with no permission level does not hold it. Where the
+    block has no [perm], consuming it aborts and producing it raises
+    ([no_level]). *)
 
 open Gil_syntax
 open Monadic
+module Delayed = Fast.Delayed
+module Ppx_sat_runtime = Fast.Ppx_sat_runtime
 module DR = Delayed_result
 module SS = Gillian.Utils.Containers.SS
 module Recovery_tactic = Gillian.General.Recovery_tactic
 module Combinators = Gillian.Combinators
 module Fix = Combinators.Fix
+
+(** The refusal of what only a block's permission level answers, on a block with
+    none: its message, which is also logged, since in bi-abduction an action's
+    abort ends its path without a trace ([CseMemory.vanish_aborts]). *)
+let no_level what =
+  let msg =
+    Fmt.str
+      "%s needs a block's permission level, which the stack chosen for a \
+       program with no global variable does not hold; --full-stack keeps the \
+       level"
+      what
+  in
+  Logging.normal (fun m -> m "%s" msg);
+  msg
 
 (** What the map and the move above need of an entry. *)
 module type S = sig
@@ -30,10 +49,10 @@ module type S = sig
 
   val classify : err_t -> Sigs.failure
 
-  (** A live block of the given size at the given level. *)
-  val alloc : level:int -> size:Expr.t -> t Delayed.t
+  (** A live block of the given size ([Sigs.STACK_BLOCK.alloc]). *)
+  val alloc : size:Expr.t -> t Delayed.t
 
-  (** A live block at level 3 holding zeros over its whole size. *)
+  (** A live block holding zeros over its whole size. *)
   val alloc_zeroed : size:Expr.t -> t Delayed.t
 
   (** Holds nothing live: absent, freed, or a live block that is empty
@@ -53,7 +72,7 @@ module type S = sig
   val window_fixes : err_t -> lo:Expr.t -> hi:Expr.t -> pred Fix.t list
 end
 
-module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
+module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
   type t = Absent | Live of P.t | Freed [@@deriving yojson]
 
   let pp fmt = function
@@ -70,14 +89,12 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Double_free  (** an error ([CE_free_r]) *)
     | Free_args of Expr.t list
         (** an error: [free] takes no argument ([CE_free_len]) *)
-    | Free_too_low
-        (** an error: [free] on a block below level 3 ([OE_free_low]) *)
-    | Free_miss of { perm_missing : bool; report : Sigs.free_report }
-        (** a miss: [free] on a block that is not wholly held ([OE_free_miss],
-            [OE_free_absent], [PermissionFree.v] [miss_outs]) *)
+    | Free_miss of P.lack
+        (** a miss: [free] on a block that is not wholly held, reporting what it
+            lacks ([OE_free_miss], [OE_free_absent], [Free_Block.lack_outs]) *)
     | Freed_valid_pointer_args of Expr.t list
         (** an error: a validity query on a freed block with ill-shaped
-            arguments ([OE_valid_freed_err]) *)
+            arguments ([ValidEntry.v] [FV_freed_err]) *)
     | Window_absent
         (** a miss: the move reaches an absent block ([fload_absent],
             [fstore_absent]) *)
@@ -90,6 +107,8 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Freed_not_held  (** an abort: consuming [freed] on a live block *)
     | Consume_on_freed
         (** an abort: consuming a live block's resource on a freed block *)
+    | No_level of string
+        (** an abort: consuming [perm] where the block has none ([no_level]) *)
   [@@deriving show, yojson]
 
   let classify = function
@@ -97,11 +116,10 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Use_after_free
     | Double_free
     | Free_args _
-    | Free_too_low
     | Freed_valid_pointer_args _
     | Window_freed -> Sigs.Error
     | Free_miss _ | Window_absent | Freed_missing -> Sigs.Miss
-    | Freed_not_held | Consume_on_freed -> Sigs.Abort
+    | Freed_not_held | Consume_on_freed | No_level _ -> Sigs.Abort
 
   type action = Free | Sub_action of P.action
 
@@ -119,14 +137,22 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
          (fun (a, ins, outs) -> (Sub_action a, ins, outs))
          (P.list_actions ())
 
-  type pred = Freed_pred | Sub_pred of P.pred [@@deriving yojson]
+  type pred = Freed_pred | No_level_perm | Sub_pred of P.pred
+  [@@deriving yojson]
 
+  (* [perm] is claimed where the block has none, so that it is refused where
+     it is used rather than unknown *)
   let pred_from_str = function
     | "freed" -> Some Freed_pred
-    | s -> Option.map (fun p -> Sub_pred p) (P.pred_from_str s)
+    | s -> (
+        match P.pred_from_str s with
+        | Some p -> Some (Sub_pred p)
+        | None when String.equal s "perm" -> Some No_level_perm
+        | None -> None)
 
   let pred_to_str = function
     | Freed_pred -> "freed"
+    | No_level_perm -> "perm"
     | Sub_pred p -> P.pred_to_str p
 
   let list_preds () =
@@ -146,28 +172,15 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Ok (p, outs) -> Ok (simplify p, outs)
     | Error e -> Error (Sub e)
 
-  (* [pfree_step] on a live block: the level, then [covered]; the level's test
-     is one [--assume-level] cuts ([Cuts.level]) *)
+  (* [free] on a live block ([OE_free_refuse], [OE_free_ok], [OE_free_miss]):
+     the block's refusal, then whether it is wholly held *)
   let free_live p =
     let open Delayed.Syntax in
-    match P.level p with
-    | None ->
-        let+ c = P.covered p in
-        let report =
-          match c with
-          | Ok () -> { Sigs.bound_missing = false; gaps = [] }
-          | Error report -> report
-        in
-        Error (Free_miss { perm_missing = true; report })
-    | Some e ->
-        Cuts.branch ~flag:Cuts.level ~pass_is_then:false
-          Expr.Infix.(e < Expr.int PermLayer.lvl_freeable)
-          ~then_:(fun () -> DR.error Free_too_low)
-          ~else_:(fun () ->
-            let+ c = P.covered p in
-            match c with
-            | Ok () -> Ok (Freed, [])
-            | Error report -> Error (Free_miss { perm_missing = false; report }))
+    let+ a = P.free_test p in
+    match a with
+    | Sigs.Frees -> Ok (Freed, [])
+    | Sigs.Refuses e -> Error (Sub e)
+    | Sigs.Lacks l -> Error (Free_miss l)
 
   let[@inline] execute_action action s args =
     let open Delayed.Syntax in
@@ -175,12 +188,9 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Free, _ when args <> [] -> DR.error (Free_args args)
     | Free, Live p -> free_live p
     | Free, Absent ->
-        DR.error
-          (Free_miss
-             {
-               perm_missing = true;
-               report = { Sigs.bound_missing = true; gaps = [] };
-             })
+        (* [OE_free_absent]: [free] on the empty block, which lacks everything
+           ([Free_Block.absent_outs]) *)
+        free_live (P.empty ())
     | Free, Freed -> DR.error Double_free
     | Sub_action a, Live p ->
         let+ r = P.execute_action a p args in
@@ -189,7 +199,7 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
         let+ r = P.execute_action a (P.empty ()) args in
         lift_live r
     | Sub_action a, Freed when P.is_valid_pointer a -> (
-        (* [SOE_valid_freed]: a freed block is valid nowhere *)
+        (* [FV_freed]: a freed block is valid nowhere *)
         match args with
         | [ _ ] -> DR.ok (Freed, [ Expr.false_ ])
         | _ -> DR.error (Freed_valid_pointer_args args))
@@ -206,6 +216,7 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
   let[@inline] consume pred s ins =
     let open Delayed.Syntax in
     match (pred, s) with
+    | No_level_perm, _ -> DR.error (No_level (no_level "the predicate perm"))
     | Freed_pred, Freed -> DR.ok (Absent, [])
     | Freed_pred, Absent -> DR.error Freed_missing
     | Freed_pred, Live _ -> DR.error Freed_not_held
@@ -220,6 +231,7 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
   let[@inline] produce pred s args =
     let open Delayed.Syntax in
     match (pred, s) with
+    | No_level_perm, _ -> failwith (no_level "the predicate perm")
     | Freed_pred, _ when not (List.is_empty args) ->
         Fmt.failwith
           "FreeOverride: freed takes no argument besides the location, got %a"
@@ -267,9 +279,9 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Absent | Freed -> true
     | Live p -> P.is_empty p
 
-  let alloc ~level ~size =
+  let alloc ~size =
     let open Delayed.Syntax in
-    let+ p = P.alloc ~level ~size in
+    let+ p = P.alloc ~size in
     Live p
 
   let alloc_zeroed ~size =
@@ -322,27 +334,10 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
         | Fix.Types tys -> Fix.Types tys)
       f
 
-  (* [BiAbductionInstance.v] [read_free] and [gaps_fixes]: the permission if
-     missing, the bound if missing, and each gap as undefined bytes or a byte
-     array, one alternative for every choice *)
-  let free_fixes ~perm_missing ~(report : Sigs.free_report) =
-    let whole =
-      (if perm_missing then P.perm_fix () else [])
-      @ if report.bound_missing then P.bounds_fix () else []
-    in
-    let rec gaps = function
-      | [] -> [ [] ]
-      | (lo, hi) :: rest ->
-          let tails = gaps rest in
-          List.concat_map
-            (fun f -> List.map (fun t -> f @ t) tails)
-            (P.cells_fixes ~lo ~hi)
-    in
-    List.map (fun g -> lift_fix (whole @ g)) (gaps report.gaps)
-
+  (* [BiAbductionFixes.v] [read_free]: what the block lacks *)
   let get_fixes = function
     | Sub e -> Fix.map_corepred lift_atom (P.get_fixes e)
-    | Free_miss { perm_missing; report } -> free_fixes ~perm_missing ~report
+    | Free_miss l -> List.map lift_fix (P.lack_fixes l)
     | _ -> []
 
   type subtree = P.subtree
@@ -362,11 +357,12 @@ module Make (P : PermLayer.S) : S with type subtree = P.subtree = struct
     | Absent -> DR.error Window_absent
     | Freed -> DR.error Window_freed
 
-  (* An absent block's permission misses first, then its cells
-     ([BiAbductionInstance.v] [move_miss_fixes]). *)
+  (* What an absent block misses first is the block's to say
+     ([BiAbductionFixes.v] [move_miss_fixes]): its permission, or without
+     a level its cells. *)
   let window_fixes e ~lo ~hi =
     match e with
-    | Window_absent -> [ lift_fix (P.perm_fix ()) ]
+    | Window_absent -> List.map lift_fix (P.absent_window_fixes ~lo ~hi)
     | Sub e -> Fix.map_corepred lift_atom (P.window_fixes e ~lo ~hi)
     | _ -> []
 end

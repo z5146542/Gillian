@@ -16,16 +16,18 @@
    an error's outputs is [VLoc "$l<k+1>"]. A chunk [(true, 3)] is [Mint64],
    [(true, 2)] [Mint32], [(false, 1)] [Mint16unsigned], [(true, 0)]
    [Mint8signed], [(false, 0)] [Mint8unsigned]. The single is CompCert's
-   integer-or-pointer single: ShapedTreeChecks.v runs the integer single
-   alone, whose value [z] is [Inner z] here; no run there reaches a pointer,
-   so the trees are the same. *)
+   full single, undefined over the integer-or-pointer single:
+   ShapedTreeChecks.v runs the undefined single over the integer single
+   alone, whose value [VInner z] is [Inner (Inner z)] here; no run there
+   reaches a pointer, so the trees are the same. A run [Compact UUndef k] is
+   [Compact (UUndef, k)]. *)
 
 open C3gil_lib.Cse_concrete
 module ST = ShapedTree
 module SM = ShapedMemory
-module UN = UndefinedNode
-module ZN = ZeroNode
+module CN = CompactNode
 module AN = ArrayNode
+module U = UndefinedSingle
 module S = PtrSingle
 module V = Val
 module Chunk = C3gil_lib.Chunk
@@ -46,16 +48,17 @@ let check name ok ~show =
 (* ------------------------------------------------------------------ *)
 
 let z = Z.of_int
-let u = Owned (UN.Undefined_node UN.UndefTotally)
-let um = Owned (UN.Undefined_node UN.UndefMixed)
+let und k = Owned (CN.Compact (U.UUndef, z k))
 let not_owned = NotOwned NotOwnedTotally
 let partly = NotOwned NotOwnedPartially
-let defined n = Owned (UN.FromDefined (ZN.FromArray n))
+let defined n = Owned (CN.FromArray n)
 let single v ch = defined (AN.Single_node (v, ch))
 let array vs ch = defined (AN.Array_node (vs, ch))
-let inner i = S.Inner (z i)
+let inner i = U.Inner (S.Inner (z i))
+let undef = U.Undefined
+let piece p o fi = U.Inner (S.Piece ("$l" ^ string_of_int p, z o, fi))
 let leaf n lo hi = ST.Leaf (n, z lo, z hi)
-let branch n lo hi l r = ST.Branch (n, z lo, z hi, l, r)
+let branch n lo hi l r = ST.Branch (Lazy.from_val n, z lo, z hi, l, r)
 let key k = "$l" ^ string_of_int (k + 1)
 let ptr p o = V.VPtr ("$l" ^ string_of_int p, z o)
 let x = 16909060 (* 0x01020304 *)
@@ -147,17 +150,17 @@ let cells_of_state ((otr, _) : ST.t) =
   | Some tr -> ST.leaf_cells tr
   | None -> []
 
-let byte_cell b = Some (UN.CSingle (S.CInner (z b)))
-let undef_cells n = List.init n (fun _ -> Some UN.CUndef)
+let byte_cell b = Some (U.CInner (S.CInner (z b)))
+let undef_cells n = List.init n (fun _ -> Some U.CUndefined)
 let x_cells = List.map byte_cell [ 4; 3; 2; 1 ]
 
 let check_cells name expected (s : ST.t) =
   let actual = cells_of_state s in
   let pp =
-    Fmt.(brackets (list ~sep:(any "; ") (option ~none:(any "-") UN.pp_cell)))
+    Fmt.(brackets (list ~sep:(any "; ") (option ~none:(any "-") CN.pp_cell)))
   in
   check name
-    (List.equal (Option.equal UN.equal_cell) expected actual)
+    (List.equal (Option.equal CN.equal_cell) expected actual)
     ~show:(fun () ->
       Fmt.str "  expected: %a@.  actual:   %a" pp expected pp actual)
 
@@ -169,22 +172,23 @@ let shaped_tree_checks () =
   in
   (* alloc8_tree *)
   check_step "ShapedTreeChecks.alloc8_tree"
-    (Some (V.Cout_ok, (Some (leaf u 0 8), Some (z 8)), []))
+    (Some (V.Cout_ok, (Some (leaf (und 8) 0 8), Some (z 8)), []))
     (Some (V.Cout_ok, alloc8, []));
   (* (A) run_A_store_tree, run_A_load *)
   let run_A_store =
     ST.step alloc8 Mutate [ VNat Z.zero; VInt (z x); VString "int32" ]
   in
+  let x_undef = array [ inner x; undef ] Mint32 in
   check_step "ShapedTreeChecks.run_A_store_tree"
     (Some
        ( V.Cout_ok,
-         (Some (branch um 0 8 (leaf xn 0 4) (leaf u 4 8)), Some (z 8)),
+         (Some (branch x_undef 0 8 (leaf xn 0 4) (leaf (und 4) 4 8)), Some (z 8)),
          [] ))
     run_A_store;
   let run_A =
     then_step run_A_store Lookup [ VNat (z 2); VString "int16unsigned" ]
   in
-  let run_A_tree = branch um 0 8 (x_halves 0) (leaf u 4 8) in
+  let run_A_tree = branch x_undef 0 8 (x_halves 0) (leaf (und 4) 4 8) in
   check_step "ShapedTreeChecks.run_A_load"
     (Some (V.Cout_ok, (Some run_A_tree, Some (z 8)), [ VInt (z 258) ]))
     run_A;
@@ -196,8 +200,9 @@ let shaped_tree_checks () =
     (Some
        ( V.Cout_ok,
          ( Some
-             (branch u 0 8 (leaf u 0 2)
-                (branch u 2 8 (leaf u 2 4) (leaf u 4 8))),
+             (branch (und 8) 0 8
+                (leaf (und 2) 0 2)
+                (branch (und 6) 2 8 (leaf (und 2) 2 4) (leaf (und 4) 4 8))),
            Some (z 8) ),
          [ VNull ] ))
     run_B_first;
@@ -205,7 +210,8 @@ let shaped_tree_checks () =
   check_step "ShapedTreeChecks.run_B_tree"
     (Some
        ( V.Cout_ok,
-         (Some (branch u 0 8 (leaf u 0 4) (leaf u 4 8)), Some (z 8)),
+         ( Some (branch (und 8) 0 8 (leaf (und 4) 0 4) (leaf (und 4) 4 8)),
+           Some (z 8) ),
          [ VNull ] ))
     run_B;
   (* (C) run_C_source, run_C_tree *)
@@ -238,7 +244,16 @@ let shaped_tree_checks () =
   (* (E) run_E_tree *)
   let run_E = ST.step alloc8 Mutate [ VNat Z.zero; VUndef; VString "int32" ] in
   check_step "ShapedTreeChecks.run_E_tree"
-    (Some (V.Cout_ok, (Some (leaf u 0 8), Some (z 8)), []))
+    (Some
+       ( V.Cout_ok,
+         ( Some
+             (branch
+                (array [ undef; undef ] Mint32)
+                0 8
+                (leaf (single undef Mint32) 0 4)
+                (leaf (und 4) 4 8)),
+           Some (z 8) ),
+         [] ))
     run_E;
   (* the canonical leaves, one per cell *)
   check_cells "ShapedTreeChecks.alloc8_canon" (undef_cells 8) alloc8;
@@ -264,20 +279,21 @@ let ok_empty mu = (V.Cout_ok, mu, ([] : V.t list))
 let shaped_memory_checks () =
   let run_alloc = SM.step SM.initial SM.alloc [ VInt (z 8) ] in
   check_mem "ShapedMemoryChecks.run_alloc_state"
-    (V.Cout_ok, live (leaf u 0 8) 8, [ ptr 1 0 ])
+    (V.Cout_ok, live (leaf (und 8) 0 8) 8, [ ptr 1 0 ])
     run_alloc;
   let run_store =
     mem_then run_alloc SM.store [ ptr 1 0; VInt (z x); VString "int32" ]
   in
+  let x_undef = array [ inner x; undef ] Mint32 in
   check_mem "ShapedMemoryChecks.run_store_state"
-    (ok_empty (live (branch um 0 8 (leaf xn 0 4) (leaf u 4 8)) 8))
+    (ok_empty (live (branch x_undef 0 8 (leaf xn 0 4) (leaf (und 4) 4 8)) 8))
     run_store;
   let run_load =
     mem_then run_store SM.load [ ptr 1 2; VString "int16unsigned" ]
   in
   check_mem "ShapedMemoryChecks.run_load_state"
     ( V.Cout_ok,
-      live (branch um 0 8 (x_halves 0) (leaf u 4 8)) 8,
+      live (branch x_undef 0 8 (x_halves 0) (leaf (und 4) 4 8)) 8,
       [ VInt (z 258) ] )
     run_load;
   let run_move = mem_then run_load SM.move [ ptr 1 4; ptr 1 0; VInt (z 4) ] in
@@ -288,12 +304,38 @@ let shaped_memory_checks () =
   let run_free = mem_then run_move SM.free [ ptr 1 0 ] in
   let freed = SM.Map.set_entry (key 0) SM.Free.SR SM.initial in
   check_mem "ShapedMemoryChecks.run_free_state" (ok_empty freed) run_free;
+  (* valid_live, valid_freed, valid_unbounded *)
+  let valid_last = [ ptr 1 7; V.VBool false ] in
+  check_mem "ShapedMemoryChecks.valid_live"
+    (V.Cout_ok, live (branch xx 0 8 (x_halves 0) (x_halves 4)) 8, [ VBool true ])
+    (mem_then run_move SM.valid_pointer valid_last);
+  check_mem "ShapedMemoryChecks.valid_freed"
+    (V.Cout_ok, freed, [ VBool false ])
+    (mem_then run_free SM.valid_pointer valid_last);
+  let unbounded =
+    SM.Map.set_entry (key 0)
+      (SM.Free.SL (Some 3, (Some (leaf (und 4) 0 4), None)))
+      SM.initial
+  in
+  check_mem "ShapedMemoryChecks.valid_unbounded (strict)"
+    ( V.Cout_miss,
+      unbounded,
+      [
+        VString "map-lookup miss: sub";
+        VLoc (key 0);
+        VString "free sub: miss";
+        VString "valid: miss";
+      ] )
+    (SM.step unbounded SM.valid_pointer [ ptr 1 4; VBool false ]);
+  check_mem "ShapedMemoryChecks.valid_unbounded (weak)"
+    (V.Cout_ok, unbounded, [ VBool true ])
+    (SM.step unbounded SM.valid_pointer [ ptr 1 4; VBool true ]);
   (* alloc4 *)
   check_step "ShapedMemoryChecks.alloc4"
-    (Some (V.Cout_ok, (Some (leaf u 0 4), Some (z 4)), []))
+    (Some (V.Cout_ok, (Some (leaf (und 4) 0 4), Some (z 4)), []))
     (Option.map (fun s -> (V.Cout_ok, s, [])) (ST.cmm_init [ VInt (z 4) ]));
   (* free_refused *)
-  let partial = live (leaf u 0 4) 8 in
+  let partial = live (leaf (und 4) 0 4) 8 in
   check_mem "ShapedMemoryChecks.free_refused"
     ( V.Cout_miss,
       partial,
@@ -310,12 +352,18 @@ let shaped_memory_checks () =
   let short_x = single (inner 258) Mint16unsigned in
   let f_tree = branch partly 0 4 (leaf not_owned 0 2) (leaf short_x 2 4) in
   let f_stored =
-    (Some (branch um 0 4 (leaf u 0 2) (leaf short_x 2 4)), Some (z 4))
+    ( Some
+        (branch
+           (array [ undef; inner 258 ] Mint16unsigned)
+           0 4
+           (leaf (und 2) 0 2)
+           (leaf short_x 2 4)),
+      Some (z 4) )
   in
   check_step "ShapedMemoryChecks.f_store"
     (Some (V.Cout_ok, f_stored, []))
     (ST.step
-       (Some (leaf u 0 4), Some (z 4))
+       (Some (leaf (und 4) 0 4), Some (z 4))
        Mutate
        [ VNat (z 2); VInt (z 258); VString "int16unsigned" ]);
   let co, s =
@@ -361,7 +409,7 @@ let shaped_memory_checks () =
     | Some _, Some bnd, None -> Z.equal bnd Z.zero
     | _ -> false
   in
-  let whole : SM.Perm.t = (Some 3, (Some (leaf u 0 8), Some (z 8))) in
+  let whole : SM.Perm.t = (Some 3, (Some (leaf (und 8) 0 8), Some (z 8))) in
   check_bool "ShapedMemoryChecks.covers_whole (covered)" true
     (SM.Free.covered whole);
   check_bool "ShapedMemoryChecks.covers_whole (covered_spec)" true
@@ -383,34 +431,37 @@ let ptr_array_checks () =
   (* the section's variables [b] and [o] *)
   let b = "$l7" and o = z 5 in
   let mptr : Chunk.t = Mint64 in
-  let emb n = UN.FromDefined (ZN.FromArray n) in
-  let ptr_node = emb (AN.Single_node (S.Piece (b, o, 0), mptr)) in
-  let int_node = emb (AN.Single_node (S.Inner (z 5), mptr)) in
+  let emb n = CN.FromArray n in
+  let ptr_node = emb (AN.Single_node (U.Inner (S.Piece (b, o, 0)), mptr)) in
+  let int_node = emb (AN.Single_node (U.Inner (S.Inner (z 5)), mptr)) in
   let ptr_int_node =
-    emb (AN.Array_node ([ S.Piece (b, o, 0); S.Inner (z 5) ], mptr))
+    emb
+      (AN.Array_node
+         ([ U.Inner (S.Piece (b, o, 0)); U.Inner (S.Inner (z 5)) ], mptr))
   in
   let frag_array fi len =
     emb
       (AN.Array_node
-         (List.init len (fun k -> S.Piece (b, o, fi + k)), Mint8unsigned))
+         ( List.init len (fun k -> U.Inner (S.Piece (b, o, fi + k))),
+           Mint8unsigned ))
   in
   let show_node e a () =
     Fmt.str "  expected: %a@.  actual:   %a"
-      Fmt.(option ~none:(any "None") UN.pp_node)
+      Fmt.(option ~none:(any "None") CN.pp_node)
       e
-      Fmt.(option ~none:(any "None") UN.pp_node)
+      Fmt.(option ~none:(any "None") CN.pp_node)
       a
   in
   let check_node name e a =
-    check name (Option.equal UN.equal_node e a) ~show:(show_node e a)
+    check name (Option.equal CN.equal_node e a) ~show:(show_node e a)
   in
   let check_pair name e a =
-    let eq (x1, y1) (x2, y2) = UN.equal_node x1 x2 && UN.equal_node y1 y2 in
+    let eq (x1, y1) (x2, y2) = CN.equal_node x1 x2 && CN.equal_node y1 y2 in
     check name (Option.equal eq e a) ~show:(fun () ->
         let pp =
           Fmt.(
             option ~none:(any "None")
-              (pair ~sep:(any ", ") UN.pp_node UN.pp_node))
+              (pair ~sep:(any ", ") CN.pp_node CN.pp_node))
         in
         Fmt.str "  expected: %a@.  actual:   %a" pp e pp a)
   in
@@ -426,29 +477,29 @@ let ptr_array_checks () =
     (Chunk.equal NodeConfig.pointer_chunk mptr) ~show:(fun () ->
       "  the pointer chunk is not Mint64");
   check_node "PtrArrayChecks.store_ptr" (Some ptr_node)
-    (UN.node_store mptr (VPtr (b, o)));
+    (CN.node_store mptr (VPtr (b, o)));
   check_node "PtrArrayChecks.store_int" (Some int_node)
-    (UN.node_store mptr (VInt (z 5)));
+    (CN.node_store mptr (VInt (z 5)));
   check_node "PtrArrayChecks.merge_ptr_int" (Some ptr_int_node)
-    (Some (UN.merge ptr_node Z.zero (z 8) int_node (z 16)));
+    (Some (CN.merge ptr_node Z.zero (z 8) int_node (z 16)));
   check_pair "PtrArrayChecks.split_ptr_int_8"
     (Some (ptr_node, int_node))
-    (UN.split ptr_int_node Z.zero (z 16) (z 8));
+    (CN.split ptr_int_node Z.zero (z 16) (z 8));
   check_val "PtrArrayChecks.load_ptr"
     (Some (VPtr (b, o)))
-    (UN.node_load ptr_node mptr);
+    (CN.node_load ptr_node mptr);
   check_val "PtrArrayChecks.load_int"
     (Some (VInt (z 5)))
-    (UN.node_load int_node mptr);
+    (CN.node_load int_node mptr);
   check_pair "PtrArrayChecks.split_ptr_3"
     (Some (frag_array 0 3, frag_array 3 5))
-    (UN.split ptr_node Z.zero (z 8) (z 3));
-  let cells = UN.node_cells (frag_array 0 3) Z.zero (z 3) in
+    (CN.split ptr_node Z.zero (z 8) (z 3));
+  let cells = CN.node_cells (frag_array 0 3) Z.zero (z 3) in
   let expected_cells =
-    Some (List.init 3 (fun k -> UN.CSingle (S.CFrag (b, o, k))))
+    Some (List.init 3 (fun k -> U.CInner (S.CFrag (b, o, k))))
   in
   check "PtrArrayChecks.frag_array_cells"
-    (Option.equal (List.equal UN.equal_cell) expected_cells cells)
+    (Option.equal (List.equal CN.equal_cell) expected_cells cells)
     ~show:(fun () -> "  the cells differ");
   (* [frag_array_load] is stated for every chunk *)
   List.iter
@@ -456,10 +507,10 @@ let ptr_array_checks () =
       check_val
         (Fmt.str "PtrArrayChecks.frag_array_load (%a)" Chunk.pp ch)
         (Some VNull)
-        (UN.node_load (frag_array 0 3) ch))
+        (CN.node_load (frag_array 0 3) ch))
     [ Mint8signed; Mint8unsigned; Mint16signed; Mint16unsigned; Mint32; Mint64 ];
   check_node "PtrArrayChecks.rejoin_ptr" (Some ptr_node)
-    (Some (UN.merge (frag_array 0 3) Z.zero (z 3) (frag_array 3 5) (z 8)))
+    (Some (CN.merge (frag_array 0 3) Z.zero (z 3) (frag_array 3 5) (z 8)))
 
 (* ------------------------------------------------------------------ *)
 (* Runs computed in Rocq                                              *)
@@ -488,19 +539,18 @@ let check_run name acts (co, outs) e0 e1 =
 let sl ?(level = 3) tr bnd : SM.Free.t =
   SM.Free.SL (Some level, (tr, Some (z bnd)))
 
-let undef_block n = sl (Some (leaf u 0 n)) n
+let undef_block n = sl (Some (leaf (und n) 0 n)) n
 let fresh8 = undef_block 8
 let vs s = V.VString s
-let pnode p o = single (S.Piece ("$l" ^ string_of_int p, z o, 0)) Mint64
+let pnode p o = single (piece p o 0) Mint64
 
 let frag_bytes p o fi len =
-  array
-    (List.init len (fun k -> S.Piece ("$l" ^ string_of_int p, z o, fi + k)))
-    Mint8unsigned
+  array (List.init len (fun k -> piece p o (fi + k))) Mint8unsigned
 
-let frag_byte p o fi =
-  single (S.Piece ("$l" ^ string_of_int p, z o, fi)) Mint8unsigned
+let frag_byte p o fi = single (piece p o fi) Mint8unsigned
 
+(* a pointer beside four undefined bytes, merged at the pointer chunk *)
+let ptr_undef p o = array [ piece p o 0; undef ] Mint64
 let lift_err k rest = vs "map-lookup err: sub" :: VLoc (key k) :: rest
 let lift_miss k rest = vs "map-lookup miss: sub" :: VLoc (key k) :: rest
 
@@ -514,7 +564,12 @@ let rocq_runs () =
     ]
   in
   let e1_block =
-    sl (Some (branch um 0 16 (leaf (pnode 2 4) 0 8) (leaf u 8 16))) 16
+    sl
+      (Some
+         (branch (ptr_undef 2 4) 0 16
+            (leaf (pnode 2 4) 0 8)
+            (leaf (und 8) 8 16)))
+      16
   in
   (* [0]-[3]: a pointer stored at int64, read whole, at a byte, at int32 *)
   check_run "ConcExtra [0] a pointer stored at int64" e1 (V.Cout_ok, [])
@@ -528,13 +583,13 @@ let rocq_runs () =
     (V.Cout_ok, [ VNull ])
     (sl
        (Some
-          (branch um 0 16
+          (branch (ptr_undef 2 4) 0 16
              (branch (pnode 2 4) 0 8
                 (leaf (frag_byte 2 4 0) 0 1)
                 (branch (frag_bytes 2 4 1 7) 1 8
                    (leaf (frag_byte 2 4 1) 1 2)
                    (leaf (frag_bytes 2 4 2 6) 2 8)))
-             (leaf u 8 16)))
+             (leaf (und 8) 8 16)))
        16)
     fresh8;
   check_run "ConcExtra [3] its upper half at int32"
@@ -542,17 +597,15 @@ let rocq_runs () =
     (V.Cout_ok, [ VNull ])
     (sl
        (Some
-          (branch um 0 16
+          (branch (ptr_undef 2 4) 0 16
              (branch (pnode 2 4) 0 8
                 (leaf (frag_bytes 2 4 0 4) 0 4)
                 (leaf (frag_bytes 2 4 4 4) 4 8))
-             (leaf u 8 16)))
+             (leaf (und 8) 8 16)))
        16)
     fresh8;
   (* [4]-[7]: the pointer moved whole, then in two pieces *)
-  let two_ptrs =
-    array [ S.Piece ("$l2", z 4, 0); S.Piece ("$l2", z 4, 0) ] Mint64
-  in
+  let two_ptrs = array [ piece 2 4 0; piece 2 4 0 ] Mint64 in
   let moved_whole =
     sl
       (Some
@@ -593,7 +646,7 @@ let rocq_runs () =
   let e3 =
     [ (alloc, [ V.VInt (z 8) ]); (drop_perm, [ ptr 1 0; VNat Z.one ]) ]
   in
-  let dropped = sl ~level:1 (Some (leaf u 0 8)) 8 in
+  let dropped = sl ~level:1 (Some (leaf (und 8) 0 8)) 8 in
   check_run "ConcExtra [8] dropped to 1" e3 (V.Cout_ok, []) dropped
     SM.Free.SZERO;
   check_run "ConcExtra [9] a store under level 2"
@@ -603,7 +656,9 @@ let rocq_runs () =
   check_run "ConcExtra [10] a load at level 1"
     (e3 @ [ (load, [ ptr 1 0; vs "int32" ]) ])
     (V.Cout_ok, [ VNull ])
-    (sl ~level:1 (Some (branch u 0 8 (leaf u 0 4) (leaf u 4 8))) 8)
+    (sl ~level:1
+       (Some (branch (und 8) 0 8 (leaf (und 4) 0 4) (leaf (und 4) 4 8)))
+       8)
     SM.Free.SZERO;
   check_run "ConcExtra [11] a free under level 3"
     (e3 @ [ (free, [ ptr 1 0 ]) ])
@@ -712,13 +767,25 @@ let rocq_runs () =
     (V.Cout_ok, [])
     (sl
        (Some
-          (branch um 0 4 (leaf u 0 2)
+          (branch
+             (array [ undef; undef; inner 3; inner 4 ] Mint8unsigned)
+             0 4
+             (leaf (single undef Mint16signed) 0 2)
              (branch (bytes [ 3; 4 ]) 2 4 (leaf (b 3) 2 3) (leaf (b 4) 3 4))))
        4)
     SM.Free.SZERO;
   check_run "ConcExtra [32] a pointer stored at int32"
     [ (alloc, [ VInt (z 8) ]); (store, [ ptr 1 0; ptr 1 0; vs "int32" ]) ]
-    (V.Cout_ok, []) fresh8 SM.Free.SZERO;
+    (V.Cout_ok, [])
+    (sl
+       (Some
+          (branch
+             (array [ undef; undef ] Mint32)
+             0 8
+             (leaf (single undef Mint32) 0 4)
+             (leaf (und 4) 4 8)))
+       8)
+    SM.Free.SZERO;
   check_run "ConcExtra [33] 300 at int8signed, read at int8unsigned"
     [
       (alloc, [ VInt (z 8) ]);
@@ -728,9 +795,11 @@ let rocq_runs () =
     (V.Cout_ok, [ VInt (z 44) ])
     (sl
        (Some
-          (branch um 0 8
+          (branch
+             (array (inner 44 :: List.init 7 (fun _ -> undef)) Mint8signed)
+             0 8
              (leaf (single (inner 44) Mint8signed) 0 1)
-             (leaf u 1 8)))
+             (leaf (und 7) 1 8)))
        8)
     SM.Free.SZERO;
   check_run "ConcExtra [34] -1 at int32, read at int16unsigned"
@@ -742,13 +811,15 @@ let rocq_runs () =
     (V.Cout_ok, [ VInt (z 65535) ])
     (sl
        (Some
-          (branch um 0 8
+          (branch
+             (array [ inner (-1); undef ] Mint32)
+             0 8
              (branch
                 (single (inner (-1)) Mint32)
                 0 4
                 (leaf (bytes [ 255; 255 ]) 0 2)
                 (leaf (bytes [ 255; 255 ]) 2 4))
-             (leaf u 4 8)))
+             (leaf (und 4) 4 8)))
        8)
     SM.Free.SZERO
 
@@ -762,9 +833,9 @@ let float_checks () =
     if Chunk.equal ch f32 then V.VSingle f else V.VFloat f
   in
   let other (ch : Chunk.t) = if Chunk.equal ch f32 then f64 else f32 in
-  let emb n = UN.FromDefined (ZN.FromArray n) in
+  let emb n = CN.FromArray n in
   let check_load name n ch expected =
-    let actual = UN.node_load n ch in
+    let actual = CN.node_load n ch in
     check name (Option.equal V.equal (Some expected) actual) ~show:(fun () ->
         Fmt.str "  expected: %a@.  actual:   %a" V.pp expected
           Fmt.(option ~none:(any "None") V.pp)
@@ -777,10 +848,10 @@ let float_checks () =
       let zero_bytes = List.init w (fun _ -> inner 0) in
       check_load
         (name "a float stored at its chunk")
-        (UN.Float_node (ch, 2.5))
+        (emb (AN.Single_node (U.Float 2.5, ch)))
         ch (fval ch 2.5);
-      check_load (name "a zeros node")
-        (UN.FromDefined (ZN.Zeros (z w)))
+      check_load (name "a run of zeros")
+        (CN.Compact (U.UZeros, z w))
         ch (fval ch 0.);
       check_load (name "zero bytes")
         (emb (AN.Array_node (zero_bytes, Mint8unsigned)))
@@ -804,19 +875,26 @@ let float_checks () =
       check_load
         (name "pieces of a pointer")
         (emb
-           (AN.Array_node
-              (List.init w (fun k -> S.Piece ("$l2", z 0, k)), Mint8unsigned)))
+           (AN.Array_node (List.init w (fun k -> piece 2 0 k), Mint8unsigned)))
         ch VNull;
       check_load
-        (name "a summary of undefined bytes beside others")
-        (UN.Undefined_node UN.UndefMixed) ch VNull;
+        (name "a run of undefined")
+        (CN.Compact (U.UUndef, z w))
+        ch VNull;
+      check_load
+        (name "an undefined byte among zero bytes")
+        (emb
+           (AN.Array_node
+              ( List.mapi (fun k b -> if k = 2 then undef else b) zero_bytes,
+                Mint8unsigned )))
+        ch VNull;
       check_load
         (name "a float at the other chunk")
-        (UN.Float_node (other ch, 0.))
+        (emb (AN.Single_node (U.Float 0., other ch)))
         ch VNull)
     [ f32; f64 ];
   check_load "float load at float64: a whole pointer"
-    (emb (AN.Single_node (S.Piece ("$l2", z 0, 0), Mint64)))
+    (emb (AN.Single_node (piece 2 0 0, Mint64)))
     f64 VNull;
   (* the same through the memory's step: zero bytes however they were stored *)
   let check_last name acts expected =
@@ -889,7 +967,80 @@ let float_checks () =
     VNull;
   check_last "float run: a float at float64, read back"
     [ alloc8; st 1 0 "float64" (VFloat 2.5); ld 0 "float64" ]
-    (VFloat 2.5)
+    (VFloat 2.5);
+  check_last "float run: a float at float32 beside an int, read back"
+    [
+      alloc8;
+      st 1 0 "float32" (VSingle 2.5);
+      st 1 4 "int32" (VInt (z 7));
+      ld 0 "float32";
+    ]
+    (VSingle 2.5);
+  check_last "float run: two floats at float32, the second read back"
+    [
+      alloc8;
+      st 1 0 "float32" (VSingle 1.5);
+      st 1 4 "float32" (VSingle 2.5);
+      ld 4 "float32";
+    ]
+    (VSingle 2.5)
+
+(* ------------------------------------------------------------------ *)
+(* A branch's node, read without computing it                        *)
+(* ------------------------------------------------------------------ *)
+
+(* Each kind of node a child can hold: the unit, partial ownership, runs of
+   either member, an array, a branch whose node is not yet computed, and a
+   branch kept above a cut run. Built afresh for each question, so that the
+   suspended node is still suspended when it is asked about. *)
+let node_samples () =
+  [
+    leaf not_owned 0 2;
+    branch partly 0 2 (leaf not_owned 0 1) (leaf (und 1) 1 2);
+    leaf (und 2) 0 2;
+    leaf (Owned (CN.Compact (U.UZeros, z 2))) 0 2;
+    leaf (bytes [ 1; 2 ]) 0 2;
+    ST.of_children_s (leaf (bytes [ 1 ]) 0 1) (leaf (und 1) 1 2);
+    ST.with_children (leaf (und 2) 0 2) (leaf (und 1) 0 1) (leaf (und 1) 1 2);
+  ]
+
+let lazy_node_checks () =
+  let n = List.length (node_samples ()) in
+  let pairs =
+    List.concat_map
+      (fun i -> List.init n (fun j -> (i, j)))
+      (List.init n Fun.id)
+  in
+  check_bool "lazy node: a fresh merge of two owned arrays is not computed"
+    false
+    (match List.nth (node_samples ()) 5 with
+    | ST.Branch (nd, _, _, _, _) -> Lazy.is_val nd
+    | ST.Leaf _ -> true);
+  check_bool "lazy node: of_children_s's fold test is folds (merged l r)" true
+    (List.for_all
+       (fun (i, j) ->
+         let l = List.nth (node_samples ()) i in
+         let r = List.nth (node_samples ()) j in
+         let asked = ST.merge_folds l r in
+         Bool.equal asked (folds (ST.merged l r)))
+       pairs);
+  check_bool "lazy node: merged_s is merged" true
+    (List.for_all
+       (fun (i, j) ->
+         let l = List.nth (node_samples ()) i in
+         let r = List.nth (node_samples ()) j in
+         let held = ST.merged_s l r in
+         equal_tnode (Lazy.force held) (ST.merged l r))
+       pairs);
+  check_bool "lazy node: owned_tree and tree_is_unit read the node's answer"
+    true
+    (List.for_all
+       (fun i ->
+         let t = List.nth (node_samples ()) i in
+         let o = ST.owned_tree t and u = ST.tree_is_unit t in
+         Bool.equal o (ST.owned (ST.content t))
+         && Bool.equal u (ST.is_unit (ST.content t)))
+       (List.init n Fun.id))
 
 let () =
   shaped_tree_checks ();
@@ -897,5 +1048,6 @@ let () =
   ptr_array_checks ();
   rocq_runs ();
   float_checks ();
+  lazy_node_checks ();
   Fmt.pr "%d checks, %d failures@." !checks !failures;
   if !failures > 0 then exit 1

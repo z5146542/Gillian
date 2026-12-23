@@ -6,7 +6,7 @@
     [(signed, log2 size)] ([CC_Node_Config.chunk]): [Mint8signed] is
     [(true, 0)], [Mint8unsigned] [(false, 0)], [Mint16signed] [(true, 1)],
     [Mint16unsigned] [(false, 1)], [Mint32] [(true, 2)], [Mint64] [(true, 3)].
-    The port adds the float chunks, whose single is its own ([UndefinedNode]),
+    The port adds the float chunks, whose value is its own ([UndefinedSingle]),
     and reads [ptr] as [Mint64], as its symbolic memory does
     ([ByteArith.norm_chunk]). *)
 

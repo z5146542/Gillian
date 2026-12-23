@@ -243,9 +243,31 @@ let () =
   miss "perm, not held" "mem_perm" cells [ a ];
   (* a resource of another kind *)
   not_fixable "zeros over a value" "mem_zeros" cells [ a; i 0; i 4 ];
-  not_fixable "array over undefined bytes" "mem_array" full array;
-  not_fixable "single over undefined bytes" "mem_single" full
-    [ a; i 4; s "int32" ];
+  (* undefined bytes are read as undefined values, not refused *)
+  let read label name st ins =
+    match run (M.consume ~core_pred:name st ins) with
+    | [ Ok (_, outs) ] -> Some outs
+    | l ->
+        check
+          (Fmt.str "%s: one success, not %d branches" label (List.length l))
+          false;
+        None
+  in
+  (match
+     read "array over a value and undefined bytes" "mem_array" full array
+   with
+  | Some [ xs ] ->
+      check
+        "array over a value and undefined bytes: its second element is \
+         undefined"
+        (Expr.equal
+           (Engine.Reduction.reduce_lexpr (Expr.list_nth xs 1))
+           (Expr.Lit Undefined))
+  | Some _ | None ->
+      check "array over a value and undefined bytes: one list" false);
+  check "single over undefined bytes: undefined"
+    (read "single over undefined bytes" "mem_single" full [ a; i 4; s "int32" ]
+    = Some [ Expr.Lit Undefined ]);
   not_fixable "hole across a value" "mem_hole" full [ a; i 2; i 6 ];
   not_fixable "freed on a live block" "mem_freed" cells [ a ];
   (* an empty window: the resource is false, so it is never held *)

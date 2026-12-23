@@ -19,15 +19,10 @@ typedef struct vector_s Vector;
     
         p -m> struct vector_s { long(#size); long(cap); #buffer } *
         (0 <# cap) * (#size <=# cap) *
-        MALLOCED(#buffer, cap * 4) *
-        ARRAY(#buffer, int, #size, alpha) * (len alpha == #size) *
-        UNDEFS(#buffer p+ (#size * 4), (cap - #size) * 4);
-
-        p -m> struct vector_s { long(#size); long(cap); #buffer } *
-        (0 <# cap) * (#size <=# cap) *
-        MALLOCED(#buffer, cap * 4) *
-        ARRAY(#buffer, int, #size, alpha) * (len alpha == #size) *
-        ZEROS(#buffer p+ (#size * 4), (cap - #size) * 4)
+        MARRAY(#buffer, int, cap, #raw_content) *
+        (len #raw_content == cap) *
+        (#raw_content == (alpha @ #rest)) *
+        (len alpha == #size)
         
     }
 */

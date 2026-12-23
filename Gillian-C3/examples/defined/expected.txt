@@ -1,0 +1,104 @@
+# What gillian-c3 gives on each program of this directory, and on the two
+# checks of examples/verification/ that state ints_in. scripts/testDefined.sh
+# compares each run with these lines.
+#
+# A program verified, per procedure:
+#   program verify procedure paths rocq [known]
+# paths: one letter per path, in the order the engine reports them, s for a
+# success and f for a failure; rocq: whether the Rocq proves the procedure's
+# specification or refutes it; known: a known failure, a specification the
+# Rocq proves that a path here fails. What the Rocq gives, here and in each
+# program's comment, is read off the model's rules by hand: no program of this
+# directory is checked in the Rocq.
+#
+# A program of bi-abduction, at --bi-unroll 1, per procedure and per run:
+#   program act procedure tests success-specifications bug-specifications
+#   program act STACK: stack
+
+# The order of produces: a load from an array whose list a specification states
+# defined, the fact paired, or not paired and produced after or before the
+# array, in a precondition or a callee's postcondition; and with no fact.
+paired.c verify rd ss proves
+after.c verify rd ss proves
+before.c verify rd ss proves
+post_paired.c verify rd ss proves
+post_unpaired.c verify rd ss proves
+nofact.c verify rd sfsf refutes
+
+# A callee that gives the bytes back plain, paired, or with no fact; in two
+# parts; and an element stated a byte with no fact.
+gb_plain.c verify give s proves
+gb_plain.c verify use ss proves
+gb_paired.c verify give s proves
+gb_paired.c verify use ss proves
+gb_nofact.c verify give s proves
+gb_nofact.c verify use ff refutes
+cat_part.c verify take s proves
+cat_part.c verify use s proves
+cat_part.c verify use2 s proves
+cat_nofact.c verify take s proves
+cat_nofact.c verify use f refutes
+cat_nofact.c verify use2 s proves
+noread_sym.c verify first f refutes
+
+# The fact beside a predicate, by entailment, in predicates and lemmas.
+drop_def.c verify f s proves
+entail_def.c verify f s proves
+fold_def.c verify f s proves
+fold_undef.c verify f f refutes
+lemma_def.c verify f s proves
+outside_def.c verify f s proves
+pred_auto_def.c verify f s proves
+pred_unfold_def.c verify f s proves
+
+# Split, store, copy, merge and loads of a defined array; arrays not stated
+# defined given back defined.
+split_def.c verify f s proves
+store_def.c verify f s proves
+store_byte_sym_def.c verify f s proves
+undef_tail_def.c verify f s proves
+copy_def.c verify f s proves
+merge_d_def.c verify f s proves
+merge_z_def.c verify f s proves
+merge_u_plain.c verify f s proves
+merge_u_def.c verify f f refutes
+give_bytes_lit.c verify f s proves
+give_undef_lit.c verify f f refutes
+give_undef_sym.c verify f f refutes
+narrow_def.c verify f s proves
+sum_def.c verify f s proves
+sum_def_lit.c verify f s proves
+
+# Lists decided through the path condition's equalities.
+less_def.c verify g s proves
+eq_chain.c verify g s proves
+eq_two.c verify g s proves
+eq_part.c verify g s proves
+slices_eq.c verify g s proves
+
+# The known failures.
+readback_def.c verify rd s proves
+readback_def.c verify f f proves known
+range_meet.c verify g f proves known
+
+# The two checks of the verification suite.
+../verification/checks/byte_is_a_byte.c verify keep s proves
+../verification/checks/first_byte.c verify first ss proves
+
+# Bi-abduction: four bytes copied, so that the source's fix is an array of any
+# content, a byte read, and the bytes asserted defined, or not.
+biab_ret_nofact.c act g 4 2 7
+biab_ret_nofact.c act STACK: CompCertNoGlobals
+biab_ret_paired.c act g 4 2 7
+biab_ret_paired.c act STACK: CompCertNoGlobals
+biab_ret_unpaired.c act g 4 2 7
+biab_ret_unpaired.c act STACK: CompCertNoGlobals
+biab_if_nofact.c act g 4 0 7
+biab_if_nofact.c act STACK: CompCertNoGlobals
+biab_if_paired.c act g 4 0 7
+biab_if_paired.c act STACK: CompCertNoGlobals
+biab_if_unpaired.c act g 4 0 7
+biab_if_unpaired.c act STACK: CompCertNoGlobals
+biab_need_call.c act call 4 0 2
+biab_need_call.c act need 4 2 4
+biab_need_call.c act STACK: CompCertNoGlobals

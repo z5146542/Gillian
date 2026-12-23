@@ -7,8 +7,8 @@
       by its location's name ([PMap.ALocImpl]), as Gillian-C's heap does, and
       asks the solver nothing: a block held under another name is not found, and
       an alias between two locations is not explored. CSE's map takes the key
-      the path implies ([SE_sub_impl]); here a location is resolved by
-      entailment before the map is reached ([resolve_location]).
+      the path implies ([SE_sub_impl]); here a location is resolved against the
+      path before the map is reached ([resolve_location]).
     - Allocation is an added action rather than the map's own: CSE's allocation
       branches on whether the size is zero ([BlockTree.v] [sinit_rel]), which
       the map's [instantiate] cannot do. It takes a fresh abstract location; CSE
@@ -33,6 +33,8 @@
 
 open Gil_syntax
 open Monadic
+module Delayed = Fast.Delayed
+module Ppx_sat_runtime = Fast.Ppx_sat_runtime
 module DR = Delayed_result
 module SS = Gillian.Utils.Containers.SS
 module Combinators = Gillian.Combinators
@@ -176,7 +178,7 @@ struct
 
   module Addition = struct
     type t = Map.t
-    type action = Alloc | Alloc_global | Move
+    type action = Alloc | Alloc_global | Move | No_level_drop_perm
 
     type err_t =
       | Map_err of Map.err_t
@@ -185,6 +187,9 @@ struct
               is 0 *)
       | Alloc_global_held of Expr.t
           (** an abort: the location a global is allocated at is held *)
+      | No_level of string
+          (** an abort: [dropperm] where the entry has none
+              ([FreeOverride.no_level]) *)
       | Move_args of Expr.t list  (** an error ([ME_err_args]) *)
       | Move_load of {
           loc : Expr.t;
@@ -210,7 +215,7 @@ struct
     [@@deriving show, yojson]
 
     let rec is_abort = function
-      | Alloc_args _ | Alloc_global_held _ -> true
+      | Alloc_args _ | Alloc_global_held _ | No_level _ -> true
       | Move_load { err; _ } | Move_store { err; _ } ->
           E.classify err = Sigs.Abort
       | With_index { err; _ } -> is_abort err
@@ -223,25 +228,30 @@ struct
         (Move, [ "dst_loc"; "dst_ofs"; "src_loc"; "src_ofs"; "size" ], []);
       ]
 
+    (* [dropperm] is the front end's, named whatever the entry; the map's own
+       is looked up first ([ActionAdder]), so this one is reached only where
+       the entry has none, and refuses. It is not listed: it is no action of
+       the stack's. *)
     let action_from_str = function
       | "alloc" -> Some Alloc
       | "allocglobal" -> Some Alloc_global
       | "move" -> Some Move
+      | "dropperm" -> Some No_level_drop_perm
       | _ -> None
 
     let action_to_str = function
       | Alloc -> "alloc"
       | Alloc_global -> "allocglobal"
       | Move -> "move"
+      | No_level_drop_perm -> "dropperm"
 
     let map_get s loc = DR.map_error (Map.get s loc) (fun e -> Map_err e)
 
-    (* [ShapedMemory.v] [map_step_at]'s [act_new] at a fresh location: the
-       block at level 3 ([PermissionLayer.v] [cmm_init]) *)
+    (* [ShapedMemory.v] [map_step_at]'s [act_new] at a fresh location *)
     let alloc_size s size =
       let open Delayed.Syntax in
       let* size = wrap size in
-      let* entry = E.alloc ~level:PermLayer.lvl_freeable ~size in
+      let* entry = E.alloc ~size in
       let* idx = PMap.LocationIndex.make_fresh () in
       DR.ok (Map.set ~idx ~idx':idx entry s, [ idx ])
 
@@ -305,13 +315,15 @@ struct
         (match a with
         | Alloc -> exec_alloc s args
         | Alloc_global -> exec_alloc_global s args
-        | Move -> exec_move s args)
+        | Move -> exec_move s args
+        | No_level_drop_perm ->
+            DR.error (No_level (FreeOverride.no_level "dropperm")))
 
     let rec can_fix = function
       | Map_err e | Block_action e -> Map.can_fix e
       | Move_load { err; _ } | Move_store { err; _ } -> E.can_fix err
       | With_index { err; _ } -> can_fix err
-      | Alloc_args _ | Alloc_global_held _ | Move_args _ -> false
+      | Alloc_args _ | Alloc_global_held _ | Move_args _ | No_level _ -> false
 
     let lift_fixes loc =
       Fix.map_corepred (fun (p, ins, outs) ->
@@ -327,14 +339,15 @@ struct
           lift_fixes loc
             (E.window_fixes err ~lo:ofs ~hi:Expr.Infix.(ofs + size))
       | With_index { err; _ } -> get_fixes err
-      | Alloc_args _ | Alloc_global_held _ | Move_args _ -> []
+      | Alloc_args _ | Alloc_global_held _ | Move_args _ | No_level _ -> []
 
     let rec get_recovery_tactic s = function
       | Map_err e | Block_action e -> Map.get_recovery_tactic s e
       | Move_load { loc; _ } | Move_store { loc; _ } ->
           Recovery_tactic.try_unfold [ loc ]
       | With_index { err; _ } -> get_recovery_tactic s err
-      | Alloc_args _ | Alloc_global_held _ | Move_args _ -> Recovery_tactic.none
+      | Alloc_args _ | Alloc_global_held _ | Move_args _ | No_level _ ->
+          Recovery_tactic.none
   end
 
   include Combinators.ActionAdder.Make (Addition) (Map)
@@ -352,7 +365,7 @@ struct
 
   (** The facts a fix of [err] carries beside its resources ([get_fixes]).
       - Where the index the failed action handed the map is not the location the
-        fix's resources name, the two are equal ([BiAbductionInstance.v]
+        fix's resources name, the two are equal ([BiAbductionFixes.v]
         [block_ptr]: [k(base e) = k(e)]). The map takes a fresh location for an
         index the path does not resolve, and the path learns that the two are
         equal; the anti-frame, from which the precondition is made, receives
@@ -427,15 +440,28 @@ struct
         | AddedAct _, _, _ -> true)
       (list_actions ())
 
-  (* A function's block: one undefined byte at level 0. Its allocation does not
-     branch, since its size is a literal. *)
+  (* A function's block: one undefined byte, allocated, then dropped to level 0
+     by the entry's [dropperm]. Neither branches, since the size and the levels
+     are literals. Where the entry has no [dropperm], the refusal raises, as
+     building the initial memory has no branch to end. *)
   let function_block () =
+    let open Delayed.Syntax in
+    let drop =
+      match E.action_from_str "dropperm" with
+      | Some a -> a
+      | None -> failwith (FreeOverride.no_level "dropperm")
+    in
     let branches =
       Delayed.resolve ~curr_pc:(Pc.init ())
-        (E.alloc ~level:PermLayer.lvl_nonempty ~size:Expr.one_i)
+        (let* entry = E.alloc ~size:Expr.one_i in
+         E.execute_action drop entry [ Expr.int PermLayer.lvl_nonempty ])
     in
     match branches with
-    | [ b ] -> Branch.value b
+    | [ b ] -> (
+        match Branch.value b with
+        | Ok (entry, []) -> entry
+        | Ok _ | Error _ ->
+            failwith "CseMemory: a function's block did not drop")
     | _ -> failwith "CseMemory: a function's block did not allocate"
 
   let empty () =
@@ -493,17 +519,33 @@ struct
       ([Delayed.resolve_loc]). Where that fails, the map's index check and the
       value reader take a fresh location, which Gillian takes to differ from
       every other ([MyUtils.get_loc], [MonadicSVal.of_gil_expr]). A location
-      that the path proves equal to a known one by other means, such as two
-      descriptions of one pointer related through list equalities, would then be
-      a second location, and the path false. So a location is first resolved
-      here, by entailment, against the locations the map holds and the path
-      names. The fresh location is left for what the path does not decide. Only
-      an entailed equality is used, so no state is added or dropped. *)
+      that the path makes equal to a known one by other means would then be a
+      second location, and the path false. So [resolve_location] tries three
+      steps in turn, and leaves the fresh location for what none of them
+      decides:
+      - [Delayed.resolve_loc], which reads the path's top-level equalities.
+      - The conjuncts of the path's formulas ([stated_location]). An equality of
+        two pointer values, the list of [l] and an offset with the list of a
+        location and an offset, is reduced to one formula, a conjunction, and
+        its conjunct [l == location] is not a top-level equality. Reading it
+        asks the solver nothing.
+      - Entailment, against the locations the map holds and the path names. This
+        finds a location that the path fixes only through other facts, such as
+        two descriptions of one pointer related through list equalities.
+
+      Each step uses an equality the path entails, so no state is added or
+      dropped.
+
+      Only the locations connected to the expression are asked about. The
+      formulas of the path that share a logical variable or a location name with
+      the expression, or with a formula already reached, are its part of the
+      path; the rest shares no symbol with it. On a consistent path, a location
+      that shares no symbol with that part is constrained only by the rest,
+      which leaves the expression free, so the path cannot entail that the two
+      are equal ([connected_symbols], [connected]). *)
 
   (* The map's keys and the locations the path condition names. *)
-  let known_locations s : Expr.t list Delayed.t =
-    let open Delayed.Syntax in
-    let+ pc = Delayed.leak_pc_copy () in
+  let known_locations s (pc : Engine.Gpc.t) : Expr.t list =
     let add_locations acc f =
       let acc = SS.fold (fun a acc -> Expr.ALoc a :: acc) (Expr.alocs f) acc in
       SS.fold (fun l acc -> Expr.Lit (Loc l) :: acc) (Expr.clocs f) acc
@@ -511,6 +553,55 @@ struct
     let named = Engine.PFS.fold_left add_locations [] pc.Engine.Gpc.pfs in
     let keys = Entries.fold (fun k _ acc -> k :: acc) s [] in
     List.sort_uniq Expr.compare (keys @ named)
+
+  (* A location the path states equal to [e]: the first conjunct of its
+     formulas, each formula's [And] flattened, that is [e == l] or [l == e]
+     with [l] an abstract location or a location literal. *)
+  let stated_location (pc : Engine.Gpc.t) (e : Expr.t) : Expr.t option =
+    let rec conjuncts = function
+      | Expr.BinOp (a, And, b) -> conjuncts a @ conjuncts b
+      | f -> [ f ]
+    in
+    let location = function
+      | (Expr.ALoc _ | Expr.Lit (Loc _)) as l -> Some l
+      | _ -> None
+    in
+    let stated = function
+      | Expr.BinOp (a, Equal, b) when Expr.equal a e -> location b
+      | Expr.BinOp (a, Equal, b) when Expr.equal b e -> location a
+      | _ -> None
+    in
+    Engine.PFS.fold_left
+      (fun found f ->
+        match found with
+        | Some _ -> found
+        | None -> List.find_map stated (conjuncts f))
+      None pc.Engine.Gpc.pfs
+
+  (* A formula's symbols: its logical variables and the locations it names. *)
+  let symbols_of (f : Expr.t) : SS.t =
+    SS.union (Expr.lvars f) (SS.union (Expr.alocs f) (Expr.clocs f))
+
+  (* The symbols of [e] and of the formulas of the path connected to it: those
+     that share a symbol with [e] or with a formula already reached. *)
+  let connected_symbols (pc : Engine.Gpc.t) (e : Expr.t) : SS.t =
+    let formulas =
+      Engine.PFS.fold_left
+        (fun acc f -> symbols_of f :: acc)
+        [] pc.Engine.Gpc.pfs
+    in
+    let rec grow reached rest =
+      match List.partition (fun f -> not (SS.disjoint f reached)) rest with
+      | [], _ -> reached
+      | joined, rest -> grow (List.fold_left SS.union reached joined) rest
+    in
+    grow (symbols_of e) formulas
+
+  (* A candidate the path may entail equal to the expression: one with no
+     symbol, or one sharing a symbol with the expression's part of the path. *)
+  let connected (reached : SS.t) (k : Expr.t) : bool =
+    let ks = symbols_of k in
+    SS.is_empty ks || not (SS.disjoint ks reached)
 
   let resolve_location s (e : Expr.t) : Expr.t Delayed.t =
     let open Delayed.Syntax in
@@ -520,15 +611,23 @@ struct
         let* resolved = Delayed.resolve_loc e in
         match resolved with
         | Some l -> Delayed.return (Expr.loc_from_loc_name l)
-        | None ->
-            let* candidates = known_locations s in
-            let rec first = function
-              | [] -> Delayed.return e
-              | k :: rest ->
-                  if%ent Expr.Infix.(e == k) then Delayed.return k
-                  else first rest
-            in
-            first candidates)
+        | None -> (
+            let* pc = Delayed.leak_pc_copy () in
+            match stated_location pc e with
+            | Some l -> Delayed.return l
+            | None ->
+                let candidates =
+                  List.filter
+                    (connected (connected_symbols pc e))
+                    (known_locations s pc)
+                in
+                let rec first = function
+                  | [] -> Delayed.return e
+                  | k :: rest ->
+                      if%ent Expr.Infix.(e == k) then Delayed.return k
+                      else first rest
+                in
+                first candidates))
 
   (* A pointer value's location, resolved as an index is. *)
   let resolve_pointer s (v : Expr.t) : Expr.t Delayed.t =

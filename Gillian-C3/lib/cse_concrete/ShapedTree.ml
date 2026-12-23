@@ -1,27 +1,42 @@
 (** One block as Gillian-C's tree over CSE's nodes ([ShapedTree.v],
-    [Shaped_Block_Tree], at CompCert's configuration with [Undefined_Fold]),
+    [Shaped_Block_Tree], at CompCert's configuration with [Compact_Fold]),
     concretely. Each function follows the Rocq function of its name, which cites
     the line of Gillian-C's [SHeapTree.ml] it mirrors.
 
     The tree keeps its shape: a read cuts leaves and keeps the node above them
     ([with_children]), a write rebuilds the path to the root with
-    [of_children_s], which folds a merged node that is the unit, zeros or
-    undefined. A step that does not succeed leaves the state as it was. *)
+    [of_children_s], which folds a merged node that is the unit or a run of
+    zeros or of undefined. A step that does not succeed leaves the state as it
+    was.
+
+    A branch's node is the Rocq's, computed when it is first read: the merge of
+    two owned children that does not fold is suspended ([merged_s]), so a store
+    costs its path and not the spans of the nodes above it. Whether a merge
+    folds, and whether a node is owned, are read off the children without
+    computing it ([fold_shape], [owned_tree]). *)
 
 open TreeNode
-module UN = UndefinedNode
-module DN = DefinedNode
+module CN = CompactNode
 module NC = NodeConfig
 
 type tree =
   | Leaf of tnode * Z.t * Z.t
-  | Branch of tnode * Z.t * Z.t * tree * tree
+  | Branch of tnode Lazy.t * Z.t * Z.t * tree * tree
+      (** A node not yet computed is the merge of two owned children that does
+          not fold, so it is an owned array ([of_children_s]). *)
 
 (** The tree, if any, and the bound, if one is held ([BlockTree.v] [t]). *)
 type t = tree option * Z.t option
 
+(** The node, computed if it is not yet. *)
 let content = function
-  | Leaf (n, _, _) | Branch (n, _, _, _, _) -> n
+  | Leaf (n, _, _) -> n
+  | Branch (n, _, _, _, _) -> Lazy.force n
+
+(** The node as it is held, computed or not. *)
+let node_s = function
+  | Leaf (n, _, _) -> Lazy.from_val n
+  | Branch (n, _, _, _, _) -> n
 
 let range_lo = function
   | Leaf (_, lo, _) | Branch (_, lo, _, _, _) -> lo
@@ -34,8 +49,9 @@ let rec equal_tree a b =
   | Leaf (n1, lo1, hi1), Leaf (n2, lo2, hi2) ->
       equal_tnode n1 n2 && Z.equal lo1 lo2 && Z.equal hi1 hi2
   | Branch (n1, lo1, hi1, l1, r1), Branch (n2, lo2, hi2, l2, r2) ->
-      equal_tnode n1 n2 && Z.equal lo1 lo2 && Z.equal hi1 hi2
-      && equal_tree l1 l2 && equal_tree r1 r2
+      equal_tnode (Lazy.force n1) (Lazy.force n2)
+      && Z.equal lo1 lo2 && Z.equal hi1 hi2 && equal_tree l1 l2
+      && equal_tree r1 r2
   | _ -> false
 
 let equal (t1, b1) (t2, b2) =
@@ -47,7 +63,7 @@ let rec pp_tree fmt = function
         pp_tnode n
   | Branch (n, lo, hi, l, r) ->
       Fmt.pf fmt "@[<v 2>[%s, %s): %a@,%a@,%a@]" (Z.to_string lo)
-        (Z.to_string hi) pp_tnode n pp_tree l pp_tree r
+        (Z.to_string hi) pp_tnode (Lazy.force n) pp_tree l pp_tree r
 
 let pp fmt ((otr, obnd) : t) =
   let pp_bound fmt = function
@@ -69,6 +85,37 @@ let is_unit n = equal_tnode n unit_node
 (** [owned] *)
 let owned n = towned n
 
+(** {1 A node read without computing it} *)
+
+(** What [of_children_s] needs to know of a node: the unit, a run of one member,
+    or neither ([Compact_Fold.folds]). *)
+type fold_shape = Unit | Run of UndefinedSingle.uniform | Other
+
+let shape_of_tnode = function
+  | NotOwned NotOwnedTotally -> Unit
+  | Owned (CN.Compact (u, _)) -> Run u
+  | NotOwned NotOwnedPartially | Owned (CN.FromArray _) -> Other
+
+(** The shape of a held node: one not yet computed is an owned array, so
+    neither. *)
+let shape_s (n : tnode Lazy.t) =
+  if Lazy.is_val n then shape_of_tnode (Lazy.force n) else Other
+
+(** [fold_shape] *)
+let fold_shape t = shape_s (node_s t)
+
+(** [owned] of a held node: one not yet computed is owned. *)
+let owned_s (n : tnode Lazy.t) = (not (Lazy.is_val n)) || owned (Lazy.force n)
+
+(** [owned (content t)] *)
+let owned_tree t = owned_s (node_s t)
+
+(** [is_unit (content t)] *)
+let tree_is_unit t =
+  match fold_shape t with
+  | Unit -> true
+  | Run _ | Other -> false
+
 (** [unit_leaf]: a leaf holding nothing *)
 let unit_leaf lo hi = Leaf (unit_node, lo, hi)
 
@@ -89,15 +136,33 @@ let strictly_inside x lo hi = Z.lt lo x && Z.lt x hi
 let merged l r =
   tmerge (content l) (range_lo l) (range_hi l) (content r) (range_hi r)
 
-(** [with_children]: the node and the span kept, the children replaced *)
-let with_children t l r = Branch (content t, range_lo t, range_hi t, l, r)
+(** [merged], suspended when both nodes are owned. With an unowned side it is
+    the unit or partial ownership, decided now from the shapes, as [tmerge]
+    gives it. *)
+let merged_s l r : tnode Lazy.t =
+  if owned_tree l && owned_tree r then lazy (merged l r)
+  else
+    match (fold_shape l, fold_shape r) with
+    | Unit, Unit -> Lazy.from_val tunit
+    | _ -> Lazy.from_val (NotOwned NotOwnedPartially)
 
-(** [of_children_s]: the children's merge, and a leaf holding it when it folds
-*)
+(** [folds (merged l r)], read off the children: [tmerge] gives the unit only
+    for two units, and [CN.arr_merge] a run only for two runs of one member. *)
+let merge_folds l r =
+  match (fold_shape l, fold_shape r) with
+  | Unit, Unit -> true
+  | Run u, Run u' -> UndefinedSingle.equal_uniform u u'
+  | _ -> false
+
+(** [with_children]: the node and the span kept, the children replaced *)
+let with_children t l r = Branch (node_s t, range_lo t, range_hi t, l, r)
+
+(** [of_children_s]: the children's merge, and a leaf holding it when it folds.
+    A merge that folds is of units or runs, which cost nothing to merge; any
+    other is suspended ([merged_s]). *)
 let of_children_s l r =
-  let n = merged l r in
-  if folds n then Leaf (n, range_lo l, range_hi r)
-  else Branch (n, range_lo l, range_hi r, l, r)
+  if merge_folds l r then Leaf (merged l r, range_lo l, range_hi r)
+  else Branch (merged_s l r, range_lo l, range_hi r, l, r)
 
 (** [rp_mode]: [with_children] for a read, [of_children_s] for a write *)
 type rp_mode = RP_keep | RP_merge
@@ -183,13 +248,13 @@ let extend_if_needed t lo hi =
   let t_with_left =
     if Z.lt lo (range_lo t) then
       let new_left_tree = unit_leaf lo (range_lo t) in
-      Branch (merged new_left_tree t, lo, range_hi t, new_left_tree, t)
+      Branch (merged_s new_left_tree t, lo, range_hi t, new_left_tree, t)
     else t
   in
   if Z.lt (range_hi t) hi then
     let new_right_tree = unit_leaf (range_hi t) hi in
     Branch
-      ( merged t_with_left new_right_tree,
+      ( merged_s t_with_left new_right_tree,
         range_lo t_with_left,
         hi,
         t_with_left,
@@ -352,18 +417,18 @@ let mutate_step ((otr, obnd) as s : t) (o : Z.t) (v : Val.t) (str : string) :
                 VString str;
               ] )
         in
-        match (otr, UN.node_store ch v) with
+        match (otr, CN.node_store ch v) with
         | None, _ -> miss
         | Some tr, Some n' -> (
             match frame_range RP_merge (store_leaf n') tr o (chunk_hi o ch) with
             | Some (w, tr') ->
-                if owned (content w) then Some (Cout_ok, (Some tr', obnd), [])
+                if owned_tree w then Some (Cout_ok, (Some tr', obnd), [])
                 else miss
             | None -> None)
         | Some tr, None -> (
             match frame_range RP_keep (fun w -> w) tr o (chunk_hi o ch) with
             | Some (w, _) ->
-                if owned (content w) then
+                if owned_tree w then
                   Some (Cout_err, s, [ VString "store err: encode" ])
                 else miss
             | None -> None))
@@ -402,17 +467,16 @@ let cmm_init (vs : Val.t list) : t option =
   | [ VInt i ] ->
       let n = to_nat i in
       if Z.equal n Z.zero then Some (None, Some Z.zero)
-      else Some (Some (Leaf (Owned (UN.init_content n), Z.zero, n)), Some n)
+      else Some (Some (Leaf (Owned (CN.init_content n), Z.zero, n)), Some n)
   | _ -> None
 
-(** A global's block, the port's: [cmm_init] with the defined layer's content, a
-    run of zeros ([DefinedNode.init_content]), as the port's symbolic memory
-    allocates a global ([CseMemory.exec_alloc_global]). *)
+(** A global's block, the port's: [cmm_init] with a run of zeros
+    ([CompactNode.zeros_content]), as the port's symbolic memory allocates a
+    global ([CseMemory.exec_alloc_global]). *)
 let cmm_init_zeroed (n : Z.t) : t =
   let n = to_nat n in
   if Z.equal n Z.zero then (None, Some Z.zero)
-  else
-    (Some (Leaf (Owned (UN.FromDefined (DN.init_content n)), Z.zero, n)), Some n)
+  else (Some (Leaf (Owned (CN.zeros_content n), Z.zero, n)), Some n)
 
 (** {1 The move entry, one side at a time} *)
 
@@ -426,8 +490,9 @@ let root_load_subtree otr lo hi : tree option =
   | None -> None
 
 (** [root_store_subtree]: the destination, framed with the payload realigned to
-    the window, the path rebuilt by [of_children_s] *)
-let root_store_subtree otr lo w : (tnode * tree) option =
+    the window, the path rebuilt by [of_children_s]; the node is the one held,
+    computed or not *)
+let root_store_subtree otr lo w : (tnode Lazy.t * tree) option =
   match otr with
   | Some tr -> (
       match
@@ -436,7 +501,7 @@ let root_store_subtree otr lo w : (tnode * tree) option =
           tr lo
           (Z.add lo (Z.sub (range_hi w) (range_lo w)))
       with
-      | Some (cur, tr') -> Some (content cur, tr')
+      | Some (cur, tr') -> Some (node_s cur, tr')
       | None -> None)
   | None -> None
 
@@ -449,8 +514,7 @@ let load_subtree_step ((otr, obnd) : t) (lo : Z.t) (hi : Z.t) :
     match root_load_subtree otr lo hi with
     | None -> Some (Cout_miss, None)
     | Some w ->
-        if owned (content w) then Some (Cout_ok, Some w)
-        else Some (Cout_miss, None)
+        if owned_tree w then Some (Cout_ok, Some w) else Some (Cout_miss, None)
 
 (** [store_subtree_step] *)
 let store_subtree_step ((otr, obnd) as s : t) (lo : Z.t) (w : tree) :
@@ -461,7 +525,7 @@ let store_subtree_step ((otr, obnd) as s : t) (lo : Z.t) (w : tree) :
     match root_store_subtree otr lo w with
     | None -> (Cout_miss, s)
     | Some (fd, tr') ->
-        if owned fd then (Cout_ok, (Some tr', obnd)) else (Cout_miss, s)
+        if owned_s fd then (Cout_ok, (Some tr', obnd)) else (Cout_miss, s)
 
 (** {1 The gaps a [free] that misses reports} *)
 
@@ -469,9 +533,11 @@ let store_subtree_step ((otr, obnd) as s : t) (lo : Z.t) (w : tree) :
     piece, held or not *)
 let rec tree_pieces t acc : (Z.t * Z.t * bool) list =
   match t with
-  | Branch (NotOwned NotOwnedPartially, _, _, l, r) ->
+  | Branch (n, _, _, l, r)
+    when Lazy.is_val n
+         && equal_tnode (Lazy.force n) (NotOwned NotOwnedPartially) ->
       tree_pieces l (tree_pieces r acc)
-  | _ -> (range_lo t, range_hi t, owned (content t)) :: acc
+  | _ -> (range_lo t, range_hi t, owned_tree t) :: acc
 
 (** [free_piece] *)
 let free_piece lo hi = if Z.lt lo hi then [ (lo, hi, false) ] else []
@@ -512,9 +578,7 @@ let free_gaps ((otr, obnd) : t) : (Z.t * Z.t) list =
 
 (** [tree_covers]: owned at the root over exactly [\[0, bnd)] *)
 let tree_covers tr bnd =
-  owned (content tr)
-  && Z.equal (range_lo tr) Z.zero
-  && Z.equal (range_hi tr) bnd
+  owned_tree tr && Z.equal (range_lo tr) Z.zero && Z.equal (range_hi tr) bnd
 
 (** Whether the block holds a cell at [k] ([BlockView.v] [view_cell] is [Some]):
     the leaf over [k] is owned. *)
@@ -530,10 +594,10 @@ let rec holds_cell t k =
 
 (** The cells of a tree in address order, [None] for an address with none
     ([BlockView.v] [view_cell], read off the leaves). *)
-let rec leaf_cells t : UN.cell option list =
+let rec leaf_cells t : CN.cell option list =
   match t with
   | Leaf (Owned n, lo, hi) -> (
-      match UN.node_cells n lo hi with
+      match CN.node_cells n lo hi with
       | Some cs -> List.map Option.some cs
       | None -> List.init (Z.to_int (Z.sub hi lo)) (fun _ -> None))
   | Leaf (NotOwned _, lo, hi) ->

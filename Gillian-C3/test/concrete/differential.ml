@@ -11,9 +11,9 @@
 open C3gil_lib.Cse_concrete
 module ST = ShapedTree
 module SM = ShapedMemory
-module UN = UndefinedNode
-module ZN = ZeroNode
+module CN = CompactNode
 module AN = ArrayNode
+module U = UndefinedSingle
 module S = PtrSingle
 module V = Val
 open TreeNode
@@ -76,26 +76,26 @@ let svalue = function
   | S.Inner z -> "Inner " ^ zs z
   | S.Piece (b, o, n) -> Printf.sprintf "Piece %s %s %d" (blk b) (zs o) n
 
+let uvalue = function
+  | U.Inner x -> "VInner (" ^ svalue x ^ ")"
+  | U.Undefined -> "VUndefined"
+  | U.Float _ -> failwith "differential: a float value"
+
 let an = function
   | AN.Single_node (v, c) ->
-      Printf.sprintf "single_node (%s, %s)" (svalue v) (chunk c)
+      Printf.sprintf "single_node (%s, %s)" (uvalue v) (chunk c)
   | AN.Array_node (vs, c) ->
       Printf.sprintf "array_node ([%s], %s)"
-        (String.concat "; " (List.map svalue vs))
+        (String.concat "; " (List.map uvalue vs))
         (chunk c)
 
-let zn = function
-  | ZN.FromArray a -> "FromArray (" ^ an a ^ ")"
-  | ZN.Zeros k -> "Zeros " ^ zs k
-
-let un = function
-  | UN.FromDefined d -> "FromDefined (" ^ zn d ^ ")"
-  | UN.Undefined_node UN.UndefTotally -> "undefined_node UndefTotally"
-  | UN.Undefined_node UN.UndefMixed -> "undefined_node UndefMixed"
-  | UN.Float_node _ -> failwith "differential: a float node"
+let cn = function
+  | CN.FromArray a -> "FromArray (" ^ an a ^ ")"
+  | CN.Compact (U.UZeros, k) -> "Compact (UInner UZeros) " ^ zs k
+  | CN.Compact (U.UUndef, k) -> "Compact UUndef " ^ zs k
 
 let tn = function
-  | Owned n -> "Owned (" ^ un n ^ ")"
+  | Owned n -> "Owned (" ^ cn n ^ ")"
   | NotOwned NotOwnedTotally -> "NotOwned NotOwnedTotally"
   | NotOwned NotOwnedPartially -> "NotOwned NotOwnedPartially"
 
@@ -103,8 +103,9 @@ let rec tree = function
   | ST.Leaf (n, lo, hi) ->
       Printf.sprintf "Leaf (%s) %s %s" (tn n) (zs lo) (zs hi)
   | ST.Branch (n, lo, hi, l, r) ->
-      Printf.sprintf "Branch (%s) %s %s (%s) (%s)" (tn n) (zs lo) (zs hi)
-        (tree l) (tree r)
+      Printf.sprintf "Branch (%s) %s %s (%s) (%s)"
+        (tn (Lazy.force n))
+        (zs lo) (zs hi) (tree l) (tree r)
 
 let entry : SM.Free.t -> string = function
   | SL (op, (otr, ob)) ->

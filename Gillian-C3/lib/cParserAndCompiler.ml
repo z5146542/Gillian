@@ -27,6 +27,7 @@ module TargetLangOptions = struct
     assume_aligned : bool;
     assume_level : bool;
     assume_no_wrap : bool;
+    full_stack : bool;
   }
 
   let term =
@@ -146,6 +147,14 @@ module TargetLangOptions = struct
     let assume_no_wrap =
       Arg.(value & flag & info [ "assume-no-wrap" ] ~docs ~doc)
     in
+    let doc =
+      "Bi-abduction (act) runs a program with no global variable (string \
+       literals count as variables) on a memory without permission levels, \
+       which such a program never lowers. This flag keeps the levels for every \
+       program, with the bug specifications of a level too low. Every other \
+       mode keeps them anyway."
+    in
+    let full_stack = Arg.(value & flag & info [ "full-stack" ] ~docs ~doc) in
     let opt
         include_dirs
         source_dirs
@@ -164,7 +173,8 @@ module TargetLangOptions = struct
         big_endian
         assume_aligned
         assume_level
-        assume_no_wrap =
+        assume_no_wrap
+        full_stack =
       {
         include_dirs;
         source_dirs;
@@ -184,13 +194,14 @@ module TargetLangOptions = struct
         assume_aligned;
         assume_level;
         assume_no_wrap;
+        full_stack;
       }
     in
     Term.(
       const opt $ include_dirs $ source_dirs $ bcsm $ hgenv $ no_warnings
       $ hundef $ hmultdef $ verbose_compcert $ fstruct_passing $ fpacked_structs
       $ pp_full_trees $ allocated_functions $ alloc_can_fail $ cbmc $ big_endian
-      $ assume_aligned $ assume_level $ assume_no_wrap)
+      $ assume_aligned $ assume_level $ assume_no_wrap $ full_stack)
 
   let apply
       {
@@ -212,6 +223,7 @@ module TargetLangOptions = struct
         assume_aligned;
         assume_level;
         assume_no_wrap;
+        full_stack;
       } =
     let rec get_c_paths dirs =
       match dirs with
@@ -240,7 +252,8 @@ module TargetLangOptions = struct
     Cse_states.ByteArith.big_endian := big_endian;
     Cse_states.Cuts.aligned := assume_aligned;
     Cse_states.Cuts.level := assume_level;
-    Cse_states.Cuts.no_wrap := assume_no_wrap
+    Cse_states.Cuts.no_wrap := assume_no_wrap;
+    Stacks.Choice.full_stack := full_stack
 end
 
 type init_data = Global_env.t

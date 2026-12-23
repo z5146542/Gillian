@@ -20,12 +20,13 @@ pred nounfold valid_aws_byte_cursor_ptr(cur; length, buffer: List, alpha) {
 
   (cur -> struct aws_byte_cursor { long(length); buffer }) * (0 <# length) *
   ARRAY(buffer, char, length, alpha) * (length == len alpha) *
+  ints_in(alpha, 0, 255) *
   (length <=# 2147483647)
 }
 
 spec aws_byte_cursor_advance(_res, cursor, length) {
   requires: (_res == #res) * (cursor == #cursor) * (length == long(#length)) *
-            (0 <=# #length) * writable_longs(#res, 2) *
+            (0 <=# #length) * ARRAY(#res, long, 2, #trash) *
             valid_aws_byte_cursor_ptr(#cursor, #cur_len, #buffer, #content) *
             PERM(#res, #res_level) * (2 <=# #res_level) *
             PERM(#cursor, #cursor_level) * (2 <=# #cursor_level)

@@ -2,9 +2,9 @@
     concretely: each layer's step as the Rocq gives it under "The step as a
     function", over the layer below, and kept apart as there: the block
     ([ShapedTree]), the permission level ([Perm]), [free_mm] and its override
-    ([Free]), the map and its pointer boundary ([Map]), and the move ([Move]).
-    Arguments and outputs are lists of CSE values ([Val.t]), the errors' reasons
-    included, as in the Rocq.
+    ([Free]), the map and its pointer boundary ([Map]), the move ([Move]), and
+    the validity test above them ([Valid]). Arguments and outputs are lists of
+    CSE values ([Val.t]), the errors' reasons included, as in the Rocq.
 
     [step] allocates at [fresh_key], the least key past every held one; a key is
     a location name, [$l<n>] for the [n]th allocation, the name Gillian-C's
@@ -30,26 +30,12 @@ module Perm = struct
   let lvl_freeable = 3
 
   (** [perm_action] *)
-  type action = Tree of ST.action | Drop_perm | Valid_pointer
+  type action = Tree of ST.action | Drop_perm
 
   (** [threshold] *)
   let threshold : ST.action -> int = function
     | Lookup -> lvl_readable
     | Mutate -> lvl_writable
-
-  (** [valid_at]: CompCert's [weak_valid_pointer] when [weak] *)
-  let valid_at size o weak =
-    if weak then Z.lt Z.zero size && Z.leq o size else Z.lt o size
-
-  (** [tree_valid]: the block holds the byte at [o], or, weakly, the one before
-      it ([o - 1] in [nat], so [0] at [0]) *)
-  let tree_valid ((otr, _) : ST.t) o weak =
-    let holds k =
-      match otr with
-      | Some tr -> ST.holds_cell tr k
-      | None -> false
-    in
-    holds o || (weak && holds (if Z.equal o Z.zero then Z.zero else Z.pred o))
 
   (** [perm_t]: the level, if held, beside the block *)
   type t = int option * ST.t
@@ -62,12 +48,6 @@ module Perm = struct
   let drop_args (vs : Val.t list) : (Val.t * Z.t) option =
     match vs with
     | [ v; VNat q ] -> Some (v, q)
-    | _ -> None
-
-  (** [valid_args] *)
-  let valid_args (vs : Val.t list) : (Z.t * bool) option =
-    match vs with
-    | [ VNat o; VBool w ] -> Some (o, w)
     | _ -> None
 
   let lvl i : Val.t = VNat (Z.of_int i)
@@ -95,19 +75,6 @@ module Perm = struct
               Some (Cout_err, mu, [ VString "perm: too low" ])
             else Some (Cout_ok, (Some (Z.to_int q), s), [])
         | None -> Some (Cout_err, mu, [ VString "drop_perm: args" ]))
-    | Valid_pointer, _ -> (
-        match s with
-        | otr, None -> (
-            match valid_args vs with
-            | Some (o, w) ->
-                if tree_valid (otr, None) o w then
-                  Some (Cout_ok, mu, [ VBool true ])
-                else Some (Cout_miss, mu, [ VString "valid: miss" ])
-            | None -> Some (Cout_miss, mu, [ VString "valid: miss" ]))
-        | _, Some size -> (
-            match valid_args vs with
-            | Some (o, w) -> Some (Cout_ok, mu, [ VBool (valid_at size o w) ])
-            | None -> Some (Cout_err, mu, [ VString "valid_pointer: args" ])))
 
   (** [CanonicalTree.v] [entry_outs]: a move entry's miss is the cells' *)
   let entry_outs : Val.coutcome -> Val.t list = function
@@ -156,7 +123,7 @@ module Free = struct
     | None, (otr, None) -> (
         match otr with
         | None -> true
-        | Some tr -> ST.is_unit (ST.content tr))
+        | Some tr -> ST.tree_is_unit tr)
     | _ -> false
 
   (** [covered]: [free]'s test, read off the tree *)
@@ -219,8 +186,7 @@ module Free = struct
             | SZERO -> Some (Cout_miss, SZERO, [ VString "free err: miss" ])))
 
   (** [pfree_step]: [free] on a live block errs below level 3, frees it when it
-      is covered and misses when not; on an absent block it misses; validity on
-      a freed block is false *)
+      is covered and misses when not; on an absent block it misses *)
   let pfree_step (mu : t) (a : action) (vs : Val.t list) :
       (Val.coutcome * t * Val.t list) option =
     match (a, vs, mu) with
@@ -231,10 +197,6 @@ module Free = struct
         else Some (Cout_miss, mu, miss_report (Some n) s)
     | Free, [], SL (None, s) -> Some (Cout_miss, mu, miss_report None s)
     | Free, [], SZERO -> Some (Cout_miss, SZERO, miss_outs false false [])
-    | Sub Valid_pointer, _, SR -> (
-        match Perm.valid_args vs with
-        | Some _ -> Some (Cout_ok, mu, [ VBool false ])
-        | None -> Some (Cout_err, mu, [ VString "valid_pointer: args" ]))
     | _, _, _ -> free_step mu a vs
 
   (** [pfree_init] *)
@@ -474,19 +436,83 @@ module Move = struct
           | None -> None)
 end
 
+(** {1 The validity test}
+
+    [ValidAdder.v]; [ShapedMemory.v] [block_valid_step], [free_valid_step],
+    [valid_step]: [valid_pointer] on a live block answers from its bound, or,
+    without one, from its tree; on a freed block it answers [false]; it changes
+    nothing. *)
+module Valid = struct
+  (** [valid_at]: CompCert's [weak_valid_pointer] when [weak] *)
+  let valid_at size o weak =
+    if weak then Z.lt Z.zero size && Z.leq o size else Z.lt o size
+
+  (** [tree_valid]: the block holds the byte at [o], or, weakly, the one before
+      it ([o - 1] in [nat], so [0] at [0]) *)
+  let tree_valid ((otr, _) : ST.t) o weak =
+    let holds k =
+      match otr with
+      | Some tr -> ST.holds_cell tr k
+      | None -> false
+    in
+    holds o || (weak && holds (if Z.equal o Z.zero then Z.zero else Z.pred o))
+
+  (** [valid_args] *)
+  let valid_args (vs : Val.t list) : (Z.t * bool) option =
+    match vs with
+    | [ VNat o; VBool w ] -> Some (o, w)
+    | _ -> None
+
+  (** [block_valid_step]: with the bound, its answer; without it, the tree's *)
+  let block_valid_step (s : ST.t) (vs : Val.t list) : Val.coutcome * Val.t list
+      =
+    match (s, valid_args vs) with
+    | (otr, None), Some (o, w) ->
+        if tree_valid (otr, None) o w then (Cout_ok, [ VBool true ])
+        else (Cout_miss, [ VString "valid: miss" ])
+    | (_, None), None -> (Cout_miss, [ VString "valid: miss" ])
+    | (_, Some size), Some (o, w) -> (Cout_ok, [ VBool (valid_at size o w) ])
+    | (_, Some _), None -> (Cout_err, [ VString "valid_pointer: args" ])
+
+  (** [free_valid_step] *)
+  let free_valid_step (e : Free.t) (vs : Val.t list) : Val.coutcome * Val.t list
+      =
+    match e with
+    | Free.SL (_, s) ->
+        let co, outs = block_valid_step s vs in
+        (co, Free.lift_outs co outs)
+    | Free.SR -> (
+        match valid_args vs with
+        | Some _ -> (Cout_ok, [ VBool false ])
+        | None -> (Cout_err, [ VString "valid_pointer: args" ]))
+    | Free.SZERO ->
+        (Cout_miss, [ VString "free sub: miss"; VString "valid: miss" ])
+
+  (** [valid_step]: behind the map's pointer boundary *)
+  let valid_step (mu : Map.t) (vs : Val.t list) : Val.coutcome * Val.t list =
+    match Map.addr_tr vs with
+    | None -> (Cout_err, Map.err_ins_outs)
+    | Some (a, sub) ->
+        let co, outs = free_valid_step (Map.get_entry a mu) sub in
+        (co, Map.lift_outs (VLoc a) co outs)
+end
+
 (** {1 The whole memory's step} *)
 
 type t = Map.t
 
-(** The memory's actions ([MV.action_t]): the map's, behind its boundary, and
-    the move. *)
-type action = Base of Map.action | Move
+(** The memory's actions ([VA.action_t]): the map's, behind its boundary, the
+    move, and the validity test. *)
+type action = Base of Map.action | Move | Valid
 
 (** [step_at] *)
 let step_at k (mu : t) (a : action) vs =
   match a with
   | Base a0 -> Map.addr_step_at k mu a0 vs
   | Move -> Move.move_step mu vs
+  | Valid ->
+      let co, vs' = Valid.valid_step mu vs in
+      Some (co, mu, vs')
 
 (** [step]: allocation at [fresh_key] *)
 let step (mu : t) (a : action) vs : Val.coutcome * t * Val.t list =
@@ -504,7 +530,7 @@ let load = tree_act Lookup
 let store = tree_act Mutate
 let free = Base (Sub' Free)
 let drop_perm = Base (Sub' (Sub Drop_perm))
-let valid_pointer = Base (Sub' (Sub Valid_pointer))
+let valid_pointer = Valid
 let move = Move
 
 let pp_entry fmt : Free.t -> unit = function

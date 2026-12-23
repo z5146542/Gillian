@@ -1,18 +1,15 @@
 (* The validity queries over the port's block stack, as the library builds it
-   (the free override over the permission layer over the tree over the real
-   node): CompCert's [valid_pointer] and [weak_valid_pointer] on a block whose
-   bound is held, on one whose bound is not held but whose tree holds the byte
-   at the offset or the one before it, and on a freed block. Every branch is
-   resolved with the solver. With [-show] the answers are printed instead of
-   checked. *)
+   (the full stack's entry: the free override over the empty block's miss over
+   the permission layer over the tree over the real node): CompCert's
+   [valid_pointer] and [weak_valid_pointer] on a block whose bound is held, on
+   one whose bound is not held but whose tree holds the byte at the offset or
+   the one before it, and on a freed block. Every branch is resolved with the
+   solver. With [-show] the answers are printed instead of checked. *)
 
 open Gil_syntax
 open Monadic
 module Sigs = C3gil_lib.Cse_states.Sigs
-module Node = C3gil_lib.Cse_states.Node
-module Block = C3gil_lib.Cse_states.BlockTree.Make (Node)
-module Perm = C3gil_lib.Cse_states.PermLayer.Make (Block)
-module E = C3gil_lib.Cse_states.FreeOverride.Make (Perm)
+module E = C3gil_lib.Stacks.CompCert.Entry
 
 let show_mode = Array.exists (String.equal "-show") Sys.argv
 let failures = ref 0

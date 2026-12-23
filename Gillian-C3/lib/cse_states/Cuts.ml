@@ -17,7 +17,8 @@
     ([check_mode]) and is inert outside bi-abduction ([active]). *)
 
 open Gil_syntax
-open Monadic
+module Delayed = Fast.Delayed
+module Ppx_sat_runtime = Fast.Ppx_sat_runtime
 
 (** [--assume-aligned]: an access's offset is a multiple of its chunk's size *)
 let aligned = ref false

@@ -70,6 +70,13 @@ pred i__array_ptr(ptr: List, size: Int, chk: Str; content: List):
   i__ptr(ptr, #l, #o) * (size == l-len content) * (0i i<# size) *
   <mem_array>(#l, #o, size, chk; content);
 
+(* An array whose content is in the one class {{ "int" }}: every element an
+   integer in the chunk's range, none undefined. *)
+pred i__array_ptr_def(ptr: List, size: Int, chk: Str; content: List):
+  i__ptr(ptr, #l, #o) * (size == 0i) * (content == {{  }}),
+  i__ptr(ptr, #l, #o) * (size == l-len content) * (0i i<# size) *
+  <mem_array>(#l, #o, size, chk, {{ "int" }}; content);
+
 (* Pointer arithmetic *)
 
 pred i__ptr_add(ptr: List, to_add:Int; res: List):

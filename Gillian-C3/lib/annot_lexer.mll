@@ -92,6 +92,7 @@ rule read =
   | "branch"   { BRANCH }
   | "len"      { LEN }
   | "lsub"     { LSUB }
+  | "ints_in"  { INTSIN }
   | "not"      { LNOT }
   | "forall"   { FORALL }
   | "Int"      { GINTT }

@@ -457,6 +457,10 @@ let rec trans_form : CFormula.t -> Asrt.t * Var.t list * Expr.t = function
       let f1, v1, eg1 = trans_expr ce1 in
       let f2, v2, eg2 = trans_expr ce2 in
       (f1 @ f2, v1 @ v2, eg1 < eg2)
+  | IntsIn _ ->
+      Fmt.failwith
+        "ints_in(...) stands as a conjunct of an assertion, where it is the \
+         memory's predicate <mem_defined>, and not inside a formula"
   | SetMem (ce1, ce2) ->
       let f1, v1, eg1 = trans_expr ce1 in
       let f2, v2, eg2 = trans_expr ce2 in
@@ -642,64 +646,134 @@ let trans_level (e : CExpr.t) =
   | SExpr (PVar "Freeable") -> ([], [], Expr.int 3)
   | e -> trans_expr e
 
+(** The range of a chunk's integers: an [ints_in] fact at that range, on the
+    content of an [ARRAY] at the chunk, states the array's class [{{ "int" }}].
+*)
+let chunk_int_range (ch : Chunk.t) =
+  match ch with
+  | Mint8signed -> Some (Z.of_int (-128), Z.of_int 127)
+  | Mint8unsigned -> Some (Z.zero, Z.of_int 255)
+  | Mint16signed -> Some (Z.of_int (-32768), Z.of_int 32767)
+  | Mint16unsigned -> Some (Z.zero, Z.of_int 65535)
+  | Mint32 -> Some (Z.of_string "-2147483648", Z.of_string "2147483647")
+  | _ -> None
+
+let rec star_conjuncts = function
+  | CAssert.Star (a1, a2) -> star_conjuncts a1 @ star_conjuncts a2
+  | a -> [ a ]
+
+let ints_in_fact = function
+  | CAssert.Pure
+      (CFormula.IntsIn
+         (l, CExpr.SExpr (CSimplExpr.Int lo), CExpr.SExpr (CSimplExpr.Int hi)))
+    -> Some (l, lo, hi)
+  | _ -> None
+
+(** The [ints_in] facts of a star that pair with an [ARRAY] of the same star:
+    the fact's list is the array's content, and its range the chunk's. Such an
+    array is the array of the class [{{ "int" }}]
+    ([Constr.Others.array_ptr_def]), and the fact is not stated again. *)
+let paired_ints_in conjs =
+  let arrays =
+    List.filter_map
+      (function
+        | CAssert.Array { content; chunk; _ } -> Some (content, chunk)
+        | _ -> None)
+      conjs
+  in
+  List.filter_map
+    (fun c ->
+      match ints_in_fact c with
+      | Some (l, lo, hi)
+        when List.exists
+               (fun (c, ch) ->
+                 Stdlib.(c = l && chunk_int_range ch = Some (lo, hi)))
+               arrays -> Some (l, lo, hi)
+      | _ -> None)
+    conjs
+
 let rec trans_asrt ~fname ~ann asrt =
+  let conjs = star_conjuncts asrt in
+  let paired = paired_ints_in conjs in
   let a =
-    match asrt with
-    | CAssert.Star (a1, a2) ->
-        trans_asrt ~fname ~ann a1 @ trans_asrt ~fname ~ann a2
-    | Array { ptr; chunk; size; content; malloced } ->
-        let a1, _, ptr = trans_expr ptr in
-        let a2, _, size = trans_expr size in
-        let a3, _, content = trans_expr content in
-        let malloc_p =
-          if malloced then
-            let open Expr.Infix in
-            let csize = Expr.int (Chunk.size chunk) in
-            let total_size = size * csize in
-            [ Constr.Others.malloced_abst ~ptr ~total_size ]
-          else []
-        in
-        let elt = Chunk.size chunk in
-        let window =
-          let open Expr.Infix in
-          window_placement ~ptr ~align:(Z.of_int elt) ~size:(size * Expr.int elt)
-        in
-        a1 @ a2 @ a3
-        @ [ Constr.Others.array_ptr ~ptr ~chunk ~size ~content ]
-        @ window @ malloc_p
-    | Malloced (e1, e2) ->
-        let a1, _, ce1 = trans_expr e1 in
-        let a2, _, ce2 = trans_expr e2 in
-        a1 @ a2 @ [ Constr.Others.malloced_abst ~ptr:ce1 ~total_size:ce2 ]
-    | Zeros (e1, e2) ->
-        let a1, _, ce1 = trans_expr e1 in
-        let a2, _, ce2 = trans_expr e2 in
-        a1 @ a2
-        @ [ Constr.Others.zeros_ptr_size ~ptr:ce1 ~size:ce2 ]
-        @ window_placement ~ptr:ce1 ~align:Z.one ~size:ce2
-    | Undefs (e1, e2) ->
-        let a1, _, ce1 = trans_expr e1 in
-        let a2, _, ce2 = trans_expr e2 in
-        a1 @ a2
-        @ [ Constr.Others.undefs_ptr_size ~ptr:ce1 ~size:ce2 ]
-        @ window_placement ~ptr:ce1 ~align:Z.one ~size:ce2
-    | Perm (e1, e2) ->
-        let a1, _, ptr = trans_expr e1 in
-        let a2, _, level = trans_level e2 in
-        a1 @ a2 @ [ Constr.Others.perm ~ptr ~level ]
-    | Pure f ->
-        let ma, _, fp = trans_form f in
-        Pure fp :: ma
-    | Pred (p, c_ins, c_outs) ->
-        let ap_in, _, g_ins = split3_expr_comp (List.map trans_expr c_ins) in
-        let ap_out, _, g_outs = split3_expr_comp (List.map trans_expr c_outs) in
-        Asrt.pred p g_ins g_outs :: (ap_in @ ap_out)
-    | Emp -> [ Asrt.Emp ]
-    | PointsTo { ptr = s; constr = c; typ } -> trans_constr ~fname ~typ ann s c
+    List.concat_map
+      (fun c ->
+        match ints_in_fact c with
+        | Some f when List.mem f paired -> []
+        | _ -> trans_atom ~fname ~ann ~paired c)
+      conjs
   in
   match List.filter (fun x -> x <> Asrt.Emp) a with
   | [] -> [ Asrt.Emp ]
   | a -> a
+
+and trans_atom ~fname ~ann ~paired asrt =
+  match asrt with
+  | CAssert.Star _ -> trans_asrt ~fname ~ann asrt
+  | Array { ptr; chunk; size; content; malloced } ->
+      let defined =
+        List.exists
+          (fun (l, lo, hi) ->
+            Stdlib.(l = content && chunk_int_range chunk = Some (lo, hi)))
+          paired
+      in
+      let a1, _, ptr = trans_expr ptr in
+      let a2, _, size = trans_expr size in
+      let a3, _, content = trans_expr content in
+      let malloc_p =
+        if malloced then
+          let open Expr.Infix in
+          let csize = Expr.int (Chunk.size chunk) in
+          let total_size = size * csize in
+          [ Constr.Others.malloced_abst ~ptr ~total_size ]
+        else []
+      in
+      let elt = Chunk.size chunk in
+      let window =
+        let open Expr.Infix in
+        window_placement ~ptr ~align:(Z.of_int elt) ~size:(size * Expr.int elt)
+      in
+      let array_ptr =
+        if defined then Constr.Others.array_ptr_def else Constr.Others.array_ptr
+      in
+      a1 @ a2 @ a3
+      @ [ array_ptr ~ptr ~chunk ~size ~content ]
+      @ window @ malloc_p
+  | Malloced (e1, e2) ->
+      let a1, _, ce1 = trans_expr e1 in
+      let a2, _, ce2 = trans_expr e2 in
+      a1 @ a2 @ [ Constr.Others.malloced_abst ~ptr:ce1 ~total_size:ce2 ]
+  | Zeros (e1, e2) ->
+      let a1, _, ce1 = trans_expr e1 in
+      let a2, _, ce2 = trans_expr e2 in
+      a1 @ a2
+      @ [ Constr.Others.zeros_ptr_size ~ptr:ce1 ~size:ce2 ]
+      @ window_placement ~ptr:ce1 ~align:Z.one ~size:ce2
+  | Undefs (e1, e2) ->
+      let a1, _, ce1 = trans_expr e1 in
+      let a2, _, ce2 = trans_expr e2 in
+      a1 @ a2
+      @ [ Constr.Others.undefs_ptr_size ~ptr:ce1 ~size:ce2 ]
+      @ window_placement ~ptr:ce1 ~align:Z.one ~size:ce2
+  | Perm (e1, e2) ->
+      let a1, _, ptr = trans_expr e1 in
+      let a2, _, level = trans_level e2 in
+      a1 @ a2 @ [ Constr.Others.perm ~ptr ~level ]
+  | Pure (IntsIn (cl, clo, chi)) ->
+      (* a fact that does not pair: the set of defined lists ([Stacks.Defined]) *)
+      let a1, _, lst = trans_expr cl in
+      let a2, _, lo = trans_expr clo in
+      let a3, _, hi = trans_expr chi in
+      a1 @ a2 @ a3 @ [ Asrt.CorePred ("mem_defined", [ lst; lo; hi ], []) ]
+  | Pure f ->
+      let ma, _, fp = trans_form f in
+      Pure fp :: ma
+  | Pred (p, c_ins, c_outs) ->
+      let ap_in, _, g_ins = split3_expr_comp (List.map trans_expr c_ins) in
+      let ap_out, _, g_outs = split3_expr_comp (List.map trans_expr c_outs) in
+      Asrt.pred p g_ins g_outs :: (ap_in @ ap_out)
+  | Emp -> [ Asrt.Emp ]
+  | PointsTo { ptr = s; constr = c; typ } -> trans_constr ~fname ~typ ann s c
 
 let rec trans_lcmd ~fname ~ann lcmd =
   let trans_lcmd = trans_lcmd ~fname ~ann in

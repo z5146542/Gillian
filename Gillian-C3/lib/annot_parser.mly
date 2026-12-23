@@ -120,6 +120,7 @@
 (* UnOps & lists *)
 %token LEN
 %token LSUB
+%token INTSIN
 
 (* NOps *)
 %token SETUNION
@@ -410,6 +411,8 @@ formula:
     { CFormula.ForAll (lvts, f) }
   | TRUE { CFormula.True }
   | FALSE { CFormula.False }
+  | INTSIN; LBRACE; lst = expression; COMMA; lo = expression; COMMA; hi = expression; RBRACE
+    { CFormula.IntsIn (lst, lo, hi) }
 
 lvar_with_gil_type:
   | l = LVAR; g = option(with_gil_type) { (l, g) }
@@ -596,6 +599,7 @@ any_C_token:
   | MALLOCED_ARRAY
   | PERM
   | LSUB
+  | INTSIN
   | INVARIANT
   | SYMB_EXEC
   | FOR_LOOP

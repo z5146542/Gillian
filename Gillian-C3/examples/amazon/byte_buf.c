@@ -19,6 +19,7 @@
 
         (cur -> struct aws_byte_cursor { long(length); buffer }) * (0 <# length) *
         ARRAY(buffer, char, length, alpha) * (length == len alpha) *
+        ints_in(alpha, 0, 255) *
         (length <=# 2147483647)
     }
 
@@ -37,14 +38,14 @@
 
 // Valid byte buffers
 /*@
-    pred nounfold valid_aws_byte_buf(length, capacity, buffer, allocator; content) {
+    pred valid_aws_byte_buf(length, capacity, buffer, allocator; content) {
         (length == 0) * (capacity == 0) * (buffer == NULL) * (content == []);
 
         (0 <# capacity) * (length <=# capacity) * (0 <=# length) *
-        MALLOCED(buffer, capacity) *
-        ARRAY(buffer, char, length, content) *
-        UNDEFS(buffer p+ length, capacity - length) *
-        (len content == length) *
+        MARRAY(buffer, char, capacity, #full_data) *
+        (len #full_data == capacity) *
+        (#full_data == content @ #rest) *
+        (len content == length) * (len #rest == capacity - length) *
         (not (allocator == NULL))
     }
 
@@ -188,7 +189,7 @@ void aws_byte_buf_clean_up(struct aws_byte_buf *buf) {
     spec aws_byte_cursor_advance(_res, cursor, length) {
         requires:
             (_res == #res) * (cursor == #cursor) * (length == long(#length)) *
-            (0 <=# #length) * writable_longs(#res, 2) *
+            (0 <=# #length) * ARRAY(#res, long, 2, #trash) *
             valid_aws_byte_cursor_ptr(#cursor, #cur_len, #buffer, #content) *
             ((0 <# #length) || (not (#buffer == NULL))) *
             PERM(#res, #res_level) * (2 <=# #res_level) *
@@ -254,7 +255,7 @@ aws_byte_cursor_advance(struct aws_byte_cursor *const cursor,
             ARRAY(#buffer, char, #length, #data) *
             valid_aws_byte_cursor_ptr(#cur, len #rest, #buffer p+ #length, #rest) *
             ARRAY(#dest, char, #length, #data) *
-            (#length == len #data) *
+            (#length == len #data) * ints_in(#data, 0, 255) *
             (#content == #data @ #rest) *
             (len #rest == (#cur_length - #length)) *
             PERM(#cur, #cur_level) * optPerm(#buffer, 1, #buf_level) *
@@ -446,8 +447,7 @@ bool aws_byte_cursor_read_be32(struct aws_byte_cursor *cur, uint32_t *var) {
             valid_aws_byte_buf_ptr(#dest, #dest_length, #dest_capacity, #dest_buffer, #dest_alloc, #dest_content) *
             PERM(#cur, #cur_level) * (2 <=# #cur_level) *
             optPerm(#cur_buffer, 1, #buf_level) *
-            PERM(#dest, #dest_level) * (2 <=# #dest_level) *
-            ((#dest_length == 0) || (#dest_length == #dest_capacity))
+            PERM(#dest, #dest_level) * (2 <=# #dest_level)
 
         ensures:
             (#dest_capacity == 0) *

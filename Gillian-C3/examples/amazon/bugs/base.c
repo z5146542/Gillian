@@ -26,23 +26,7 @@
 
     pred nounfold writable_memory(pointer, length; content) {
         (length == 0) * (content == []);
-        (0 <# length) * ARRAY(pointer, char, length, content);
-        (0 <# length) * UNDEFS(pointer, length) * (content == [])
-    }
-
-    pred nounfold writable_longs(pointer, count) {
-        ARRAY(pointer, long, count, #content);
-        ARRAY(pointer, long, 0, []) * UNDEFS(pointer, 8 * count)
-    }
-
-    pred nounfold writable_ints(pointer, count) {
-        ARRAY(pointer, int, count, #content);
-        ARRAY(pointer, int, 0, []) * UNDEFS(pointer, 4 * count)
-    }
-
-    pred nounfold writable_shorts(pointer, count) {
-        ARRAY(pointer, int16, count, #content);
-        ARRAY(pointer, int16, 0, []) * UNDEFS(pointer, 2 * count)
+        (0 <# length) * ARRAY(pointer, char, length, content)
     }
 
     pred nounfold optBytes(bytes, length; content) {

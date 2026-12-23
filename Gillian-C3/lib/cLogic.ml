@@ -161,6 +161,7 @@ module CFormula = struct
     | Not of t
     | Implies of t * t
     | ForAll of (string * GilType.t option) list * t
+    | IntsIn of CExpr.t * CExpr.t * CExpr.t
 
   let rec pp fmt f =
     let ppe = CExpr.pp in
@@ -179,6 +180,8 @@ module CFormula = struct
     | And (f1, f2) -> Format.fprintf fmt "(%a && %a)" pp f1 pp f2
     | Implies (f1, f2) -> Format.fprintf fmt "(%a => %a)" pp f1 pp f2
     | SetMem (e1, e2) -> Format.fprintf fmt "(%a --e-- %a)" ppe e1 ppe e2
+    | IntsIn (l, lo, hi) ->
+        Format.fprintf fmt "ints_in(%a, %a, %a)" ppe l ppe lo ppe hi
     | ForAll (lvts, f) ->
         Format.fprintf fmt "(forall %a. %a)" (pp_list pp_lvt) lvts pp f
 end

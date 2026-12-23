@@ -285,7 +285,7 @@ void aws_cryptosdk_hdr_clear(struct aws_cryptosdk_hdr *hdr) {
             valid_aws_byte_cursor_ptr(#cur, #total_length, #buffer, #content) *
             (not (#buffer == NULL)) *
             any_aws_last_error() *
-            writable_longs(#edk, 12) *
+            ARRAY(#edk, long, 12, #trash) *
             PERM(#edk, #edk_level) * (2 <=# #edk_level) *
             PERM(#cur, #cur_level) * (2 <=# #cur_level) *
             optPerm(#buffer, 1, #buf_level) *
@@ -625,7 +625,7 @@ int aws_cryptosdk_hdr_parse(struct aws_cryptosdk_hdr *hdr,
             PERM(#hdr, #hdr_level) * PERM(#buffer, #buf_level) * \
             PERM(#cur, Freeable) * \
             ARRAY(#edkcptr, int16, 1, [#edk_count]) * PERM(#edkcptr, Freeable) * \
-            writable_longs(#edktemp, 12) * PERM(#edktemp, Freeable)");
+            ARRAY(#edktemp, long, 12, #trash) * PERM(#edktemp, Freeable)");
 
     for (uint16_t i = 0; i < edk_count; ++i) {
         struct aws_cryptosdk_edk edk;

@@ -1,10 +1,11 @@
 (** Arrays of the single's values sharing one chunk ([ArrayNode.v],
-    [Array_Node_Concrete]): one value at a chunk, or a run of at least two. A
-    split or merge that cannot keep the chunk falls back to the bytes, as an
-    array at the byte chunk, unless the bytes are one value again. *)
+    [Array_Node_Concrete]), over the full single ([UndefinedSingle]): one value
+    at a chunk, or a run of at least two. A split or merge that cannot keep the
+    chunk falls back to the bytes, as an array at the byte chunk, unless the
+    bytes are one value again. *)
 
 open NodeConfig
-module S = PtrSingle
+module S = UndefinedSingle
 
 type node =
   | Single_node of S.value * chunk  (** [single_node] *)
@@ -19,7 +20,8 @@ let equal_node a b =
   | _ -> false
 
 let pp_node fmt = function
-  | Single_node (S.Piece (b, o, 0), ch) when Chunk.equal ch pointer_chunk ->
+  | Single_node (S.Inner (PtrSingle.Piece (b, o, 0)), ch)
+    when Chunk.equal ch pointer_chunk ->
       Fmt.pf fmt "({{ %s, %s }} : %a)" b (Z.to_string o) Chunk.pp ch
   | Single_node (v, ch) -> Fmt.pf fmt "(%a : %a)" S.pp_value v Chunk.pp ch
   | Array_node (vs, ch) ->
@@ -93,10 +95,6 @@ let arr_merge (n1 : node) (n2 : node) : node =
     (if Chunk.equal (node_chunk n1) (node_chunk n2) then
        Array_node (node_values n1 @ node_values n2, node_chunk n1)
      else Array_node (bs, byte_chunk))
-
-(** [zeros_node]: the materialised all-zero array of [k] bytes. *)
-let zeros_node (k : int) : node =
-  values_node (List.init k (fun _ -> S.zero_value)) byte_chunk
 
 (** [cells_of]: each value's cells in turn (the denotation; for the tests). *)
 let cells_of (n : node) : S.cell list =

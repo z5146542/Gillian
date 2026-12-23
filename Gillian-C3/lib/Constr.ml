@@ -59,6 +59,12 @@ module Others = struct
     let chunk_str = Expr.string (Chunk.to_string chunk) in
     pred Internal_Predicates.array_ptr [ ptr; size; chunk_str; content ]
 
+  (** An array whose content is stated in the class [{{ "int" }}]: every element
+      an integer in the chunk's range, none undefined. *)
+  let array_ptr_def ~ptr ~chunk ~size ~content =
+    let chunk_str = Expr.string (Chunk.to_string chunk) in
+    pred Internal_Predicates.array_ptr_def [ ptr; size; chunk_str; content ]
+
   let ptr_add ~ptr ~to_add ~res =
     pred Internal_Predicates.ptr_add [ ptr; to_add; res ]
 end
