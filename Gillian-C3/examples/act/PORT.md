@@ -512,39 +512,58 @@ success/bug, time, peak memory, and the solver's queries at 2. Run on 2026-12-23
 | Gillian-C | 35S 15B, 0.72 s, 34 MB | 65S 17B, 0.99 s, 34 MB | 86S 22B, 1.57 s, 35 MB | 173 |
 
 **What they cost** on the full stack, specification by specification, against the run without
-flags: the fourteen programs at 1 and 2, the six at 3 and `g` at 4. A flagged specification
-counts as an unflagged one when the two are equal up to a renaming once each wrap
-`((2^64 + (x mod 2^64)) mod 2^64)` is replaced by `x` and the assumed facts are set aside, or,
-failing that, when the flagged facts are equivalent (z3) to the unflagged ones with the
-assumed facts added.
+flags: the fourteen programs at 1 and 2, the six at 3 and `g` at 4, 35 runs to a
+configuration. Run on 2026-12-23, twice, with the same counts.
 
+- **What is counted.** A success specification here is one pair of a precondition and a
+  postcondition as `act` prints it. The runs without flags print 410. `act`'s own count of
+  them is 395: it counts once each of 15 specifications that it prints with two pairs, 9 of
+  `priQ.c`'s `e_dequeue`, 3 of `sll.c`'s `listDispose` and 3 of `f.c`'s `f`. The same runs
+  give 711 bug specifications, by the kinds above: 255 misaligned, 323 of a level too low,
+  104 runtime asserts, where a null pointer is used, 8 of `m.c`'s whose source is null, and
+  21 others.
+- **When two specifications are the same.** A flagged specification counts as an unflagged
+  one when the two are equal up to a renaming once each wrap
+  `((2^64 + (x mod 2^64)) mod 2^64)` is replaced by `x` and the assumed facts are set aside,
+  or, failing that, when the flagged facts are equivalent (z3) to the unflagged ones with the
+  assumed facts added.
 - **`--assume-aligned`:** every one of the 410 success specifications stays; the 255
   misaligned bug specifications go, and nothing else.
 - **`--assume-level`:** every success specification stays; the 323 bug specifications of a
   level too low go, and nothing else.
-- **`--assume-no-wrap`:** 410 success specifications become 271. 231 stay, their offsets
-  written unwrapped. 2 more, `m.c`'s, stay but for one fact of the source's offset `o` that the
-  comparison does not set aside, `(2^64 + (o mod 2^64)) mod 2^64 < o + 4`, which holds once
-  the offset is unwrapped. 177 go:
-  - 114 whose precondition contradicts their postcondition (F3);
+- **`--assume-no-wrap`:** 410 success specifications become 271, and 395 become 256 by
+  `act`'s count. 231 stay, their offsets written unwrapped. 179 have no flagged counterpart
+  at their bound:
+  - 119 whose precondition contradicts their postcondition (F3);
   - 25 that state an offset wrapping round (F2), such as `d2.c`'s fields below `p`;
-  - 30 that come back in another form: `f.c`'s 6, `priQ.c`'s `e_dequeue` 18 and `sll.c`'s
-    `listDispose` 6, the offset written as the length of the byte list below it. In both
-    forms each branches on whether the chunk's width divides an undefined tail's (F9), and 5
-    of the 30 have a precondition that contradicts their postcondition;
-  - 8 that come back one bound higher (6) or two (2): `priQ.c`'s `b_insert` 4 and
-    `kvmap.c`'s 4. Without the flag a store or a load on their path has several results,
-    one per layout the wrap allows, and theirs is not the first; with it the layouts are
-    gone, theirs is the first, and only an action's first result raises the fork count
-    (`../../FINDINGS.md` §1.21).
+  - 35 that state neither:
+    - 25 that come back in another form. With 5 of the 119 they are the 30 of `f.c`'s `f`
+      (6), `priQ.c`'s `e_dequeue` (18) and `sll.c`'s `listDispose` (6), which the flagged
+      runs give with the offset written as the length of the byte list below it. In both
+      forms each branches on whether the chunk's width divides an undefined tail's (F9);
+    - 8 that come back at a higher bound, 6 at the next and 2 at the one after it:
+      `priQ.c`'s `b_insert` 4, and `kvmap.c`'s `b_put` 3 and `b_get` 1, as the flagged runs
+      of the two programs at 4 and 5 show. Without the flag a store or a load on their path
+      has several results, one per layout the wrap allows, and theirs is not the first;
+      with it the layouts are gone, theirs is the first, and only an action's first result
+      raises the fork count (`../../FINDINGS.md` §1.21);
+    - 2 of `m.c`, which stay but for one fact of the source's offset `o` that the
+      comparison does not set aside, `(2^64 + (o mod 2^64)) mod 2^64 < o + 4`, which holds
+      once the offset is unwrapped.
 
-  Of the flagged success specifications, 8 have no unflagged one: the fields of `d2.c`'s `k`,
-  `sll.c`'s `listCopy`, `dll.c`'s `e_listCopy`, `sort.c`'s `d_sort` and `bst.c`'s
-  `d_find_min` in their order with no wrap, 8 in all, where the unflagged runs have them
-  wrapped round. The bug specifications: misaligned 152 to 59, level too low 190 to 49, null
-  pointer 26 to 14, and the 13 others go.
-- **All three:** the successes of `--assume-no-wrap`; every misaligned and level bug
-  specification goes, and null pointer 26 to 14.
+  Of the 271 flagged success specifications, 40 have no unflagged counterpart:
+  - the 30 in the other form, 5 of them with a precondition that contradicts its
+    postcondition;
+  - `m.c`'s 2;
+  - 8 that state fields in their order with no wrap, where the unflagged runs have them
+    wrapped round: `d2.c`'s `k` 2, `sll.c`'s `listCopy` 2, `dll.c`'s `e_listCopy` 1,
+    `sort.c`'s `d_sort` 1 and `bst.c`'s `d_find_min` 2.
+
+  The bug specifications go from 711 to 452: misaligned from 255 to 162, level too low
+  from 323 to 182, runtime asserts from 104 to 92, and the others from 21 to 8. `m.c`'s 8
+  stay.
+- **All three:** the successes of `--assume-no-wrap`, specification for specification, and
+  108 bug specifications: the 92 runtime asserts, `m.c`'s 8 and 8 others.
 - **`g` at 4:** CSE's `g_inferred_spec` is inferred with every flag, the same four resources
   (`<mem_perm>`, `<mem_single>` at the offset of `p`, `<mem_bounds>`, `<mem_hole>` from `p + 4`
   to the bound). With `--assume-no-wrap` its offsets are `o` and `o + 4` where the run without
