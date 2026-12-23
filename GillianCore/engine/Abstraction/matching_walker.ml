@@ -41,11 +41,7 @@ type 's cons_pure_result = Success of 's | Abort of Expr.t | Vanish
     only logs text. *)
 type ('s, 'err) log_hooks = {
   with_assertion_parent :
-    's ->
-    SVal.SESubst.t ->
-    MP.step ->
-    (L.Report_id.t option -> ('s, 'err) Res_list.t * L.Report_id.t option) ->
-    ('s, 'err) Res_list.t * L.Report_id.t option;
+    'a. 's -> SVal.SESubst.t -> MP.step -> (L.Report_id.t option -> 'a) -> 'a;
   with_match_parent :
     's ->
     SVal.SESubst.t ->
@@ -385,18 +381,25 @@ let rec match_ins_outs_lists
         Fmt.failwith "Invalid amount of args for the following MP step : %a"
           MP.pp_step step)
 
+(** Matches one step. Each successful state comes with the substitution it
+    learned the step's outs into: with [own_substs], the branches of a core
+    predicate's consume each have their own (see {!consume_core_pred_step});
+    otherwise every state comes with [subst]. *)
 and match_assertion'
     (ops : ('s, 'err) ops)
-    ?(no_auto_fold = false)
+    ~(no_auto_fold : bool)
+    ~(own_substs : bool)
     (s : 's)
     (subst : SVal.SESubst.t)
-    (step : MP.step) : ('s, 'err) Res_list.t * L.Report_id.t option =
+    (step : MP.step) :
+    ('s * SVal.SESubst.t, 'err) Res_list.t * L.Report_id.t option =
   ops.log.with_assertion_parent s subst step (fun assertion_id ->
       ignore assertion_id;
       let p, _ = step in
       let res_list =
         match (p : Asrt.atom) with
-        | CorePred _ -> consume_core_pred_step ops ~no_auto_fold s subst step
+        | CorePred _ ->
+            consume_core_pred_step ops ~no_auto_fold ~own_substs s subst step
         (* Conjunction should not be here *)
         | Pure (BinOp (_, And, _)) ->
             raise (Failure "Match assertion: And: should have been reduced")
@@ -461,7 +464,7 @@ and match_assertion'
                 in
                 let to_asrt = Expr.Infix.( && ) pf discharges_pf in
                 match cons_pure ops s to_asrt with
-                | Success s' -> Res_list.return s'
+                | Success s' -> Res_list.return (s', subst)
                 | Vanish -> Res_list.vanish
                 | Abort _ ->
                     let vs = ops.unfolding_vals s [ pf ] in
@@ -485,13 +488,13 @@ and match_assertion'
                 [] les
             in
             match corrections with
-            | [] -> Res_list.return s
+            | [] -> Res_list.return (s, subst)
             | _ ->
                 if !Config.under_approximation then
                   (* In under-approx we try to assume the types hold *)
                   match ops.assume_pure ~production:false s corrections with
                   | None -> Res_list.vanish
-                  | Some s' -> Res_list.return s'
+                  | Some s' -> Res_list.return (s', subst)
                 else
                   let les, _ = List.split les in
                   let les =
@@ -505,15 +508,21 @@ and match_assertion'
       in
       (res_list, assertion_id))
 
+(** Consumes a core predicate and matches the outs of each successful branch.
+    The branches may return different outs, so with [own_substs] each learns
+    them into a substitution of its own: the first successful branch into
+    [subst], each other into a copy of [subst] taken before any branch's outs
+    are learned. Without it every branch learns into [subst], so [subst] ends
+    with the last branch's outs. *)
 and consume_core_pred_step
     (ops : ('s, 'err) ops)
     ~(no_auto_fold : bool)
+    ~(own_substs : bool)
     (s : 's)
     (subst : SVal.SESubst.t)
-    (step : MP.step) : ('s, 'err) Res_list.t =
-  let open Res_list.Syntax in
+    (step : MP.step) : ('s * SVal.SESubst.t, 'err) Res_list.t =
   match (fst step : Asrt.atom) with
-  | CorePred (a_id, e_ins, e_outs) -> (
+  | CorePred (a_id, e_ins, e_outs) ->
       let vs_ins = List.map (subst_in_expr_opt ops s subst) e_ins in
       let failure = List.exists (fun x -> x = None) vs_ins in
       if failure then (
@@ -530,35 +539,71 @@ and consume_core_pred_step
            candidate-selection hint (they are still checked below, by
            [match_ins_outs_lists]). *)
         let outs_hint = List.map (subst_in_expr_opt ops s subst) e_outs in
-        let** s'', vs_outs =
+        let results =
           Consume_hints.with_hint outs_hint (fun () ->
               ops.consume_core_pred ~no_auto_fold a_id s vs_ins)
         in
-        (* Separate outs into direct matchables and others *)
-        match match_ins_outs_lists ops s'' subst step vs_outs e_outs with
-        | Success s''' -> Res_list.return s'''
-        | Abort fail_pf ->
-            (* TODO: why is this not EPure (fail_pf) ? *)
-            let error = ops.mk_asrt_err [] fail_pf in
-            Res_list.error_with error
-        | Vanish -> Res_list.vanish)
+        let _, substs =
+          List.fold_left_map
+            (fun seen_success result ->
+              match result with
+              | Ok _ when own_substs && seen_success ->
+                  (true, SVal.SESubst.copy subst)
+              | Ok _ -> (true, subst)
+              | Error _ -> (seen_success, subst))
+            false results
+        in
+        List.concat
+          (List.map2
+             (fun result subst ->
+               match result with
+               | Error err -> Res_list.error_with err
+               | Ok (s'', vs_outs) -> (
+                   (* Separate outs into direct matchables and others *)
+                   match
+                     match_ins_outs_lists ops s'' subst step vs_outs e_outs
+                   with
+                   | Success s''' -> Res_list.return (s''', subst)
+                   | Abort fail_pf ->
+                       (* TODO: why is this not EPure (fail_pf) ? *)
+                       let error = ops.mk_asrt_err [] fail_pf in
+                       Res_list.error_with error
+                   | Vanish -> Res_list.vanish))
+             results substs)
   | _ -> raise (Failure "Impossible: consume_core_pred_step on non-CorePred")
 
+(** Matches one step; every branch learns into [subst]. *)
 and match_assertion
     (ops : ('s, 'err) ops)
     ?(no_auto_fold = false)
     (s : 's)
     (subst : SVal.SESubst.t)
     (step : MP.step) : ('s, 'err) Res_list.t =
-  match_assertion' ops ~no_auto_fold s subst step |> fst
+  match_assertion' ops ~no_auto_fold ~own_substs:false s subst step
+  |> fst |> Res_list.map fst
 
+(** Matches one step as {!match_assertion} does, turning an exception into an
+    error (or, in UX, a vanish). *)
 and match_assertion_safely
     (ops : ('s, 'err) ops)
     ?(no_auto_fold = false)
     (s : 's)
     (subst : SVal.SESubst.t)
     (step : MP.step) : ('s, 'err) Res_list.t * L.Report_id.t option =
-  try match_assertion' ops ~no_auto_fold s subst step
+  let res_list, assertion_id =
+    match_assertion_safely' ops ~no_auto_fold ~own_substs:false s subst step
+  in
+  (Res_list.map fst res_list, assertion_id)
+
+and match_assertion_safely'
+    (ops : ('s, 'err) ops)
+    ~(no_auto_fold : bool)
+    ~(own_substs : bool)
+    (s : 's)
+    (subst : SVal.SESubst.t)
+    (step : MP.step) :
+    ('s * SVal.SESubst.t, 'err) Res_list.t * L.Report_id.t option =
+  try match_assertion' ops ~no_auto_fold ~own_substs s subst step
   with err ->
     let () =
       L.verbose (fun m ->
@@ -643,7 +688,8 @@ and match_mp'
           else List_res.return (astate, subst, posts)
       | ConsumeStep (step, rest_mp) -> (
           let res_list, assertion_id =
-            match_assertion_safely ops astate subst step
+            match_assertion_safely' ops ~no_auto_fold:false ~own_substs:true
+              astate subst step
           in
           let successes, errors = Res_list.split res_list in
           match (!Config.under_approximation, successes, errors) with
@@ -655,7 +701,7 @@ and match_mp'
               (* Matching failed in OX. We try the next case *)
               let () = ops.log.log_failure astate subst (Some step) errors in
               match_mp' ops (rest_search_states, errors @ errs_so_far)
-          | _, [ state ], [] ->
+          | _, [ (state, subst) ], [] ->
               match_mp' ops
                 ( ((state, subst, rest_mp), assertion_id) :: rest_search_states,
                   errs_so_far )
@@ -671,7 +717,7 @@ and match_mp'
                  this *)
               let all_next : ('s, 'err) internal_mp_res =
                 List.concat_map
-                  (fun state ->
+                  (fun (state, subst) ->
                     let state = ops.copy state in
                     let subst = SVal.SESubst.copy subst in
                     Res_list.of_list_res
@@ -685,10 +731,10 @@ and match_mp'
               | Ok res -> Ok res
               | Error errs ->
                   match_mp' ops (rest_search_states, errs @ errs_so_far))
-          | true, first :: rem, _ ->
+          | true, (first, subst) :: rem, _ ->
               let rem =
                 List.map
-                  (fun state ->
+                  (fun (state, subst) ->
                     ((state, SVal.SESubst.copy subst, rest_mp), assertion_id))
                   rem
               in
