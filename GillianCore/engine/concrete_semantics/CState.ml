@@ -171,15 +171,7 @@ module Make
     Error "try_recovering not supported in concrete execution"
 
   let sure_is_nonempty _ = false
-
-  let pp_err fmt (err : err_t) : unit =
-    match err with
-    | EMem m_err -> CMemory.pp_err fmt m_err
-    | _ ->
-        raise
-          (Exceptions.Unsupported
-             "Concrete printer: non-memory and non-type error")
-
+  let pp_err = StateErr.pp_err CMemory.pp_err Expr.pp
   let can_fix (_ : err_t) : bool = false
   let get_failing_constraint (_ : err_t) : Expr.t = Lit (Bool true)
 
