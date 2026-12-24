@@ -10,7 +10,8 @@ proc i__is_cap(v) {
 };
 
 proc i__unops_negb(v) {
-       ret := "i__value_of_bool"(l-nth(v, 1i) = 0i);
+       b := "i__neg_bool_value"(v);
+       ret := "i__value_of_bool"(b);
        return
 };
 
@@ -22,7 +23,8 @@ proc i__unops_cast(t, v) {
   ptr: r := [cap_cast](v, t);
        ret := l-nth(r, 0i);
        return;
-  typ: goto [ t = "_Bool" ] boo num;
+  typ: v := "i__operand"(v);
+       goto [ t = "_Bool" ] boo num;
   boo: c := "i__is_cap"(v);
        goto [ c ] bcp bnm;
   bcp: n := [NULL]();

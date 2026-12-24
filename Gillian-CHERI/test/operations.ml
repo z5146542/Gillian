@@ -186,7 +186,12 @@ let () =
   crossing "NULL" C.null_program (VInt Z.zero);
   crossing "undefined" Undefined VUndef;
   List.iteri
-    (fun i c -> crossing (Fmt.str "capability %d" i) (prog c) (VCap c))
+    (fun i c ->
+      crossing (Fmt.str "capability %d" i) (prog c) (VCap c);
+      let i = i mod 16 in
+      let byte = Conc.CapValue.fragment (z i) c in
+      let form = Option.get (closed (expr_of loc byte)) in
+      crossing (Fmt.str "byte %d of a capability" i) form byte)
     grid;
   (* A pointee's size is lost, and NULL with another cursor is no NULL. *)
   check "the pointee's size" (equal (C.to_memory (prog ~size:4 c)) (VCap c));

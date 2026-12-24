@@ -1,0 +1,10 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* int y = *p + 1; with nothing stored at p. *)
+proc main() {
+      p := "i__malloc"({{ "uint64", 4i }});
+      y := "i__load"(p, "int32");
+      y := "i__binops_add"(y, {{ "int32", 1i }});
+      ret := {{ "int32", 0i }};
+      return
+};

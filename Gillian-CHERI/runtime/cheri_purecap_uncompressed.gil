@@ -36,6 +36,7 @@ proc i__cheri_tag_get(cap) {
 };
 
 proc i__cheri_address_set(cap, addr) {
+       addr := "i__operand"(addr);
        a := [get_address](cap);
        goto [ l-nth(l-nth(a, 0i), 0i) = l-nth(addr, 0i) ] sam oth;
   sam: r := [address_set](cap, l-nth(addr, 1i));
@@ -46,6 +47,7 @@ proc i__cheri_address_set(cap, addr) {
 
 (* Outside the old bounds the tag is cleared, and the program goes on. *)
 proc i__cheri_bounds_set(cap, n) {
+       n := "i__operand"(n);
        r := [bounds_set](cap, l-nth(n, 1i));
        ret := l-nth(r, 0i);
        return
@@ -65,6 +67,7 @@ proc i__cheri_tag_clear(cap) {
 
 (* The permission is numbered as in the programs' own header, cheri_c_test.h: enum perm. *)
 proc i__builtin_cheri_perms_get(cap, k) {
+       k := "i__operand"(k);
        p := l-nth({{ "load", "store", "cap_load", "cap_store", "cap_store_local", "global" }}, l-nth(k, 1i));
        r := [get_perms](cap, p);
        ret := "i__value_of_bool"(l-nth(r, 0i));
@@ -100,6 +103,7 @@ proc i__cheri_perms_get(cap) {
    it is, and a bit without a permission here is not looked at. A symbolic mask
    is declined at the first bit: the solver has no bitwise operator. *)
 proc i__cheri_perms_and(cap, mask) {
+       mask := "i__operand"(mask);
        goto [ (typeOf l-nth(mask, 0i)) = Str ] num bad;
   num: ps := "i__permission_bits"();
        k := 0i;

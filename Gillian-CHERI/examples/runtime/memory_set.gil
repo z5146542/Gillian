@@ -1,0 +1,25 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* memset writes the byte that its int converts to, and looks at nothing for no byte. *)
+proc main() {
+      x := "i__malloc"({{ "uint64", 32i }});
+      x := "i__unops_cast"(4i, x);
+      p := "i__malloc"({{ "uint64", 16i }});
+      u := "i__store"(x, p);
+      r := "memset"(x, {{ "int32", -2i }}, {{ "uint64", 6i }});
+      assert (r = x);
+      v := "i__load"(x, "int32");
+      assert (v = {{ "int32", -16843010i }});
+      v := "i__load"(x, "uint8");
+      assert (v = {{ "uint8", 254i }});
+      c := "i__load"(x, "cap");
+      assert (c = {{ }});
+      r := "memset"(x, {{ "int32", 256i }}, {{ "uint64", 32i }});
+      c := "i__load"(x, "cap");
+      n := [NULL]();
+      e := "i__binops_cmp_eq"(c, n);
+      assert (e = {{ "int32", 1i }});
+      r := "memset"(n, {{ "int32", 1i }}, {{ "uint64", 0i }});
+      ret := {{ "int32", 0i }};
+      return
+};

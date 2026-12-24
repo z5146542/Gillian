@@ -1,0 +1,36 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* for (i = 0; i < 16; i++) q[i] = p[i]; *)
+proc copied(x, p, type) {
+       q := "i__malloc"({{ "uint64", 16i }});
+       i := 0i;
+  lop: goto [ i i< 16i ] nxt fin;
+  nxt: b := "i__load"(p, type);
+       u := "i__store"(q, b);
+       p := "i__binops_add"(p, {{ "int64", 1i }});
+       q := "i__binops_add"(q, {{ "int64", 1i }});
+       i := i i+ 1i;
+       goto lop;
+  fin: q := "i__binops_sub"(q, {{ "int64", 16i }});
+       c := "i__load"(q, "cap");
+       same := "i__binops_cmp_eq"(c, x);
+       assert (same = {{ "int32", 1i }});
+       t := "i__cheri_tag_get"(c);
+       assert (t = {{ "int32", 0i }});
+       ret := {{ "int32", 0i }};
+       return
+};
+
+(* A capability copied by its bytes, at each of C's two types of one byte: the copy is the capability without its tag, and the one that was read keeps its own. After the examples copied_by_bytes and copied_by_signed_bytes of the Rocq (CheriTagsChecks.v). *)
+proc main() {
+      x := "i__malloc"({{ "uint64", 16i }});
+      p := "i__malloc"({{ "uint64", 16i }});
+      u := "i__store"(p, x);
+      u := "copied"(x, p, "uint8");
+      u := "copied"(x, p, "int8");
+      c := "i__load"(p, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 1i }});
+      ret := {{ "int32", 0i }};
+      return
+};

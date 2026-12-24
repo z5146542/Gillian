@@ -75,6 +75,57 @@ let null_cap : cap =
 
 let null_program = to_program ~size:Z.one null_cap
 
+(** A capability inside a fragment, the one value of a program that keeps the
+    memory's form of it: the symbolic half's list ([Cheri_states.CapValue]) *)
+let in_fragment (c : cap) : Literal.t =
+  LList
+    [
+      Bool c.tag;
+      LList [ Loc (block c); Int (ofs c) ];
+      Int c.base;
+      Int c.length;
+      Bool c.load;
+      Bool c.cap_load;
+      Bool c.store;
+      Bool c.cap_store;
+      Bool c.cap_store_local;
+      Bool c.global;
+    ]
+
+let of_fragment : Literal.t -> t option = function
+  | LList
+      [
+        Int i;
+        LList
+          [
+            Bool tag;
+            LList [ Loc b; Int o ];
+            Int base;
+            Int length;
+            Bool load;
+            Bool cap_load;
+            Bool store;
+            Bool cap_store;
+            Bool cap_store_local;
+            Bool global;
+          ];
+      ] ->
+      Some
+        (fragment i
+           {
+             tag;
+             ptr = (b, o);
+             base;
+             length;
+             load;
+             cap_load;
+             store;
+             cap_store;
+             cap_store_local;
+             global;
+           })
+  | _ -> None
+
 (** What is neither an address, nor a size, nor stored by any chunk *)
 let no_value l = VString (Fmt.to_to_string Literal.pp l)
 
@@ -86,7 +137,7 @@ let to_memory (l : Literal.t) : t =
   | Some (c, _), _ -> VCap c
   | None, LList [ String ("int" | "long"); Int i ] -> VInt i
   | None, (Undefined | Null) -> VUndef
-  | None, _ -> no_value l
+  | None, _ -> Option.value (of_fragment l) ~default:(no_value l)
 
 (** A program's size: a bare integer *)
 let size_to_memory : Literal.t -> t = function
@@ -111,13 +162,18 @@ let args_to_memory (a : Actions.freeing_action) (args : Literal.t list) =
       [ to_memory addr; to_memory v; VString (chunk_of_program ch) ]
   | _ -> List.map to_memory args
 
-(** The memory's answer to a program, at the capability's chunk *)
+(** The memory's answer to a program, at the capability's chunk and at a byte's,
+    where it may be a fragment. No other value is an answer of a load, [alloc]
+    or [free]. *)
 let of_memory : t -> Literal.t = function
   | VCap c -> to_program ~size:Z.one c
   | VInt i when Z.equal i Z.zero -> null_program
   | VInt i | VNat i -> LList [ String "long"; Int i ]
   | VNull | VUndef -> Undefined
-  | v -> Fmt.failwith "CheriOperations: no program's value: %a" pp v
+  | v -> (
+      match fragment_of v with
+      | Some (i, c) -> LList [ Int i; in_fragment c ]
+      | None -> Fmt.failwith "CheriOperations: no program's value: %a" pp v)
 
 (** {1 The actions} *)
 

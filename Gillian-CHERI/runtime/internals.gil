@@ -2,7 +2,26 @@
 
 (* A C integer is {{ type, n }}, its type one of the eight names below. An
    unsigned one is stored at the memory's signed chunk of its size at four and
-   eight bytes, where there is only one, and is read back into its range. *)
+   eight bytes, where there is only one, and is read back into its range.
+
+   A variable of one byte may also hold a byte of a capability, a fragment
+   {{ i, c }} with i its index and c the memory's form of the capability. It is
+   loaded and stored as it is, and has no number: i__operand. *)
+
+(* The value v as an operand: an integer, an address or a capability. A value
+   that is undefined is the empty list, from a load, or a variable's before the
+   first assignment. It may be assigned, passed and returned, and C gives no
+   meaning to computing with it. Of an unknown v, undefined is asked for first,
+   and then the integer. *)
+proc i__operand(v) {
+       goto [ (v = undefined) or (v = {{ }}) ] und def;
+  def: goto [ (typeOf l-nth(v, 0i)) = Str ] fin oth;
+  oth: goto [ (typeOf l-nth(v, 0i)) = Obj ] fin frg;
+  fin: ret := v;
+       return;
+  und: fail[undefined_behaviour]("an undefined value as an operand");
+  frg: fail[unsupported]("a byte of a capability as an operand", v)
+};
 
 (* n in the range of the type t. EXTERN_wrap(n, m, h, k) (External.ml) is n
    modulo m in [-h, m - h), for n + k >= 0: here for every n >= -2^128. *)
@@ -71,7 +90,8 @@ proc i__chunk(t) {
 };
 
 (* A load that finds an undefined value answers the empty list, as the compiled
-   programs expect. *)
+   programs expect. One of a byte may find a fragment, whose tag the memory has
+   cleared: so a copy of a capability by its bytes has no tag. *)
 proc i__load(cap, t) {
        ch := "i__chunk"(t);
        v := [load](cap, ch);
@@ -82,11 +102,13 @@ proc i__load(cap, t) {
   def: goto [ t = "cap" ] fin num;
   fin: ret := v;
        return;
-  num: ret := "i__number"(t, l-nth(v, 1i));
+  num: goto [ (typeOf l-nth(v, 0i)) = Str ] int fin;
+  int: ret := "i__number"(t, l-nth(v, 1i));
        return
 };
 
-(* The chunk is read off the value: an integer's type, or a capability. *)
+(* The chunk is read off the value: an integer's type, a capability, or a byte of
+   one, which the memory stores alike at both chunks of one byte. *)
 proc i__store(cap, v) {
        c := "i__is_cap"(v);
        goto [ c ] cap num;
@@ -95,8 +117,13 @@ proc i__store(cap, v) {
        return;
   num: goto [ (typeOf v) = List ] lst bad;
   lst: goto [ (l-len v) = 2i ] typ bad;
-  typ: ch := "i__chunk"(l-nth(v, 0i));
+  typ: goto [ (typeOf l-nth(v, 0i)) = Str ] int oth;
+  int: ch := "i__chunk"(l-nth(v, 0i));
        u := [store](cap, {{ "int", l-nth(v, 1i) }}, ch);
+       ret := v;
+       return;
+  oth: goto [ (typeOf l-nth(v, 0i)) = Int ] frg bad;
+  frg: u := [store](cap, v, "int8unsigned");
        ret := v;
        return;
   bad: fail[type]("a store of a value with no type", v)
@@ -111,12 +138,16 @@ proc i__value_of_bool(b) {
 };
 
 proc i__bool_of_value(v) {
-       ret := not (l-nth(v, 1i) = 0i);
+       v := "i__operand"(v);
+       goto [ (typeOf l-nth(v, 0i)) = Str ] num oth;
+  oth: v := "i__unops_cast"("_Bool", v);
+  num: ret := not (l-nth(v, 1i) = 0i);
        return
 };
 
 proc i__neg_bool_value(v) {
-       ret := (l-nth(v, 1i) = 0i);
+       b := "i__bool_of_value"(v);
+       ret := not b;
        return
 };
 

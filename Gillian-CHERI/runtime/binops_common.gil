@@ -1,12 +1,15 @@
 #internal
 
 (* An operand is an integer {{ type, n }}, a capability, or an address
-   {{ block, offset }}, as i__cheri_address_get answers. *)
+   {{ block, offset }}, as i__cheri_address_get answers. i__operand
+   (internals.gil) refuses any other value, by name. *)
 
 (* The two numbers that a comparison is of. Two capabilities or addresses are
    compared by their offsets in one block; their tags, bounds and permissions
    are not looked at. *)
 proc i__comparands(v1, v2) {
+       v1 := "i__operand"(v1);
+       v2 := "i__operand"(v2);
        c1 := "i__is_cap"(v1);
        c2 := "i__is_cap"(v2);
        goto [ c1 and c2 ] cap oth;
@@ -52,6 +55,8 @@ proc i__binops_cmp_geq(v1, v2) {
    Neither tags nor validity is looked at. An address in a block is not 0, which
    is NULL's, and has no other number to compare. *)
 proc i__binops_cmp_eq(v1, v2) {
+       v1 := "i__operand"(v1);
+       v2 := "i__operand"(v2);
        c1 := "i__is_cap"(v1);
        c2 := "i__is_cap"(v2);
        goto [ c1 and c2 ] cap oth;
@@ -86,6 +91,8 @@ proc i__binops_cmp_neq(v1, v2) {
 
 (* A capability moves by its pointee's size, whatever its bounds. *)
 proc i__binops_add(v1, v2) {
+       v1 := "i__operand"(v1);
+       v2 := "i__operand"(v2);
        c1 := "i__is_cap"(v1);
        goto [ c1 ] cl n1;
   cl:  r := [cap_add](v1, l-nth(v2, 1i));
@@ -106,6 +113,8 @@ proc i__binops_add(v1, v2) {
 
 (* The difference of two pointers is in pointees. *)
 proc i__binops_sub(v1, v2) {
+       v1 := "i__operand"(v1);
+       v2 := "i__operand"(v2);
        c1 := "i__is_cap"(v1);
        goto [ c1 ] cl n1;
   cl:  c2 := "i__is_cap"(v2);
@@ -136,6 +145,8 @@ proc i__binops_mul(v1, v2) {
 
 (* The compiler casts the two operands of an arithmetic operator to one type. *)
 proc i__common_type(v1, v2) {
+       v1 := "i__operand"(v1);
+       v2 := "i__operand"(v2);
        goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] sam bad;
   sam: ret := l-nth(v1, 0i);
        return;
@@ -143,7 +154,9 @@ proc i__common_type(v1, v2) {
 };
 
 proc i__binops_and(v1, v2) {
-       ret := "i__value_of_bool"((not (l-nth(v1, 1i) = 0i)) and (not (l-nth(v2, 1i) = 0i)));
+       b1 := "i__bool_of_value"(v1);
+       b2 := "i__bool_of_value"(v2);
+       ret := "i__value_of_bool"(b1 and b2);
        return
 };
 
@@ -223,6 +236,8 @@ proc i__binops_mod(v1, v2) {
    solver cannot express: a symbolic amount, and symbolic operands other than of
    & with a literal mask 2^k - 1. *)
 proc i__shift(op, v1, v2) {
+       v1 := "i__operand"(v1);
+       v2 := "i__operand"(v2);
        t := l-nth(v1, 0i);
        goto [ (typeOf l-nth(v2, 0i)) = Str ] typ bad;
   typ: goto [ (t = "int32") or (t = "uint32") ] w32 oth;
@@ -275,6 +290,8 @@ proc i__binops_bitwisexor(v1, v2) {
 
 (* Every value of the eight types is its own representative at 128 bits. *)
 proc i__binops_bitwiseand(v1, v2) {
+       v1 := "i__operand"(v1);
+       v2 := "i__operand"(v2);
        goto [ (typeOf l-nth(v1, 0i)) = Obj ] fst n1;
   fst: ret := "i__address_low_bits"(v1, v2);
        return;

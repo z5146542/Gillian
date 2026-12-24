@@ -7,6 +7,10 @@ address_and_one        both  comparison
 allocation             both  not_covered
 bits                   both  ok
 bits_symbolic          wpst  ok
+byte_compared          both  unsupported
+byte_converted         both  unsupported
+byte_in_string         both  unsupported
+bytes_copied           both  ok
 divide_by_zero         both  undefined_behaviour
 divide_narrow          both  operator
 division_errors        wpst  undefined_behaviour
@@ -15,6 +19,7 @@ division_signs         wpst  ok
 integers               both  ok
 mask_address           both  operator
 mask_address_high      both  operator
+memory_set             both  ok
 narrow_address         both  cast
 operators              both  ok
 operators_symbolic     wpst  ok
@@ -31,3 +36,6 @@ shift_amount_negative  both  undefined_behaviour
 shift_symbolic         wpst  unsupported
 strings                both  not_covered
 trap                   both  trap
+undefined_moved        both  ok
+undefined_operand      both  undefined_behaviour
+undefined_size         both  undefined_behaviour
