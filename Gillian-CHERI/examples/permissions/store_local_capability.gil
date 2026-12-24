@@ -4,14 +4,14 @@ import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.
 proc main() {
       x := "i__malloc"({{ "uint64", 32i }});
       x := "i__unops_cast"(4i, x);
-      u := "i__store"(x, {{ "int32", 7i }});
+      u := "i__store"(x, {{ "int32", 7i }}, "int32");
       y := "i__malloc"({{ "uint64", 32i }});
       y := "i__unops_cast"(4i, y);
       r := [perms_clear](x, "cap_store_local");
       x := l-nth(r, 0i);
       r := [perms_clear](y, "global");
       y := l-nth(r, 0i);
-      u := "i__store"(x, y);
+      u := "i__store"(x, y, "cap");
       ret := {{ "int32", 0i }};
       return
 };

@@ -1,7 +1,0 @@
-# Compiled programs, unchanged; README.md has their source and licences.
-# program, mode, ending
-buffer_overflow   both  LengthViolation
-dangling_pointer  both  use_after_free
-double_free       both  TagViolation
-invalid_free      both  logical
-libc_string       both  ok

@@ -1,5 +1,4 @@
-# Symbolic variants of four of the paper's programs, each with a twin that has the
-# fault, written for this instance.
+# Programs with inputs, each with a twin that has the fault.
 # program, mode, ending
 buffer_overflow       wpst  ok
 buffer_overflow_bug   wpst  LengthViolation

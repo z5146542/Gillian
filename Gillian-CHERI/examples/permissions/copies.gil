@@ -6,7 +6,7 @@ proc main() {
       x := "i__unops_cast"(4i, x);
       y := "i__malloc"({{ "uint64", 64i }});
       y := "i__unops_cast"(4i, y);
-      u := "i__store"(x, y);
+      u := "i__store"(x, y, "cap");
       u := "i__memcpy"(y, x, {{ "uint64", 32i }});
       c := "i__load"(y, "cap");
       t := "i__cheri_tag_get"(c);

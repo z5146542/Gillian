@@ -4,7 +4,7 @@ import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.
 proc main() {
       x := "i__malloc"({{ "uint64", 16i }});
       p := "i__malloc"({{ "uint64", 16i }});
-      u := "i__store"(p, x);
+      u := "i__store"(p, x, "cap");
       b := "i__load"(p, "uint8");
       e := "i__binops_cmp_eq"(b, b);
       ret := {{ "int32", 0i }};

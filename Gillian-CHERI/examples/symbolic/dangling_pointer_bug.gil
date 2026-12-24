@@ -8,7 +8,7 @@ proc main() {
       b := {{ "int32", n0 }};
       x := "i__malloc"({{ "uint64", 4i }});
       x := "i__unops_cast"(4i, x);
-      u := "i__store"(x, {{ "int32", 420i }});
+      u := "i__store"(x, {{ "int32", 420i }}, "int32");
       y := x;
       c := "i__bool_of_value"(b);
       goto [ c ] fre rea;

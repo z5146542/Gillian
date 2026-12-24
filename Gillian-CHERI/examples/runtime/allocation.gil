@@ -9,8 +9,8 @@ proc main() {
       y := "i__binops_add"(x, {{ "int32", 1i }});
       v := "i__load"(y, "int32");
       assert (v = {{ "int32", 0i }});
-      u := "i__store"(x, {{ "int32", 5i }});
-      u := "i__store"(y, {{ "int32", 6i }});
+      u := "i__store"(x, {{ "int32", 5i }}, "int32");
+      u := "i__store"(y, {{ "int32", 6i }}, "int32");
       x := "realloc"(x, {{ "uint64", 16i }});
       x := "i__unops_cast"(4i, x);
       y := "i__binops_add"(x, {{ "int32", 1i }});
@@ -30,7 +30,7 @@ proc main() {
       assert (v = {{ "int32", 0i }});
       n := [NULL]();
       x := "realloc"(n, {{ "uint64", 8i }});
-      u := "i__store"(x, {{ "int64", 9i }});
+      u := "i__store"(x, {{ "int64", 9i }}, "int64");
       x := "i__free"(x);
       n := "i__free"(n);
       ret := {{ "int32", 0i }};

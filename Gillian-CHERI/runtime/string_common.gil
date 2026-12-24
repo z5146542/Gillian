@@ -37,7 +37,7 @@ proc strcmp(s1, s2) {
 proc strcpy(dst, src) {
        ret := dst;
   lop: c := "i__character"(src, "int8");
-       u := "i__store"(dst, c);
+       u := "i__store"(dst, c, "int8");
        goto [ l-nth(c, 1i) = 0i ] fin nxt;
   nxt: dst := "i__binops_add"(dst, {{ "int64", 1i }});
        src := "i__binops_add"(src, {{ "int64", 1i }});

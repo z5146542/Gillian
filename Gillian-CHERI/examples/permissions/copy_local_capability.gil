@@ -8,7 +8,7 @@ proc main() {
       y := "i__unops_cast"(4i, y);
       r := [perms_clear](y, "global");
       l := l-nth(r, 0i);
-      u := "i__store"(x, l);
+      u := "i__store"(x, l, "cap");
       r := [perms_clear](y, "cap_store_local");
       d := l-nth(r, 0i);
       u := "i__memcpy"(d, x, {{ "uint64", 16i }});

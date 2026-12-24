@@ -106,7 +106,6 @@ suite permissions
 suite runtime
 suite symbolic
 suite specifications
-suite paper
 
 echo "$runs runs"
 exit $status

@@ -6,7 +6,7 @@ proc main() {
       x := "i__unops_cast"(4i, x);
       y := "i__malloc"({{ "uint64", 64i }});
       y := "i__unops_cast"(4i, y);
-      u := "i__store"(x, y);
+      u := "i__store"(x, y, "cap");
       r := [perms_clear](y, "cap_store");
       d := l-nth(r, 0i);
       u := "i__memcpy"(d, x, {{ "uint64", 16i }});

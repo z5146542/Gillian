@@ -16,7 +16,7 @@ proc main() {
       a := "i__global"($loc_a, {{ "uint64", 12i }}, false);
       a := "i__unops_cast"(4i, a);
       p := "i__binops_add"(a, {{ "int32", i }});
-      u := "i__store"(p, {{ "int32", v }});
+      u := "i__store"(p, {{ "int32", v }}, "int32");
       r := "i__load"(p, "int32");
       assert (r = {{ "int32", v }});
       goto [ i = 0i ] end oth;

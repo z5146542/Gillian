@@ -1,0 +1,15 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* int *q, *r; q = r; *q; as undefined_stored, and then a load through the pointer. *)
+proc main() {
+      p := "i__malloc"({{ "uint64", 16i }});
+      q := "i__malloc"({{ "uint64", 16i }});
+      u := "i__store"(q, {{ "int32", 5i }}, "int32");
+      u := "i__store"(p, q, "cap");
+      r := undefined;
+      u := "i__store"(p, r, "cap");
+      c := "i__load"(p, "cap");
+      v := "i__load"(c, "int32");
+      ret := {{ "int32", 0i }};
+      return
+};

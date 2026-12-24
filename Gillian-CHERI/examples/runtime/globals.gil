@@ -12,18 +12,18 @@ import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.
 proc main() {
       g := "i__global_make"($loc_p, {{ "uint64", 32i }});
       n := "i__global"($loc_n, {{ "uint64", 4i }}, false);
-      u := "i__store"(g, n);
+      u := "i__store"(g, n, "cap");
       u := "i__global_finish"($loc_p);
       g := "i__global_make"($loc_n, {{ "uint64", 4i }});
-      u := "i__store"(g, {{ "int32", 5i }});
+      u := "i__store"(g, {{ "int32", 5i }}, "int32");
       u := "i__global_finish"($loc_n);
       g := "i__global_make"($loc_k, {{ "uint64", 4i }});
-      u := "i__store"(g, {{ "int32", 7i }});
+      u := "i__store"(g, {{ "int32", 7i }}, "int32");
       u := "i__global_finish"($loc_k);
       g := "i__global_make"($loc_string, {{ "uint64", 3i }});
-      u := "i__store"(g, {{ "uint8", 97i }});
+      u := "i__store"(g, {{ "uint8", 97i }}, "uint8");
       g := "i__binops_add"(g, {{ "int64", 1i }});
-      u := "i__store"(g, {{ "uint8", 98i }});
+      u := "i__store"(g, {{ "uint8", 98i }}, "uint8");
       u := "i__global_finish"($loc_string);
       g := "i__global_make"($loc_none, {{ "uint64", 0i }});
       u := "i__global_finish"($loc_none);
@@ -82,7 +82,7 @@ proc values() {
       v := "i__load"(c, "int32");
       assert (v = {{ "int32", 5i }});
       (* *p = 6; n is 6 *)
-      u := "i__store"(c, {{ "int32", 6i }});
+      u := "i__store"(c, {{ "int32", 6i }}, "int32");
       v := "i__load"(n, "int32");
       assert (v = {{ "int32", 6i }});
       (* q is NULL *)

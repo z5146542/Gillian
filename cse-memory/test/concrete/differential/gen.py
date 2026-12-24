@@ -191,7 +191,7 @@ def capability_sequence():
         r = rnd.random() if step > 1 else 0  # two capabilities to begin with
         if r < 0.24:
             o = anywhere(b) if some(0.06) else place(b)
-            v = ("int", rnd.choice([0, 0, 1])) if some(0.08) else kept()
+            v = ("undef",) if some(0.08) else ("int", rnd.choice([0, 0, 1])) if some(0.08) else kept()
             acts.append(("store", [through(b, o, "2345"), v, ("str", "cap16")]))
         elif r < 0.31:
             i = rnd.randrange(16)

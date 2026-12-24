@@ -1,0 +1,12 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* long v = (long)p; at a place for a pointer, with the cast left out. *)
+proc main() {
+      p := "i__malloc"({{ "uint64", 16i }});
+      q := "i__malloc"({{ "uint64", 16i }});
+      v := "i__cheri_address_get"(p);
+      v := "i__unops_cast"("int64", v);
+      u := "i__store"(q, v, "cap");
+      ret := {{ "int32", 0i }};
+      return
+};

@@ -5,7 +5,7 @@ proc main() {
       x := "i__malloc"({{ "uint64", 32i }});
       x := "i__unops_cast"(4i, x);
       p := "i__malloc"({{ "uint64", 16i }});
-      u := "i__store"(x, p);
+      u := "i__store"(x, p, "cap");
       r := "memset"(x, {{ "int32", -2i }}, {{ "uint64", 6i }});
       assert (r = x);
       v := "i__load"(x, "int32");

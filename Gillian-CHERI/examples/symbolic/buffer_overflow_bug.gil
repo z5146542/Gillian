@@ -13,7 +13,7 @@ proc main() {
       c := "i__bool_of_value"(c);
       goto [ c ] bod fin;
  bod: q := "i__binops_add"(x, i);
-      u := "i__store"(q, i);
+      u := "i__store"(q, i, "int32");
       i := "i__binops_add"(i, {{ "int32", 1i }});
       goto lop;
  fin: ret := {{ "int32", 0i }};

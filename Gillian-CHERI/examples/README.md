@@ -7,6 +7,3 @@ and `scripts/testPrograms.sh` runs them against it.
 GIL. They check the instance itself: the tests on a capability's permissions, which
 no compiled program reaches, the procedures of `runtime/`, and the mode `verify`.
 They are not an evaluation on C programs.
-
-A suite from elsewhere is a directory with a `README.md` of its own, which names
-its source, commit and licence.

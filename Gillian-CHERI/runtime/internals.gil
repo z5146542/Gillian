@@ -107,26 +107,33 @@ proc i__load(cap, t) {
        return
 };
 
-(* The chunk is read off the value: an integer's type, a capability, or a byte of
-   one, which the memory stores alike at both chunks of one byte. *)
-proc i__store(cap, v) {
-       c := "i__is_cap"(v);
-       goto [ c ] cap num;
-  cap: u := [store](cap, v, "cap");
+(* The value v at a place of the type t, a name of i__chunk; the answer is v. The
+   type is read first, whatever v is, so a call without one stores nothing.
+
+   An undefined value passes, and leaves the bytes of the place undefined. Any
+   other has the place's type: the memory takes an integer of another type too,
+   and would write too many bytes or too few. A byte of a capability has a place
+   of one byte. *)
+proc i__store(cap, v, t) {
+       ch := "i__chunk"(t);
        ret := v;
+       goto [ (v = undefined) or (v = {{ }}) ] und def;
+  und: u := [store](cap, undefined, ch);
        return;
-  num: goto [ (typeOf v) = List ] lst bad;
-  lst: goto [ (l-len v) = 2i ] typ bad;
-  typ: goto [ (typeOf l-nth(v, 0i)) = Str ] int oth;
-  int: ch := "i__chunk"(l-nth(v, 0i));
-       u := [store](cap, {{ "int", l-nth(v, 1i) }}, ch);
-       ret := v;
+  def: goto [ (typeOf v) = List ] lst bad;
+  lst: goto [ (typeOf l-nth(v, 0i)) = Str ] int oth;
+  int: goto [ l-nth(v, 0i) = t ] num bad;
+  num: u := [store](cap, {{ "int", l-nth(v, 1i) }}, ch);
        return;
-  oth: goto [ (typeOf l-nth(v, 0i)) = Int ] frg bad;
-  frg: u := [store](cap, v, "int8unsigned");
-       ret := v;
+  oth: goto [ (l-len v) = 12i ] cap n1;
+  cap: goto [ t = "cap" ] raw bad;
+  n1:  goto [ (typeOf l-nth(v, 0i)) = Int ] frg adr;
+  frg: goto [ (t = "int8") or (t = "uint8") ] raw bad;
+  raw: u := [store](cap, v, ch);
        return;
-  bad: fail[type]("a store of a value with no type", v)
+  adr: goto [ (t = "int64") or (t = "uint64") ] kpt bad;
+  kpt: fail[unsupported]("an address kept in memory as an integer", v);
+  bad: fail[type]("a store of a value that does not have the type of its place", v, t)
 };
 
 proc i__value_of_bool(b) {
