@@ -1,4 +1,4 @@
-(* The concrete memory (C3gil_lib.Cse_concrete) against the Rocq it follows.
+(* The concrete memory (Cse_memory.Cse_concrete) against the Rocq it follows.
 
    1. Every closed computation of bot_theories/ShapedTreeChecks.v,
       ShapedMemoryChecks.v and PtrArrayChecks.v's concrete section, with the
@@ -22,7 +22,7 @@
    reaches a pointer, so the trees are the same. A run [Compact UUndef k] is
    [Compact (UUndef, k)]. *)
 
-open C3gil_lib.Cse_concrete
+open Cse_memory.Cse_concrete
 module ST = ShapedTree
 module SM = ShapedMemory
 module CN = CompactNode
@@ -30,7 +30,7 @@ module AN = ArrayNode
 module U = UndefinedSingle
 module S = PtrSingle
 module V = Val
-module Chunk = C3gil_lib.Chunk
+module Chunk = Cse_memory.Chunk
 open TreeNode
 
 let failures = ref 0

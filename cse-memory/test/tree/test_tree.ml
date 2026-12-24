@@ -8,10 +8,10 @@
 
 open Gil_syntax
 open Monadic
-module Sigs = C3gil_lib.Cse_states.Sigs
-module B = C3gil_lib.Cse_states.BlockTree.Make_unsealed (Test_node)
+module Sigs = Cse_memory.Cse_states.Sigs
+module B = Cse_memory.Cse_states.BlockTree.Make_unsealed (Test_node)
 module N = Test_node
-module Chunk = C3gil_lib.Chunk
+module Chunk = Cse_memory.Chunk
 
 let failures = ref 0
 let checks = ref 0

@@ -1,0 +1,14 @@
+; The CSE block-tree memory: its symbolic layers (cse_states/), the stacks
+; assembled from them (stacks/) and its concrete memory (cse_concrete/).
+; Independent of CompCert.
+
+(include_subdirs qualified)
+
+(library
+ (name cse_memory)
+ (public_name cse-memory)
+ (libraries gillian gillian.ppx_sat.runtime ppx_deriving_yojson.runtime)
+ (preprocess
+  (pps ppx_deriving.std ppx_deriving_yojson gillian.ppx_sat))
+ (instrumentation
+  (backend landmarks --auto)))

@@ -1,48 +1,9 @@
-; Checks of the CSE port's node layer (lib/cse_states/Node.ml), run
-; against Gillian's solver. `dune build @Gillian-C3/test/runtest` runs them.
-
-(executable
- (name test_node)
- (modules test_node)
- (libraries c3gil_lib gillian gillian.ppx_sat.runtime fmt unix))
-
-(rule
- (alias runtest)
- (action
-  (run %{exe:test_node.exe})))
-
-; A read of elements of unknown kind, each branch turned back into the engine's
-; path condition as the engine does.
-
-(executable
- (name type_env_conflict)
- (modules type_env_conflict)
- (libraries c3gil_lib gillian fmt))
-
-(rule
- (alias runtest)
- (action
-  (run %{exe:type_env_conflict.exe})))
-
-; A specification's array at an integer chunk: the answers of the node layer
-; and of the block tree over it.
-
-(executable
- (name ranged_arrays)
- (modules ranged_arrays)
- (libraries c3gil_lib gillian fmt))
-
-(rule
- (alias runtest)
- (action
-  (run %{exe:ranged_arrays.exe})))
-
 ; The memory's chunk sizes, against CompCert's.
 
 (executable
  (name compcert_chunks)
  (modules compcert_chunks)
- (libraries c3gil_lib compcert fmt))
+ (libraries cse-memory compcert fmt))
 
 (rule
  (alias runtest)

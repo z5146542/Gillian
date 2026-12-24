@@ -48,14 +48,14 @@ default of 1, every path stops at its first fork after the start.
 ## The stack `act` runs on
 
 `act` runs a program whose symbol list has no variable on a stack without permission levels
-(`lib/stacks/CompCertNoGlobals.ml`): the full stack with its permission level left out. Both
-stacks are one assembly (`lib/stacks/CC_Stack.ml`) applied to the block below it: the full
-stack's is the permission level (`lib/cse_states/PermLayer.ml`) over the block tree, and the
-smaller stack's is the block tree itself. Any other program, and every other mode, runs on the
-full stack (`lib/stacks/CompCert.ml`). A string literal is a variable, and a
+(`cse-memory/lib/stacks/CompCertNoGlobals.ml`): the full stack with its permission level left out.
+Both stacks are one assembly (`cse-memory/lib/stacks/CC_Stack.ml`) applied to the block below it:
+the full stack's is the permission level (`cse-memory/lib/cse_states/PermLayer.ml`) over the block
+tree, and the smaller stack's is the block tree itself. Any other program, and every other mode,
+runs on the full stack (`cse-memory/lib/stacks/CompCert.ml`). A string literal is a variable, and a
 function's block under `--allocated-functions` counts as one. `--full-stack` keeps the full
-stack for every program. `lib/stacks/Choice.ml` makes the choice once the program is compiled,
-and the run names it after the counts:
+stack for every program. `cse-memory/lib/stacks/Choice.ml` makes the choice once the program is
+compiled, and the run names it after the counts:
 
     STACK: CompCertNoGlobals, no permission level, as the program has no global variable
     STACK: CompCert, the program has global variables: calls
@@ -93,8 +93,8 @@ and the run names it after the counts:
   misaligned bug specification holds a resource of the block on both stacks, which the caller
   does not hold and cannot be given at a call (F7).
 - **A freed block.** An access to a freed block runs on the empty block, as on the full stack
-  (`lib/cse_states/FreeOverride.ml`), where a miss becomes the use after free. So every load
-  and store at a freed block is a use after free on both stacks. At an offset that may be
+  (`cse-memory/lib/cse_states/FreeOverride.ml`), where a miss becomes the use after free. So every
+  load and store at a freed block is a use after free on both stacks. At an offset that may be
   misaligned, the full stack misses the level first and reports it once; without levels the
   block's alignment test comes first, and the use after free is reported on each side of it
   (`stacks/frees.c`, `after_free_at`: 6 bug specifications at 2, against 4 with `--full-stack
@@ -119,13 +119,14 @@ renaming.
 
 ## Tests the path condition already decides
 
-`lib/cse_states/Fast.ml` skips the solver questions that a fact of the path condition answers
-by itself. Each layer of the memory model that tests a guard (`BlockTree.ml`, `CseMemory.ml`,
-`Cuts.ml`, `Node.ml`, `PermLayer.ml` and `FreeOverride.ml`, in `lib/cse_states/`; the empty
-block's miss, `MissAtZero.ml`, tests none) takes `Delayed` and the runtime of `if%sat` and
-`if%ent` from it, so it acts in every mode, not only in `act`. The set of defined lists above
-the map (`lib/stacks/Defined.ml`, `../defined/README.md`) asks the monad directly: its
-entailment of an element's range and its check of a fact against the path condition.
+`cse-memory/lib/cse_states/Fast.ml` skips the solver questions that a fact of the path condition
+answers by itself. Each layer of the memory model that tests a guard (`BlockTree.ml`,
+`CseMemory.ml`, `Cuts.ml`, `Node.ml`, `PermLayer.ml` and `FreeOverride.ml`, in
+`cse-memory/lib/cse_states/`; the empty block's miss, `MissAtZero.ml`, tests none) takes `Delayed`
+and the runtime of `if%sat` and `if%ent` from it, so it acts in every mode, not only in `act`. The
+set of defined lists above the map (`cse-memory/lib/stacks/Defined.ml`, `../defined/README.md`) asks
+the monad directly: its entailment of an element's range and its check of a fact against the path
+condition.
 
 - **What it skips.** The fact is a test's guard, or its negation, among the path condition's
   facts. A guard is looked up as written and as the monad reduces it before it records a fact,
@@ -172,7 +173,7 @@ entailment of an element's range and its check of a fact against the path condit
 
 - **A fix of a miss at a location the path does not resolve also states that the two
   locations are one**, as CSE's `k(base e) = k(e)` does (`fix_facts`,
-  `lib/cse_states/CseMemory.ml`).
+  `cse-memory/lib/cse_states/CseMemory.ml`).
   - The path learns the equation where the map takes a fresh location for the index, and keeps
     it through the retry. The anti-frame, from which the precondition is made, receives only
     the fix.
@@ -184,13 +185,13 @@ entailment of an element's range and its check of a fact against the path condit
     specification cannot be turned into a matching plan. transformers' C stack shows this
     (`../../FINDINGS.md` §1.20).
 - **The integer of a load's fix states the chunk's range**, as CSE's `sin_range` does: the
-  test the load branches on (`fix_values`, `lib/cse_states/BlockTree.ml`). It travels as the
-  location fact does. So the load retried after the fix reads the integer as it is, on one
+  test the load branches on (`fix_values`, `cse-memory/lib/cse_states/BlockTree.ml`). It travels as
+  the location fact does. So the load retried after the fix reads the integer as it is, on one
   path, as CSE's `g3_one_path` checks.
 - **A block held under another name is not found.** The map looks a block up by its location's
-  name (`PMap.ALocImpl`, `lib/cse_states/CseMemory.ml`), as Gillian-C's heap does. So where a
-  callee's precondition names a location that is not a block the caller holds under that name,
-  the consume misses, and an alias between the two locations is not explored.
+  name (`PMap.ALocImpl`, `cse-memory/lib/cse_states/CseMemory.ml`), as Gillian-C's heap does. So
+  where a callee's precondition names a location that is not a block the caller holds under that
+  name, the consume misses, and an alias between the two locations is not explored.
   - Against Gillian's branching lookup (`PMap.BaseImplSat`, a branch per stored location), run
     on the same programs at `--bi-unroll` 1 to 3, it gives the same success specifications.
   - It does not give `bst.c`'s `e_remove` 5 bug specifications at 2 and 17 at 3, each one
@@ -199,7 +200,7 @@ entailment of an element's range and its check of a fact against the path condit
     `x`'s block to be the block `a_makeNode` has just allocated, something no run reaches.
   - `bst.c` at 2 takes 4 s here, 21 s with the branching lookup.
 - **An abort vanishes in `act`.** CSE derives nothing from it (`vanish_aborts`,
-  `lib/cse_states/CseMemory.ml`). An error still gives its bug specification.
+  `cse-memory/lib/cse_states/CseMemory.ml`). An error still gives its bug specification.
 
 ## The table programs
 
@@ -458,10 +459,11 @@ Gillian's engine, or this instance's own choice. None is this instance's alone.
   divides theirs.**
   - CSE's rule: undefined bytes, as zeros, merged with a run at a chunk are that many
     undefined values at the chunk where its width divides theirs, and stay beside the run
-    otherwise (`[CompactNode.v] [uniform_at]`; `uniform_beside`, `lib/cse_states/Node.ml`). At
-    a symbolic width the merge branches on the divisibility. Gillian-C's merge does not branch:
-    undefined bytes beside an array are a partly undefined summary, and zeros join an array at
-    any width (`Gillian-C/lib/SHeapTree.ml:269`–`:319`).
+    otherwise (`[CompactNode.v] [uniform_at]`; `uniform_beside`,
+    `cse-memory/lib/cse_states/Node.ml`). At a symbolic width the merge branches on the
+    divisibility. Gillian-C's merge does not branch: undefined bytes beside an array are a partly
+    undefined summary, and zeros join an array at any width
+    (`Gillian-C/lib/SHeapTree.ml:269`–`:319`).
   - A fix of undefined bytes beside a cell another fix gave meets it, in the anti-frame and in
     the state. In `g`, `free`'s fix of the tail as undefined bytes, beside the integer at `p`,
     branches on whether 4 divides the tail's width, so the one specification with an undefined
@@ -479,13 +481,13 @@ without levels has no level to test, so `--assume-level` changes nothing there, 
 
 | flag | what it assumes | where the test is |
 | --- | --- | --- |
-| `--assume-aligned` | an access's offset is a multiple of its chunk's size | the load's and the store's alignment test (`access_window`, `lib/cse_states/BlockTree.ml`), the only alignment test with a failing side |
-| `--assume-level` | a block's level reaches what the action needs | the load (1), the store (2), the move's source (1) and destination (2) (`with_level`, `lib/cse_states/PermLayer.ml`), `drop_perm` (3), `free` (3, `free_test`, `lib/cse_states/PermLayer.ml`) |
-| `--assume-no-wrap` | an offset or a size crossing the pointer boundary lies in `[0, 2^64)` | `wrap` (`lib/cse_states/CseMemory.ml`): every access's offset, a stored pointer's offset, the move's offsets and size, an allocation's size, and a window resource's start in a consume or a produce |
+| `--assume-aligned` | an access's offset is a multiple of its chunk's size | the load's and the store's alignment test (`access_window`, `cse-memory/lib/cse_states/BlockTree.ml`), the only alignment test with a failing side |
+| `--assume-level` | a block's level reaches what the action needs | the load (1), the store (2), the move's source (1) and destination (2) (`with_level`, `cse-memory/lib/cse_states/PermLayer.ml`), `drop_perm` (3), `free` (3, `free_test`, `cse-memory/lib/cse_states/PermLayer.ml`) |
+| `--assume-no-wrap` | an offset or a size crossing the pointer boundary lies in `[0, 2^64)` | `wrap` (`cse-memory/lib/cse_states/CseMemory.ml`): every access's offset, a stored pointer's offset, the move's offsets and size, an allocation's size, and a window resource's start in a consume or a produce |
 
-- **What a cut does** (`lib/cse_states/Cuts.ml`). At a test it takes the passing side wherever
-  that side is satisfiable, and adds it to the path. It takes the failing side only where the
-  passing side is unsatisfiable and the failing side satisfiable, so only where failure is
+- **What a cut does** (`cse-memory/lib/cse_states/Cuts.ml`). At a test it takes the passing side
+  wherever that side is satisfiable, and adds it to the path. It takes the failing side only where
+  the passing side is unsatisfiable and the failing side satisfiable, so only where failure is
   certain. Where the solver answers neither, the test branches as without the flag. The level
   a fix gives stays a fresh one: a specification states the level its function needs.
 - **Why that is sound here and nowhere else.** `act` is under-approximate: each outcome it

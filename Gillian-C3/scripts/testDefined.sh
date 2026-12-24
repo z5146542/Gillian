@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the programs of examples/defined/, which exercise the set of defined lists
-# (lib/stacks/Defined.ml), and the two checks of examples/verification/ that
+# (cse-memory/lib/stacks/Defined.ml), and the two checks of examples/verification/ that
 # state ints_in, and compares each run with examples/defined/expected.txt:
 #
 # - a program verified gives, per procedure, its paths in the order the engine

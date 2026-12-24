@@ -1,5 +1,5 @@
 (* The differential sample: the action sequences of differential/sequences.txt
-   run on the concrete memory (C3gil_lib.Cse_concrete.ShapedMemory), each
+   run on the concrete memory (Cse_memory.Cse_concrete.ShapedMemory), each
    result printed in Rocq's syntax, and compared line by line with
    differential/expected.txt, the results Rocq computes for the same sequences
    on the shaped memory's step (bot_theories/ShapedMemory.v). Each line is
@@ -8,7 +8,7 @@
 
    usage: differential.exe SEQUENCES EXPECTED *)
 
-open C3gil_lib.Cse_concrete
+open Cse_memory.Cse_concrete
 module ST = ShapedTree
 module SM = ShapedMemory
 module CN = CompactNode
@@ -62,7 +62,7 @@ let zs z = if Z.sign z < 0 then "(" ^ Z.to_string z ^ ")" else Z.to_string z
 let blk l = String.sub l 2 (String.length l - 2)
 let key l = string_of_int (int_of_string (blk l) - 1)
 
-let chunk (c : C3gil_lib.Chunk.t) =
+let chunk (c : Cse_memory.Chunk.t) =
   match c with
   | Mint8signed -> "(true, 0)"
   | Mint8unsigned -> "(false, 0)"

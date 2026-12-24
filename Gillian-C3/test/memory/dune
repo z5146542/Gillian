@@ -1,10 +1,10 @@
 ; Checks of the memory as the verifier uses it (lib/MonadicSMemory.ml over
-; lib/cse_states/): locations resolved through list equalities, which
+; cse-memory/lib/cse_states/): locations resolved through list equalities, which
 ; consumes the matcher may recover from, and where an offset is wrapped.
 
 (executable
  (name test_memory)
- (libraries c3gil_lib gillian fmt))
+ (libraries c3gil_lib cse-memory gillian fmt))
 
 (rule
  (alias runtest)

@@ -10,8 +10,11 @@
 (library
  (name c3gil_lib)
  (public_name gillian-c3.c3gil_lib)
+ (flags
+  (:standard -open Cse_memory))
  (libraries
   gillian
+  cse-memory
   compcert
   printbox-text
   gillian.ppx_sat.runtime

@@ -8,8 +8,8 @@
 
 open Gil_syntax
 open Monadic
-module Sigs = C3gil_lib.Cse_states.Sigs
-module E = C3gil_lib.Stacks.CompCert.Entry
+module Sigs = Cse_memory.Cse_states.Sigs
+module E = Cse_memory.Stacks.CompCert.Entry
 
 let show_mode = Array.exists (String.equal "-show") Sys.argv
 let failures = ref 0

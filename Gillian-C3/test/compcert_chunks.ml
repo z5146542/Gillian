@@ -1,7 +1,7 @@
 (* The sizes the memory gives its chunks (Chunk.size) are CompCert's, the pointer
    chunk's at CompCert's pointer width. *)
 
-module Chunk = C3gil_lib.Chunk
+module Chunk = Cse_memory.Chunk
 
 let chunks : (Chunk.t * Compcert.AST.memory_chunk) list =
   [

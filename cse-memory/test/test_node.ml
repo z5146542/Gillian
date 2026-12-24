@@ -8,12 +8,12 @@
 
 open Gil_syntax
 open Monadic
-module C = C3gil_lib.Cse_states
+module C = Cse_memory.Cse_states
 module N = C.Node
 module A = C.ByteArith
 module Sigs = C.Sigs
-module Chunk = C3gil_lib.Chunk
-module SV = C3gil_lib.SVal
+module Chunk = Cse_memory.Chunk
+module SV = Cse_memory.SVal
 
 (* the node layer satisfies the interface the tree is written against *)
 module _ : Sigs.NODE = N

@@ -40,7 +40,7 @@ let pc_of ~types facts =
 let run ?(types = []) ?(facts = []) d =
   List.map Branch.value (Delayed.resolve ~curr_pc:(pc_of ~types facts) d)
 
-let empty () = M.init C3gil_lib.Global_env.empty
+let empty () = M.init Cse_memory.Global_env.empty
 let fresh_loc () = Expr.ALoc (ALoc.alloc ())
 
 let produce_exn ?types ?facts name st args =
@@ -293,7 +293,7 @@ let () =
    bounds: the case of a branch an unfold produces and its final check
    drops. *)
 
-module Cm = C3gil_lib.Cse_states.CseMemory
+module Cm = Cse_memory.Cse_states.CseMemory
 
 let () =
   let x = lv "#x" in

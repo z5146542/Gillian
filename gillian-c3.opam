@@ -9,6 +9,7 @@ bug-reports: "https://github.com/GillianPlatform/Gillian/issues"
 depends: [
   "dune" {>= "3.16"}
   "gillian" {= version}
+  "cse-memory" {= version}
   "compcert"
   "printbox-text"
   "odoc" {with-doc}

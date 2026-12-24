@@ -1,4 +1,4 @@
-(* The CSE block tree over the real node ([C3gil_lib.Cse_states.Node]), as
+(* The CSE block tree over the real node ([Cse_memory.Cse_states.Node]), as
    the library builds them: the traces of [bot_theories/ShapedTreeChecks.v]
    and [SymbolicFoldChecks.v], with each tree's shape and the node kinds at
    its nodes checked, plus splits at symbolic positions and zeros of symbolic
@@ -7,8 +7,8 @@
 
 open Gil_syntax
 open Monadic
-module Node = C3gil_lib.Cse_states.Node
-module B = C3gil_lib.Cse_states.BlockTree.Make_unsealed (Node)
+module Node = Cse_memory.Cse_states.Node
+module B = Cse_memory.Cse_states.BlockTree.Make_unsealed (Node)
 
 let show_mode = Array.exists (String.equal "-show") Sys.argv
 let failures = ref 0
@@ -71,10 +71,10 @@ let rec kind (n : Node.t) =
   match n with
   | Zeros -> "Z"
   | Undef -> "U"
-  | Single { chunk; _ } -> "S" ^ C3gil_lib.Chunk.to_string chunk
-  | Array { chunk; _ } -> "A" ^ C3gil_lib.Chunk.to_string chunk
+  | Single { chunk; _ } -> "S" ^ Cse_memory.Chunk.to_string chunk
+  | Array { chunk; _ } -> "A" ^ Cse_memory.Chunk.to_string chunk
   | Sliced { chunk; from; len; _ } ->
-      Fmt.str "B%s[%d,%d)" (C3gil_lib.Chunk.to_string chunk) from (from + len)
+      Fmt.str "B%s[%d,%d)" (Cse_memory.Chunk.to_string chunk) from (from + len)
   | Merged { left; right; _ } -> "(" ^ kind left ^ "|" ^ kind right ^ ")"
 
 let node_str = function

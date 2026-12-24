@@ -92,9 +92,9 @@ integer's bytes or a pointer's. The integer branch learns `typeof (#b0 + #b1 * 2
 which records `#b0 : Int` and `#b1 : Int` in the environment; the pointer branch holds
 `#b1 : List` as a learned type. When the engine takes that branch back (`Pc.to_gpc`,
 `monadic/MonadicSMemory.ml:69`–`:74`) it adds the type, finds `Int`, and raises "Type_env
-update: Conflict". `test/type_env_conflict.ml` runs such a read through `Pc.to_gpc`. The port
-gives each branch of that split its own copy of the environment (`own_type_env`,
-`lib/cse_states/Node.ml`).
+update: Conflict". `cse-memory/test/type_env_conflict.ml` runs such a read through `Pc.to_gpc`. The
+port gives each branch of that split its own copy of the environment (`own_type_env`,
+`cse-memory/lib/cse_states/Node.ml`).
 
 ### 1.2 A learned disjunction over a variable's type keeps one side
 
@@ -224,7 +224,7 @@ fresh pair, and once as the list element that another predicate equates with the
   none of its checks unifies the lists.
 
 The port resolves a location in three steps before it falls back to a fresh one
-(`resolve_location`, `lib/cse_states/CseMemory.ml`):
+(`resolve_location`, `cse-memory/lib/cse_states/CseMemory.ml`):
 - `Delayed.resolve_loc`, as on `gillian-c`.
 - A conjunct of the path's formulas that equates the expression with a location
   (`stated_location`). An equality of two pointer values reduces to one formula, a
@@ -257,7 +257,7 @@ block's boundary asked `0 <= o < 2^64` this way. On dead paths it wrote
 `((o mod 2^64) + 2^64) mod 2^64`, every later check simplified hundreds of facts over that
 term, and `parse_edk` passed 4 GB without an answer. The wrap now asks whether the offset can
 leave the range, a satisfiability check, which a false path answers with no
-(`may_leave_range`, `lib/cse_states/CseMemory.ml`); `parse_edk` then verifies, in 44 s on
+(`may_leave_range`, `cse-memory/lib/cse_states/CseMemory.ml`); `parse_edk` then verifies, in 44 s on
 2026-12-23.
 
 ### 1.12 A test with no path left is reported as verified
@@ -402,7 +402,7 @@ with a memory of its own, and this instance finish.
   index is the location.
   - Gillian-C's memory states it (`Gillian-C/lib/MonadicSMemory.ml:934`–`:937`).
   - This instance states it as a typing of the formula at `BooleanType`, which its memory turns
-    back into the fact (`fix_facts`, `lib/cse_states/CseMemory.ml`; `get_fixes`,
+    back into the fact (`fix_facts`, `cse-memory/lib/cse_states/CseMemory.ml`; `get_fixes`,
     `lib/MonadicSMemory.ml`).
   - A `Pure` atom in `Fix.t`, with `PMap.get_fixes` stating that the two indices are equal,
     would be the plain form.
@@ -591,7 +591,7 @@ empty final state first). Symbolic testing of the same program ends the path and
   an equality for instance, reduces to itself. So the solver is asked whether it is
   satisfiable, and whether its negation is, on a path that holds it.
 - **This instance** skips the questions such a fact answers by itself
-  (`lib/cse_states/Fast.ml`; `examples/act/PORT.md`, "Tests the path condition already
+  (`cse-memory/lib/cse_states/Fast.ml`; `examples/act/PORT.md`, "Tests the path condition already
   decides"). A branch on a held guard still asks whether the guard is satisfiable, so the
   questions it skips are fewer than the tests a fact decides.
 - **How many.** On the six programs of `examples/act` at `--bi-unroll 3`, on 2026-12-23, the
@@ -622,8 +622,8 @@ In the measured run the loop invariant gives the local `length` as
 `writable_memory(&length, 2, _)`, whose fold consumes two `char` elements over the one `int16`
 element.
 - On this instance that consume branches on whether `#trash` is undefined, since an array's
-  element may be (`lib/cse_states/Node.ml`, `branch_undef`). One branch gets two undefined
-  bytes, the other the two bytes of `#trash`.
+  element may be (`cse-memory/lib/cse_states/Node.ml`, `branch_undef`). One branch gets two
+  undefined bytes, the other the two bytes of `#trash`.
 - Both branches match, but both fold `writable_memory` with the second branch's bytes.
 - On the first branch those bytes type `#trash` as an integer, so its path condition
   `#trash == undefined` reduces to false. The entailment asked there answers no (1.11), the
@@ -966,9 +966,9 @@ stored: the three programs return 0 under `gillian-c exec`, as in C. `gillian-c 
 
 This instance's memories read a `float` at its chunk as the float stored there, as 0.0 over a
 window whose bytes are all the integer zero however they were stored, and as `undefined` over
-anything else (`load_read` in `lib/cse_states/Node.ml`, `float_load` in
-`lib/cse_concrete/CompactNode.ml`; `examples/concrete/PORT.md`). `float_from_calloc.c` and
-`float_zeroed.c` return 0 under `exec` and `wpst`. `float_from_int_bytes.c`, whose float C
+anything else (`load_read` in `cse-memory/lib/cse_states/Node.ml`, `float_load` in
+`cse-memory/lib/cse_concrete/CompactNode.ml`; `examples/concrete/PORT.md`). `float_from_calloc.c`
+and `float_zeroed.c` return 0 under `exec` and `wpst`. `float_from_int_bytes.c`, whose float C
 defines (about `1.4e-45`), stops at the multiplication after the read: `wpst` fails in
 `i__binop_mulfs` ("Couldn't reduce l-nth(undefined, 0i)"), and `exec` with the evaluator's
 `TypeError` (1.23). It is this instance's choice, not Gillian-C's defect.

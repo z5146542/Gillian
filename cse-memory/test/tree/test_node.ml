@@ -8,8 +8,8 @@ open Gil_syntax
 open Monadic
 module DR = Delayed_result
 module SS = Gillian.Utils.Containers.SS
-module Chunk = C3gil_lib.Chunk
-module Sigs = C3gil_lib.Cse_states.Sigs
+module Chunk = Cse_memory.Chunk
+module Sigs = Cse_memory.Cse_states.Sigs
 
 type byte = U | Z | B of int [@@deriving yojson, eq]
 

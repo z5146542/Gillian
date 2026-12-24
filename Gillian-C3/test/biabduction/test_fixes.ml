@@ -85,7 +85,7 @@ let produce (st, p) name args =
 let state ?(p = path []) resources =
   List.fold_left
     (fun sp (name, args) -> produce sp name args)
-    (M.init C3gil_lib.Global_env.empty, p)
+    (M.init Cse_memory.Global_env.empty, p)
     resources
 
 let in_mode mode f =
@@ -878,14 +878,14 @@ let () =
 
 (* {1 The stack without levels} *)
 
-module Choice = C3gil_lib.Stacks.Choice
+module Choice = Cse_memory.Stacks.Choice
 
 (* The stack chosen for a run ([Choice.stack_for]): bi-abduction of a program
    with no variable runs without levels, unless [--full-stack] is given or
    [--allocated-functions] gives a function a block; every other mode keeps the
    full stack. *)
 let () =
-  let module G = C3gil_lib.Global_env in
+  let module G = Cse_memory.Global_env in
   let fn = G.add_fundef G.empty (ALoc.alloc ()) "f" in
   let var = G.add_globvar fn (ALoc.alloc ()) "x" in
   let literal =
@@ -923,7 +923,7 @@ let () =
 (* A state of the stack without levels, built as [state] builds one. [M.init]
    chooses the stack for the mode the checks run in; [M.clear] makes a state of
    the stack [Choice.current] names. *)
-let initial = M.init C3gil_lib.Global_env.empty
+let initial = M.init Cse_memory.Global_env.empty
 
 let small_state ?(p = path []) resources =
   List.fold_left

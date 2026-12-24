@@ -83,8 +83,17 @@
  (depends
   (gillian
    (= :version))
+  (cse-memory
+   (= :version))
   compcert
   printbox-text))
+
+(package
+ (name cse-memory)
+ (synopsis "The CSE block-tree memory, for Gillian instances")
+ (depends
+  (gillian
+   (= :version))))
 
 (package
  (name gillian-c2)

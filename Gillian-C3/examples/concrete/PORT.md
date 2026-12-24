@@ -29,28 +29,28 @@ which this instance does not give C's answer; and at its top, programs that must
 5. The programs of this directory, each through `exec --debug`: each exits as recorded, and
    its error names the recorded reason.
 
-The checks of the memory against the Rocq are in `test/concrete`, in `dune build
-@Gillian-C3/test/runtest`: `test_concrete.ml`, every closed computation of
+The checks of the memory against the Rocq are in `cse-memory/test/concrete`, in `dune build
+@cse-memory/test/runtest`: `test_concrete.ml`, every closed computation of
 `ShapedTreeChecks.v`, `ShapedMemoryChecks.v` and the concrete section of `PtrArrayChecks.v`,
 and runs whose results Rocq computes (`Eval vm_compute` of the memory's `step`); and
 `differential.ml`, 60 random action sequences (787 steps) whose results Rocq computed, each
-compared whole, outcomes, outputs and trees (`test/concrete/differential/gen.py` makes the
-sequences and the expected results, and says how).
+compared whole, outcomes, outputs and trees (`cse-memory/test/concrete/differential/gen.py` makes
+the sequences and the expected results, and says how).
 
 ## The memory
 
-| file under `lib/` | what it is | follows |
+| file | what it is | follows |
 | --- | --- | --- |
-| `cse_concrete/Val.ml` | CSE's values, the part the step reads, and the port's two floats | `theories/Basics.v` |
-| `cse_concrete/NodeConfig.ml` | the chunks, their names, alignment, the pointer chunk, byte order | `CC_NodeInstantiation.v` |
-| `cse_concrete/IntSingle.ml`, `PtrSingle.ml` | an integer, or a piece of a pointer, and their bytes | `IntSingle.v`, `PtrSingle.v` |
-| `cse_concrete/UndefinedSingle.ml` | the full single: a pointer single's value, or undefined; the runs of zeros and of undefined bytes | `UndefinedSingle.v`, `UniformFamily.v` |
-| `cse_concrete/ArrayNode.ml`, `CompactNode.ml` | what a leaf holds: values at a chunk, any of which may be undefined, or a run of zeros or of undefined bytes; split, merge, load, store | the concrete halves of `ArrayNode.v` and `CompactNode.v` |
-| `cse_concrete/TreeNode.ml` | owned or not owned; the fold test | `TreeNode.v`, `CompactNode.v` (`Compact_Fold`) |
-| `cse_concrete/ShapedTree.ml` | the block: Gillian-C's tree over CSE's nodes | `ShapedTree.v` |
-| `cse_concrete/ShapedMemory.ml` | the permission level, `free_mm` and its override, the map and its pointer boundary, the move, `valid_pointer` above them, the step | `ShapedMemory.v`, `ValidAdder.v` |
-| `CMemory.ml` | Gillian's concrete memory: the runtime's actions crossed to the step, the global environment beside it | |
-| `cRunner.ml` | `bulk-exec` | Gillian-C's |
+| `cse-memory/lib/cse_concrete/Val.ml` | CSE's values, the part the step reads, and the port's two floats | `theories/Basics.v` |
+| `cse-memory/lib/cse_concrete/NodeConfig.ml` | the chunks, their names, alignment, the pointer chunk, byte order | `CC_NodeInstantiation.v` |
+| `cse-memory/lib/cse_concrete/IntSingle.ml`, `PtrSingle.ml` | an integer, or a piece of a pointer, and their bytes | `IntSingle.v`, `PtrSingle.v` |
+| `cse-memory/lib/cse_concrete/UndefinedSingle.ml` | the full single: a pointer single's value, or undefined; the runs of zeros and of undefined bytes | `UndefinedSingle.v`, `UniformFamily.v` |
+| `cse-memory/lib/cse_concrete/ArrayNode.ml`, `CompactNode.ml` | what a leaf holds: values at a chunk, any of which may be undefined, or a run of zeros or of undefined bytes; split, merge, load, store | the concrete halves of `ArrayNode.v` and `CompactNode.v` |
+| `cse-memory/lib/cse_concrete/TreeNode.ml` | owned or not owned; the fold test | `TreeNode.v`, `CompactNode.v` (`Compact_Fold`) |
+| `cse-memory/lib/cse_concrete/ShapedTree.ml` | the block: Gillian-C's tree over CSE's nodes | `ShapedTree.v` |
+| `cse-memory/lib/cse_concrete/ShapedMemory.ml` | the permission level, `free_mm` and its override, the map and its pointer boundary, the move, `valid_pointer` above them, the step | `ShapedMemory.v`, `ValidAdder.v` |
+| `Gillian-C3/lib/CMemory.ml` | Gillian's concrete memory: the runtime's actions crossed to the step, the global environment beside it | |
+| `Gillian-C3/lib/cRunner.ml` | `bulk-exec` | Gillian-C's |
 
 **Values.** Gillian-C's runtime passes and expects Gillian-C's values. An `int` or a `long` is
 CSE's one integer; a pointer `{{ loc, ofs }}` is CSE's pointer, its offset wrapped modulo
@@ -184,10 +184,10 @@ over a window whose bytes are all the integer zero, however they were stored (`c
 zeros, which the runtime stores one byte at a time outside verification; `memset`; an `int` or
 a `long` 0; zero bytes copied in by `memcpy`); and `undefined` over anything else: a float at
 the other chunk, a pointer or a piece of one, an undefined byte, an integer byte that is not
-zero. Both memories read it so (`float_load` in `lib/cse_concrete/CompactNode.ml`, `load_read`
-in `lib/cse_states/Node.ml`); the symbolic one, over bytes whose values the path does not
-decide, has two outcomes, `0.0` where they are all zero and `undefined` where they are not. It
-is the load only: a store, a split and a merge are unchanged, and a specification's `float`
+zero. Both memories read it so (`float_load` in `cse-memory/lib/cse_concrete/CompactNode.ml`,
+`load_read` in `cse-memory/lib/cse_states/Node.ml`); the symbolic one, over bytes whose values the
+path does not decide, has two outcomes, `0.0` where they are all zero and `undefined` where they are
+not. It is the load only: a store, a split and a merge are unchanged, and a specification's `float`
 points-to is not found over zero bytes.
 
 C defines the `float` that `float_from_int_bytes.c` reads, the one the bytes of the `int` 1

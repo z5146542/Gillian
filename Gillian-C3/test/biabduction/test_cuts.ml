@@ -1,4 +1,4 @@
-(* Checks of the cuts bi-abduction may make ([C3gil_lib.Cse_states.Cuts]), on
+(* Checks of the cuts bi-abduction may make ([Cse_memory.Cse_states.Cuts]), on
    the memory ([C3gil_lib.MonadicSMemory]), run against Gillian's solver. For
    each of [--assume-aligned], [--assume-level] and [--assume-no-wrap]:
    - in bi-abduction, a test whose passing side is satisfiable takes that side
@@ -11,7 +11,7 @@
 open Gil_syntax
 open Monadic
 module M = C3gil_lib.MonadicSMemory
-module Cuts = C3gil_lib.Cse_states.Cuts
+module Cuts = Cse_memory.Cse_states.Cuts
 
 let failures = ref 0
 let passes = ref 0
@@ -63,7 +63,7 @@ let produce (st, p) name args =
 let state ?(p = path []) resources =
   List.fold_left
     (fun sp (name, args) -> produce sp name args)
-    (M.init C3gil_lib.Global_env.empty, p)
+    (M.init Cse_memory.Global_env.empty, p)
     resources
 
 let in_mode mode f =

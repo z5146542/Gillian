@@ -8,11 +8,11 @@
 
 open Gil_syntax
 open Monadic
-module N = C3gil_lib.Cse_states.Node
-module B = C3gil_lib.Cse_states.BlockTree.Make_unsealed (N)
-module SV = C3gil_lib.MonadicSVal
-module Chunk = C3gil_lib.Chunk
-module A = C3gil_lib.Cse_states.ByteArith
+module N = Cse_memory.Cse_states.Node
+module B = Cse_memory.Cse_states.BlockTree.Make_unsealed (N)
+module SV = Cse_memory.MonadicSVal
+module Chunk = Cse_memory.Chunk
+module A = Cse_memory.Cse_states.ByteArith
 
 let show_mode = Array.exists (String.equal "-show") Sys.argv
 let failures = ref 0

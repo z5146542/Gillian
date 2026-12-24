@@ -18,9 +18,9 @@ and compares each run with `expected.txt`. The script says when a run fails.
   class `{{ "int" }}`, which the memory records on the run. A read, a split, a store, a copy
   and a merge of a recorded run know that it holds no undefined value.
 - **Anywhere else**, the fact is the memory's predicate `<mem_defined>(xs, lo, hi; )`. The
-  set of defined lists (`lib/stacks/Defined.ml`) keeps it beside the memory, above the map in
-  the assembly both stacks share (`lib/stacks/CC_Stack.ml`). The set is this instance's own,
-  in neither Gillian-C nor the Rocq. CSE keeps the fact in the path condition; as a
+  set of defined lists (`cse-memory/lib/stacks/Defined.ml`) keeps it beside the memory, above the
+  map in the assembly both stacks share (`cse-memory/lib/stacks/CC_Stack.ml`). The set is this
+  instance's own, in neither Gillian-C nor the Rocq. CSE keeps the fact in the path condition; as a
   quantified formula there, Gillian's solver does not carry it over a list of symbolic length.
   - **A produce enters the list in the set.** The entry first checks the fact against the path
     condition. It learns the fact's instances at the element terms `l-nth(xs, i)` that the

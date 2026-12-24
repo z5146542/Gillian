@@ -1,4 +1,4 @@
-; Checks of the concrete memory (C3gil_lib.Cse_concrete) against the Rocq it
+; Checks of the concrete memory (Cse_memory.Cse_concrete) against the Rocq it
 ; follows. test_concrete: each check a closed computation of
 ; bot_theories/ShapedTreeChecks.v, ShapedMemoryChecks.v or PtrArrayChecks.v,
 ; or Rocq's own [Compute] of the shaped memory's step. differential: random
@@ -7,7 +7,7 @@
 
 (executables
  (names test_concrete differential)
- (libraries c3gil_lib gillian fmt zarith str))
+ (libraries cse-memory gillian fmt zarith str))
 
 (rule
  (alias runtest)

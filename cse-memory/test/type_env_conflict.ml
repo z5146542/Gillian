@@ -8,8 +8,8 @@
 
 open Gil_syntax
 open Monadic
-module N = C3gil_lib.Cse_states.Node
-module Chunk = C3gil_lib.Chunk
+module N = Cse_memory.Cse_states.Node
+module Chunk = Cse_memory.Chunk
 
 let show_mode = Array.exists (String.equal "-show") Sys.argv
 let failures = ref 0
