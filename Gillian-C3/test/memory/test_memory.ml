@@ -9,7 +9,9 @@
      another kind, over an empty window, or on a freed block, is not;
    - the boundary's wrap leaves an offset as it is where the path admits no
      value outside [0, 2^64), a path false elsewhere included, and adds
-     nothing to the path.
+     nothing to the path;
+   - a move has five arguments: with a value for the block it is an error, even
+     where one of five would succeed or miss.
    A check that fails prints FAIL and the program exits with 1. *)
 
 open Gil_syntax
@@ -283,6 +285,55 @@ let () =
   not_fixable "zeros on a freed block" "mem_zeros" freed [ a; i 0; i 4 ];
   not_fixable "perm on a freed block" "mem_perm" freed [ a ];
   not_fixable "bounds on a freed block" "mem_bounds" freed [ a ]
+
+(* {1 The arguments of a move}
+
+   This memory's block takes no value from a move's caller
+   ([Sigs.STACK_BLOCK.mark_subtree]). *)
+
+let () =
+  let a = fresh_loc () and b = fresh_loc () in
+  let st = produce_exn "mem_perm" (empty ()) [ a; i 3 ] in
+  let move st args = run (M.execute_action ~action_name:"mem_move" st args) in
+  let five size = [ a; i 0; b; i 0; i size ] in
+  check "a move of no bytes succeeds"
+    (match move st (five 0) with
+    | [ Ok (_, []) ] -> true
+    | _ -> false);
+  check "a move from a block that is not there misses"
+    (match move st (five 4) with
+    | [ Error e ] -> M.can_fix e
+    | _ -> false);
+  (* the printer breaks lines where it likes *)
+  let words = Str.(global_replace (regexp "[ \n]+") " ") in
+  let contains text part =
+    match Str.(search_forward (regexp_string part) text 0) with
+    | _ -> true
+    | exception Not_found -> false
+  in
+  let ill_shaped label args =
+    match move st args with
+    | [ Error e ] ->
+        let named =
+          Fmt.str "Move_args [%a]" Fmt.(list ~sep:semi Expr.pp) args
+        in
+        check
+          (label ^ ": the error names the arguments")
+          (contains (words (Fmt.to_to_string M.pp_err_t e)) (words named));
+        check (label ^ ": not fixable") (not (M.can_fix e))
+    | l ->
+        check
+          (Fmt.str "%s: one error, not %d branches" label (List.length l))
+          false
+  in
+  List.iter
+    (fun value ->
+      let given = Fmt.str "a move of %d bytes with %a" in
+      ill_shaped (given 0 Expr.pp value) (five 0 @ [ value ]);
+      ill_shaped (given 4 Expr.pp value) (five 4 @ [ value ]))
+    [ s "value"; i 1; Expr.true_ ];
+  ill_shaped "a move of four arguments" [ a; i 0; b; i 0 ];
+  ill_shaped "a move of seven arguments" (five 0 @ [ s "value"; s "value" ])
 
 (* {1 The boundary's wrap of an offset}
 

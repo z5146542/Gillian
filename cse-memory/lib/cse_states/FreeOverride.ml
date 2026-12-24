@@ -68,16 +68,16 @@ module type S = sig
   (** The move's destination window ([MoveEntry.v] [fstore]). *)
   val store_subtree : t -> lo:Expr.t -> subtree -> (t, err_t) DR.t
 
+  (** A window with a value that the caller of a move gives for the block
+      ([Sigs.STACK_BLOCK.mark_subtree]). *)
+  val mark_subtree : Expr.t -> (subtree -> subtree) option
+
   (** The fixes of a move's window operation that missed. *)
   val window_fixes : err_t -> lo:Expr.t -> hi:Expr.t -> pred Fix.t list
 end
 
-(** An entry over a block's state. *)
-type 'b entry = Absent | Live of 'b | Freed [@@deriving yojson]
-
-module Make (P : Sigs.STACK_BLOCK) :
-  S with type t = P.t entry and type subtree = P.subtree = struct
-  type t = P.t entry [@@deriving yojson]
+module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
+  type t = Absent | Live of P.t | Freed [@@deriving yojson]
 
   let pp fmt = function
     | Absent -> Fmt.string fmt "ABSENT"
@@ -360,6 +360,8 @@ module Make (P : Sigs.STACK_BLOCK) :
           (fun p' -> Live p')
     | Absent -> DR.error Window_absent
     | Freed -> DR.error Window_freed
+
+  let mark_subtree = P.mark_subtree
 
   (* What an absent block misses first is the block's to say
      ([BiAbductionFixes.v] [move_miss_fixes]): its permission, or without

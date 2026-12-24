@@ -4,7 +4,7 @@
 
 (executable
  (name test_memory)
- (libraries c3gil_lib cse-memory gillian fmt))
+ (libraries c3gil_lib cse-memory gillian fmt str))
 
 (rule
  (alias runtest)

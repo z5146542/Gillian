@@ -274,40 +274,51 @@ struct
             DR.ok (Map.set ~idx:loc ~idx' entry s, [])
       | _ -> DR.error (Alloc_args args)
 
-    (* [ShapedMemory.v] [move_step] *)
-    let exec_move s args =
+    (* [ShapedMemory.v] [move_step]: [mark] is what the block keeps with the
+       window *)
+    let move_window s ~mark (dst_loc, dst_ofs) (src_loc, src_ofs) size =
       let open Delayed.Syntax in
       let open DR.Syntax in
+      let* size = wrap size in
+      let* dst_ofs = wrap dst_ofs in
+      let* src_ofs = wrap src_ofs in
+      if%sat Expr.Infix.(size == Expr.zero_i) then DR.ok (s, [])
+      else
+        let** s, src_loc', src = map_get s src_loc in
+        let** window =
+          DR.map_error
+            (E.load_subtree src ~lo:src_ofs ~hi:Expr.Infix.(src_ofs + size))
+            (fun err ->
+              With_index
+                {
+                  index = src_loc;
+                  err = Move_load { loc = src_loc'; ofs = src_ofs; size; err };
+                })
+        in
+        let** s, dst_loc', dst = map_get s dst_loc in
+        let** dst' =
+          DR.map_error
+            (E.store_subtree dst ~lo:dst_ofs (mark window))
+            (fun err ->
+              With_index
+                {
+                  index = dst_loc;
+                  err = Move_store { loc = dst_loc'; ofs = dst_ofs; size; err };
+                })
+        in
+        DR.ok (Map.set ~idx:dst_loc ~idx':dst_loc' dst' s, [])
+
+    (* The destination, the source and the size, and a sixth argument where the
+       block takes a value from the move's caller. *)
+    let exec_move s args =
       match args with
       | [ dst_loc; dst_ofs; src_loc; src_ofs; size ] ->
-          let* size = wrap size in
-          let* dst_ofs = wrap dst_ofs in
-          let* src_ofs = wrap src_ofs in
-          if%sat Expr.Infix.(size == Expr.zero_i) then DR.ok (s, [])
-          else
-            let** s, src_loc', src = map_get s src_loc in
-            let** window =
-              DR.map_error
-                (E.load_subtree src ~lo:src_ofs ~hi:Expr.Infix.(src_ofs + size))
-                (fun err ->
-                  With_index
-                    {
-                      index = src_loc;
-                      err =
-                        Move_load { loc = src_loc'; ofs = src_ofs; size; err };
-                    })
-            in
-            let** s, dst_loc', dst = map_get s dst_loc in
-            let** dst' =
-              DR.map_error (E.store_subtree dst ~lo:dst_ofs window) (fun err ->
-                  With_index
-                    {
-                      index = dst_loc;
-                      err =
-                        Move_store { loc = dst_loc'; ofs = dst_ofs; size; err };
-                    })
-            in
-            DR.ok (Map.set ~idx:dst_loc ~idx':dst_loc' dst' s, [])
+          move_window s ~mark:Fun.id (dst_loc, dst_ofs) (src_loc, src_ofs) size
+      | [ dst_loc; dst_ofs; src_loc; src_ofs; size; value ] -> (
+          match E.mark_subtree value with
+          | Some mark ->
+              move_window s ~mark (dst_loc, dst_ofs) (src_loc, src_ofs) size
+          | None -> DR.error (Move_args args))
       | _ -> DR.error (Move_args args)
 
     let[@inline] execute_action a s args =
@@ -675,10 +686,10 @@ struct
         let+ v = resolve_pointer s v in
         loc :: chunk :: ofs :: v :: rest
     | BaseAct _, _ -> resolve_index s args
-    | AddedAct Addition.Move, [ dst; dst_ofs; src; src_ofs; size ] ->
+    | AddedAct Addition.Move, dst :: dst_ofs :: src :: rest ->
         let* dst = resolve_location s dst in
         let+ src = resolve_location s src in
-        [ dst; dst_ofs; src; src_ofs; size ]
+        dst :: dst_ofs :: src :: rest
     | AddedAct _, _ -> Delayed.return args
 
   (* A block action's failure keeps the index the action handed the map, for

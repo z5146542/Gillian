@@ -120,6 +120,7 @@ module Make (B : Sigs.STACK_BLOCK) :
   let sub e = Sub e
   let load_subtree blk ~lo ~hi = DR.map_error (B.load_subtree blk ~lo ~hi) sub
   let store_subtree blk ~lo w = DR.map_error (B.store_subtree blk ~lo w) sub
+  let mark_subtree = B.mark_subtree
 
   (* A window is never the empty state's action ([Move_Entry] is [B]'s), so a
      window's error is [B]'s *)

@@ -172,6 +172,19 @@ module type STACK_BLOCK = sig
       ([MoveEntry.v] [Move_Entry.store]). *)
   val store_subtree : t -> lo:Expr.t -> subtree -> (t, err_t) DR.t
 
+  (** A window with a value that the caller of a move gives for the block: the
+      block keeps the value with the window and reads it in [store_subtree], and
+      nothing in between looks at it. [None] where the block reads no such
+      value: a move that gives one is ill-shaped.
+
+      The value is no input of a program's move, which has the two windows and
+      the size alone. The layer that authorises a move chooses it at each call,
+      from the permissions of the two capabilities ([CheriAuthorise.v]
+      [cmove_tags]). It is a value, and not an application of the stack for each
+      choice as in the Rocq, because each application of [CseMemory.Make] has a
+      state of its own type, and the moves of a program run on one memory. *)
+  val mark_subtree : Expr.t -> (subtree -> subtree) option
+
   (** The fixes of a move's window operation that missed. *)
   val window_fixes :
     err_t -> lo:Expr.t -> hi:Expr.t -> pred Gillian.Combinators.Fix.t list

@@ -906,6 +906,9 @@ module Make_unsealed (N : Sigs.NODE) = struct
             if towned cur.node then DR.ok { t with root = Some root' }
             else DR.error (Missing_window { lo; hi }))
 
+  (** A window here is a subtree and nothing else: a move gives no value. *)
+  let mark_subtree _ = None
+
   (** {1 [free]'s test and its report} *)
 
   (** [ShapedTree.v] [tree_pieces]: the tree's pieces left to right, entering
