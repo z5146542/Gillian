@@ -1,5 +1,7 @@
 ; Checks of the capability stack, both halves. `dune build
-; @Gillian-CHERI/test/runtest` runs them.
+; @Gillian-CHERI/test/runtest` runs them. differential compares the concrete
+; half with the results that the Rocq computes for the same calls, and the
+; symbolic half with the concrete one.
 
 (library
  (name both)
@@ -11,8 +13,8 @@
   (pps ppx_deriving.std)))
 
 (executables
- (names layers operations payload tags moves windows stack)
- (modules layers operations payload tags moves windows stack)
+ (names layers operations payload tags moves windows stack differential)
+ (modules layers operations payload tags moves windows stack differential)
  (flags
   (:standard -open Cse_memory))
  (libraries both cheri_gil_lib cse-memory gillian fmt))
@@ -51,3 +53,12 @@
  (alias runtest)
  (action
   (run %{exe:stack.exe})))
+
+(rule
+ (alias runtest)
+ (deps differential/sequences.txt differential/expected.txt)
+ (action
+  (run
+   %{exe:differential.exe}
+   differential/sequences.txt
+   differential/expected.txt)))
