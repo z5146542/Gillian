@@ -147,13 +147,80 @@ proc i__binops_and(v1, v2) {
        return
 };
 
+(* The one type of two operands, if it is one of the four that C computes in. It
+   promotes a narrower operand first. *)
+proc i__arithmetic_type(v1, v2) {
+       t := "i__common_type"(v1, v2);
+       goto [ ((t = "int32") or (t = "uint32")) or ((t = "int64") or (t = "uint64")) ] ok bad;
+  ok:  ret := t;
+       return;
+  bad: fail[operator]("two operands that C does not compute with", v1, v2)
+};
+
+(* C's division of two integers whose type has the least value min, 0 for an
+   unsigned one: {{ quotient, remainder }}. The quotient is truncated towards
+   zero, and the remainder has the sign of x. A zero divisor, and the least value
+   of a signed type divided by -1, are undefined in C. These are the rules of
+   i__binop_div and i__binop_mod in Gillian-C3/runtime/binops_common.gil, and the
+   two runtimes are meant to agree.
+
+   GIL's concrete i/ and i% truncate and the solver's are Euclidean. The two
+   agree on operands that are not negative, so this branches on the signs and
+   divides the magnitudes. It is no external because of these branches: an
+   external may answer several states, but the engine does not count them as
+   forks (eval_ecall in GillianCore's g_interpreter.ml hands the branch count
+   on), and --unroll bounds only the forks that it counts. *)
+proc i__divide(x, y, min) {
+       goto [ y = 0i ] zer nzr;
+  nzr: goto [ (x = min) and (y = -1i) ] ovf sgn;
+  sgn: goto [ 0i i<= x ] xp xn;
+  xp:  goto [ 0i i< y ] pp pn;
+  pp:  ret := {{ x i/ y, x i% y }};
+       return;
+  pn:  ret := {{ i- (x i/ (i- y)), x i% (i- y) }};
+       return;
+  xn:  goto [ 0i i< y ] np nn;
+  np:  ret := {{ i- ((i- x) i/ y), i- ((i- x) i% y) }};
+       return;
+  nn:  ret := {{ (i- x) i/ (i- y), i- ((i- x) i% (i- y)) }};
+       return;
+  zer: fail[undefined_behaviour]("division by zero");
+  ovf: fail[undefined_behaviour]("signed division overflow: the minimum divided by -1")
+};
+
+(* The type, the quotient and the remainder *)
+proc i__divided(v1, v2) {
+       t := "i__arithmetic_type"(v1, v2);
+       min := 0i;
+       goto [ t = "int32" ] s32 oth;
+  oth: goto [ t = "int64" ] s64 div;
+  s32: min := -2147483648i;
+       goto div;
+  s64: min := -9223372036854775808i;
+  div: r := "i__divide"(l-nth(v1, 1i), l-nth(v2, 1i), min);
+       ret := {{ t, l-nth(r, 0i), l-nth(r, 1i) }};
+       return
+};
+
+proc i__binops_div(v1, v2) {
+       r := "i__divided"(v1, v2);
+       ret := {{ l-nth(r, 0i), l-nth(r, 1i) }};
+       return
+};
+
+proc i__binops_mod(v1, v2) {
+       r := "i__divided"(v1, v2);
+       ret := {{ l-nth(r, 0i), l-nth(r, 2i) }};
+       return
+};
+
 (* The answer has the left operand's type, whose width bounds the amount. An
    operand narrower than four bytes is refused: C promotes it first. At 128 bits
-   no x * 2^n leaves the range, and i__number brings it into the type's.
-   EXTERN_shift and EXTERN_bitwise (External.ml) decline what the solver cannot
-   express: a symbolic amount, and symbolic operands other than with a literal
-   mask 2^k - 1. *)
-proc i__binops_leftshift(v1, v2) {
+   every value of the four types is its own representative, and no x * 2^n leaves
+   the range. EXTERN_shift and EXTERN_bitwise (External.ml) decline what the
+   solver cannot express: a symbolic amount, and symbolic operands other than of
+   & with a literal mask 2^k - 1. *)
+proc i__shift(op, v1, v2) {
        t := l-nth(v1, 0i);
        goto [ (typeOf l-nth(v2, 0i)) = Str ] typ bad;
   typ: goto [ (t = "int32") or (t = "uint32") ] w32 oth;
@@ -161,14 +228,47 @@ proc i__binops_leftshift(v1, v2) {
   w32: w := 32i;
        goto amt;
   w64: w := 64i;
-  amt: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< w) ] shl oor;
-  shl: r := extern EXTERN_shift("shl", l-nth(v1, 1i), l-nth(v2, 1i), 128i);
+  amt: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< w) ] sft oor;
+  sft: r := extern EXTERN_shift(op, l-nth(v1, 1i), l-nth(v2, 1i), 128i);
        goto [ l-nth(r, 0i) = "ok" ] res uns;
-  res: ret := "i__number"(t, l-nth(r, 1i));
+  res: ret := {{ t, l-nth(r, 1i) }};
        return;
   oor: fail[undefined_behaviour]("a shift amount outside the type's width", v2);
   uns: fail[unsupported]("a shift by a symbolic amount");
   bad: fail[operator]("a shift of these operands", v1, v2)
+};
+
+(* x * 2^n, brought into the type's range *)
+proc i__binops_leftshift(v1, v2) {
+       r := "i__shift"("shl", v1, v2);
+       ret := "i__number"(l-nth(r, 0i), l-nth(r, 1i));
+       return
+};
+
+(* The floor of x / 2^n. C leaves a negative x to the implementation, and gcc and
+   clang round down. *)
+proc i__binops_rightshift(v1, v2) {
+       ret := "i__shift"("shr", v1, v2);
+       return
+};
+
+proc i__bitwise(op, v1, v2) {
+       t := "i__arithmetic_type"(v1, v2);
+       r := extern EXTERN_bitwise(op, l-nth(v1, 1i), l-nth(v2, 1i), 128i);
+       goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res: ret := {{ t, l-nth(r, 1i) }};
+       return;
+  uns: fail[unsupported]("| or ^ on symbolic operands")
+};
+
+proc i__binops_bitwiseor(v1, v2) {
+       ret := "i__bitwise"("or", v1, v2);
+       return
+};
+
+proc i__binops_bitwisexor(v1, v2) {
+       ret := "i__bitwise"("xor", v1, v2);
+       return
 };
 
 (* Every value of the eight types is its own representative at 128 bits. *)

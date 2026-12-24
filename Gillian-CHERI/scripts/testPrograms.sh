@@ -5,7 +5,9 @@
 # ("both"), and must end alike; one with an input under wpst.
 #
 # A run whose log has the engine's warning that a path was dropped at the
-# branching limit does not count, whatever it answers.
+# branching limit does not count, whatever it answers. Only a program with an
+# input can drop one, and only its run writes a log: the engine logs the state at
+# every command, which is gigabytes for a loop over a block.
 #
 # usage: Gillian-CHERI/scripts/testPrograms.sh
 #        GILLIAN_CHERI=<command> overrides "dune exec -- gillian-cheri"; it is
@@ -36,12 +38,13 @@ errors() {
   } | sort -u | paste -sd ' ' -
 }
 
-# Runs $1 under the mode $2 and compares its ending with $3.
+# Runs $1 under the mode $2 and compares its ending with $3. The level of the log
+# is $4.
 run() {
-  local file=$1 mode=$2 expected=$3 out code got debug=()
+  local file=$1 mode=$2 expected=$3 log=$4 out code got debug=()
   [ "$mode" = exec ] && debug=(--debug)
   rm -f "$WORK/file.log"
-  out=$(cd "$WORK" && $CMD "$mode" "${debug[@]}" -l normal -a "$file" 2>&1)
+  out=$(cd "$WORK" && $CMD "$mode" "${debug[@]}" -l "$log" -a "$file" 2>&1)
   code=$?
   got=$(errors "$out")
   if [ "$code" = 0 ] && [ -z "$got" ]; then got=ok; fi
@@ -64,10 +67,10 @@ suite() {
     case $program in '' | '#'*) continue ;; esac
     case $mode in
     both)
-      run "$EX/$1/$program.gil" exec "$expected"
-      run "$EX/$1/$program.gil" wpst "$expected"
+      run "$EX/$1/$program.gil" exec "$expected" disabled
+      run "$EX/$1/$program.gil" wpst "$expected" disabled
       ;;
-    exec | wpst) run "$EX/$1/$program.gil" "$mode" "$expected" ;;
+    wpst) run "$EX/$1/$program.gil" wpst "$expected" normal ;;
     *) echo "$1/expected: no mode $mode"; status=1 ;;
     esac
   done <"$EX/$1/expected"

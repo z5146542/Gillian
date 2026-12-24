@@ -1,0 +1,11 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* The solver has no bitwise operator. *)
+proc main() {
+      n := fresh_svar();
+      assume_type (n, Int);
+      assume ((0i i<= n) and (n i<= 255i));
+      v := "i__binops_bitwiseor"({{ "int32", n }}, {{ "int32", 1i }});
+      ret := {{ "int32", 0i }};
+      return
+};

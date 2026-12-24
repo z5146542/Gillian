@@ -5,11 +5,25 @@ address_and_one        both  comparison
 allocation             both  ok
 bits                   both  ok
 bits_symbolic          wpst  ok
+divide_by_zero         both  undefined_behaviour
+divide_narrow          both  operator
+division_errors        wpst  undefined_behaviour
+division_forks         wpst  ok, with a path dropped
+division_signs         wpst  ok
 integers               both  ok
 mask_address           both  operator
 mask_address_high      both  operator
 narrow_address         both  cast
+operators              both  ok
+operators_symbolic     wpst  ok
+or_address             both  operator
+or_symbolic            wpst  unsupported
+permissions_address    both  operator
+permissions_mask       both  ok
+permissions_symbolic   wpst  unsupported
 pointers               both  ok
+quotient_of_minimum    both  undefined_behaviour
+remainder_of_minimum   both  undefined_behaviour
 shift_amount           both  undefined_behaviour
 shift_amount_negative  both  undefined_behaviour
 shift_symbolic         wpst  unsupported

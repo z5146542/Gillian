@@ -1,0 +1,73 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* The permissions as a mask: a fresh block's; each one taken away; bits that are
+   no permission here (2, 128, 1024); a second mask that gives nothing back; the
+   least mask; a negative one; an untagged capability, which stays so; NULL. *)
+proc main() {
+      x := "i__malloc"({{ "uint64", 32i }});
+      m := "i__cheri_perms_get"(x);
+      assert (m = {{ "uint64", 125i }});
+      y := "i__cheri_perms_and"(x, {{ "uint64", 18446744073709551615i }});
+      assert (y = x);
+      y := "i__cheri_perms_and"(x, m);
+      assert (y = x);
+      y := "i__cheri_perms_and"(x, {{ "uint64", 18446744073709551611i }});
+      r := [perms_clear](x, "load");
+      assert (y = l-nth(r, 0i));
+      m := "i__cheri_perms_get"(y);
+      assert (m = {{ "uint64", 121i }});
+      y := "i__cheri_perms_and"(x, {{ "uint64", 18446744073709551607i }});
+      r := [perms_clear](x, "store");
+      assert (y = l-nth(r, 0i));
+      m := "i__cheri_perms_get"(y);
+      assert (m = {{ "uint64", 117i }});
+      y := "i__cheri_perms_and"(x, {{ "uint64", 18446744073709551599i }});
+      r := [perms_clear](x, "cap_load");
+      assert (y = l-nth(r, 0i));
+      m := "i__cheri_perms_get"(y);
+      assert (m = {{ "uint64", 109i }});
+      y := "i__cheri_perms_and"(x, {{ "uint64", 18446744073709551583i }});
+      r := [perms_clear](x, "cap_store");
+      assert (y = l-nth(r, 0i));
+      m := "i__cheri_perms_get"(y);
+      assert (m = {{ "uint64", 93i }});
+      y := "i__cheri_perms_and"(x, {{ "uint64", 18446744073709551551i }});
+      r := [perms_clear](x, "cap_store_local");
+      assert (y = l-nth(r, 0i));
+      m := "i__cheri_perms_get"(y);
+      assert (m = {{ "uint64", 61i }});
+      y := "i__cheri_perms_and"(x, {{ "uint64", 18446744073709551614i }});
+      r := [perms_clear](x, "global");
+      assert (y = l-nth(r, 0i));
+      m := "i__cheri_perms_get"(y);
+      assert (m = {{ "uint64", 124i }});
+      y := "i__cheri_perms_and"(x, {{ "uint64", 1174i }});
+      m := "i__cheri_perms_get"(y);
+      assert (m = {{ "uint64", 20i }});
+      z := "i__cheri_perms_and"(y, {{ "uint64", 24i }});
+      m := "i__cheri_perms_get"(z);
+      assert (m = {{ "uint64", 16i }});
+      t := "i__cheri_tag_get"(z);
+      assert (t = {{ "int32", 1i }});
+      z := "i__cheri_perms_and"(x, {{ "uint64", 0i }});
+      m := "i__cheri_perms_get"(z);
+      assert (m = {{ "uint64", 0i }});
+      z := "i__cheri_perms_and"(x, {{ "int32", (0i i- 9i) }});
+      m := "i__cheri_perms_get"(z);
+      assert (m = {{ "uint64", 117i }});
+      u := "i__cheri_tag_clear"(x);
+      m := "i__cheri_perms_get"(u);
+      assert (m = {{ "uint64", 125i }});
+      u := "i__cheri_perms_and"(u, {{ "uint64", 4i }});
+      m := "i__cheri_perms_get"(u);
+      assert (m = {{ "uint64", 4i }});
+      t := "i__cheri_tag_get"(u);
+      assert (t = {{ "int32", 0i }});
+      n := [NULL]();
+      m := "i__cheri_perms_get"(n);
+      assert (m = {{ "uint64", 0i }});
+      z := "i__cheri_perms_and"(n, {{ "uint64", 125i }});
+      assert (z = n);
+      ret := {{ "int32", 0i }};
+      return
+};

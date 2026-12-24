@@ -1,0 +1,14 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* An unknown divisor and an unknown dividend: a path for each error *)
+proc main() {
+      x := fresh_svar();
+      assume_type (x, Int);
+      assume (((0i i- 2147483648i) i<= x) and (x i<= 2147483647i));
+      y := fresh_svar();
+      assume_type (y, Int);
+      assume (((0i i- 1i) i<= y) and (y i<= 0i));
+      v := "i__binops_div"({{ "int32", x }}, {{ "int32", y }});
+      ret := {{ "int32", 0i }};
+      return
+};

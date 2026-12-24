@@ -1,0 +1,23 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* A symbolic dividend and a symbolic number that is shifted. Each sign of the
+   dividend is a path. *)
+proc main() {
+      n := fresh_svar();
+      assume_type (n, Int);
+      assume (((0i i- 1000i) i<= n) and (n i<= 1000i));
+      q := "i__binops_div"({{ "int32", n }}, {{ "int32", 7i }});
+      r := "i__binops_mod"({{ "int32", n }}, {{ "int32", 7i }});
+      assert (n = ((l-nth(q, 1i) i* 7i) i+ l-nth(r, 1i)));
+      q := "i__binops_div"({{ "int32", n }}, {{ "int32", (0i i- 7i) }});
+      assert (n = ((l-nth(q, 1i) i* (0i i- 7i)) i+ l-nth(r, 1i)));
+      goto [ 0i i<= n ] pos neg;
+      pos: assert ((0i i<= l-nth(r, 1i)) and (l-nth(r, 1i) i< 7i));
+      goto sft;
+      neg: assert (((0i i- 7i) i< l-nth(r, 1i)) and (l-nth(r, 1i) i<= 0i));
+      sft: s := "i__binops_rightshift"({{ "int32", n }}, {{ "int32", 2i }});
+      d := n i- (l-nth(s, 1i) i* 4i);
+      assert ((0i i<= d) and (d i< 4i));
+      ret := {{ "int32", 0i }};
+      return
+};

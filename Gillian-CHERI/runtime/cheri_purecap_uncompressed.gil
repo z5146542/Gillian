@@ -70,3 +70,50 @@ proc i__builtin_cheri_perms_get(cap, k) {
        ret := "i__value_of_bool"(l-nth(r, 0i));
        return
 };
+
+(* The bits of the permissions in a mask: clang's for CHERI-RISC-V, its macros
+   __CHERI_CAP_PERMISSION_*__. It has others, for execution, sealing and system
+   registers, that this model has no permission for. *)
+proc i__permission_bits() {
+       ret := {{ {{ "load", 4i }}, {{ "store", 8i }}, {{ "cap_load", 16i }}, {{ "cap_store", 32i }}, {{ "cap_store_local", 64i }}, {{ "global", 1i }} }};
+       return
+};
+
+(* The mask of the permissions that the capability has. A bit without a
+   permission here is never in it. *)
+proc i__cheri_perms_get(cap) {
+       ps := "i__permission_bits"();
+       m := 0i;
+       k := 0i;
+  lop: goto [ k i< (l-len ps) ] bit fin;
+  bit: p := l-nth(ps, k);
+       k := k i+ 1i;
+       r := [get_perms](cap, l-nth(p, 0i));
+       goto [ l-nth(r, 0i) ] has lop;
+  has: m := m i+ l-nth(p, 1i);
+       goto lop;
+  fin: ret := {{ "uint64", m }};
+       return
+};
+
+(* The capability without the permissions that the mask lacks. Its tag stays as
+   it is, and a bit without a permission here is not looked at. A symbolic mask
+   is declined at the first bit: the solver has no bitwise operator. *)
+proc i__cheri_perms_and(cap, mask) {
+       goto [ (typeOf l-nth(mask, 0i)) = Str ] num bad;
+  num: ps := "i__permission_bits"();
+       k := 0i;
+  lop: goto [ k i< (l-len ps) ] bit fin;
+  bit: p := l-nth(ps, k);
+       k := k i+ 1i;
+       r := extern EXTERN_bitwise("and", l-nth(mask, 1i), l-nth(p, 1i), 128i);
+       goto [ l-nth(r, 0i) = "ok" ] ask uns;
+  ask: goto [ l-nth(r, 1i) = 0i ] clr lop;
+  clr: r := [perms_clear](cap, l-nth(p, 0i));
+       cap := l-nth(r, 0i);
+       goto lop;
+  fin: ret := cap;
+       return;
+  uns: fail[unsupported]("a symbolic mask of permissions");
+  bad: fail[operator]("a mask of permissions that is no integer", mask)
+};
