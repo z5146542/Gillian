@@ -41,6 +41,10 @@ module type NODE = sig
       [chunk_of_string]). *)
   val chunk_of_string : string -> Chunk.t option
 
+  (** Whether an access at this offset is aligned for this chunk
+      ([Alignment_Config]). *)
+  val aligned : Expr.t -> Chunk.t -> Expr.t
+
   (** The content of a fresh block of the given size: undefined. *)
   val init : size:Expr.t -> t
 

@@ -38,6 +38,8 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | c -> Some c
     | exception Failure _ -> None
 
+  let aligned = P.aligned
+
   (** The chunks where a pointer value is an array element: whole pointers at
       the pointer chunk, one fragment each at the byte chunk
       ([Fragment_Single.ptr_chunk_b]). *)
@@ -522,22 +524,23 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       in
       if List.length bytes = List.length cs then
         ret (RInt (A.int_of_bytes bytes ch))
-      else if P.byte_stores && Chunk.equal ch A.byte_chunk then
-        ret (RPtr (P.frag_value (List.hd frags)))
-      else if
-        pointers
-        && List.length frags = List.length cs
-        && is_pointer_chunk ch
-        && List.length frags = A.size ch
-      then
-        let p, conds = P.join frags in
-        match conds with
-        | [] -> ret (RPtr p)
-        | _ ->
-            Delayed.branch_on (Expr.conjunct conds)
-              ~then_:(fun () -> ret (RPtr p))
-              ~else_:(fun () -> ret RUndef)
-      else ret RUndef
+      else
+        match frags with
+        | [ f ] when P.byte_stores && Chunk.equal ch A.byte_chunk ->
+            ret (RPtr (P.frag_value f))
+        | _
+          when pointers
+               && List.length frags = List.length cs
+               && is_pointer_chunk ch
+               && List.length frags = A.size ch -> (
+            let p, conds = P.join frags in
+            match conds with
+            | [] -> ret (RPtr p)
+            | _ ->
+                Delayed.branch_on (Expr.conjunct conds)
+                  ~then_:(fun () -> ret (RPtr p))
+                  ~else_:(fun () -> ret RUndef))
+        | _ -> ret RUndef
 
   (* ------------------------------------------------------------------ *)
   (* Load                                                                *)

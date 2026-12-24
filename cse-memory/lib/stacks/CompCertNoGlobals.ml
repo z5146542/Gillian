@@ -10,4 +10,4 @@
     ([Choice]). *)
 
 module Tree = Cse_states.BlockTree.Make (Cse_states.PointerNode)
-include CC_Stack.Make (Tree)
+include CC_Stack.Make (Cse_states.FragmentSingle.Pointer) (Tree)

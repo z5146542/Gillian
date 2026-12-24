@@ -48,6 +48,14 @@ let is_signed c =
   | _ -> false
 
 let byte_chunk = Chunk.Mint8unsigned
+
+(** Whether an offset is a multiple of the chunk's size: CompCert's alignment
+    test ([CC_Alignment_Config.schunk_aligned], with the chunk size standing in
+    for CompCert's [align_chunk], which it equals on these chunks) *)
+let aligned ofs (c : Chunk.t) =
+  let open Expr.Infix in
+  Expr.imod ofs (Expr.int (Chunk.size c)) == Expr.zero_i
+
 let name_of_chunk c = Chunk.to_string (norm_chunk c)
 let chunk_expr c = Expr.string (name_of_chunk c)
 

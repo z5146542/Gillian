@@ -374,8 +374,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     match CN.S.S.chunk_of_string str with
     | None -> Some (Cout_err, s, [ VString "chunk" ])
     | Some ch -> (
-        if not (NC.chunk_aligned o ch) then
-          Some (Cout_err, s, [ VString "misaligned" ])
+        if not (P.aligned o ch) then Some (Cout_err, s, [ VString "misaligned" ])
         else if out_of_bound obnd (chunk_hi o ch) then
           Some (Cout_err, s, [ VString "outofbounds" ])
         else
@@ -405,8 +404,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     match CN.S.S.chunk_of_string str with
     | None -> Some (Cout_err, s, [ VString "chunk" ])
     | Some ch -> (
-        if not (NC.chunk_aligned o ch) then
-          Some (Cout_err, s, [ VString "misaligned" ])
+        if not (P.aligned o ch) then Some (Cout_err, s, [ VString "misaligned" ])
         else if out_of_bound obnd (chunk_hi o ch) then
           Some (Cout_err, s, [ VString "outofbounds" ])
         else

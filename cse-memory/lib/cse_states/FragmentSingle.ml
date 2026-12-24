@@ -21,6 +21,10 @@ module type PAYLOAD = sig
       whole one has as many fragments as the chunk has bytes. *)
   val chunk : Chunk.t
 
+  (** Whether an access at the offset is aligned for the chunk
+      ([Alignment_Config.schunk_aligned]) *)
+  val aligned : Expr.t -> Chunk.t -> Expr.t
+
   (** Whether a program stores and loads one byte of a whole one, or what else
       its type allows there, as a value at the byte chunk ([byte_stores]). Where
       it does not, such a store writes undefined bytes and such a load reads
@@ -72,6 +76,7 @@ end
     [Pointer_Payload]; [CC_Pointer_Chunk_Config]). *)
 module Pointer = struct
   let chunk = Chunk.Mint64
+  let aligned = A.aligned
   let byte_stores = false
   let slices = false
 

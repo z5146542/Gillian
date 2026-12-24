@@ -132,6 +132,7 @@ let load n ~lo ~hi ~chunk =
       | _ -> DR.error "test node: symbolic load")
 
 let chunk_of_string s = try Some (Chunk.of_string s) with Failure _ -> None
+let aligned = Cse_memory.Cse_states.ByteArith.aligned
 
 let chunk_of = function
   | Expr.Lit (String s) -> chunk_of_string s

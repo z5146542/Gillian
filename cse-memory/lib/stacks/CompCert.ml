@@ -5,4 +5,4 @@
 
 module Tree = Cse_states.BlockTree.Make (Cse_states.PointerNode)
 module Level = Cse_states.PermLayer.Make (Tree)
-include CC_Stack.Make (Level)
+include CC_Stack.Make (Cse_states.FragmentSingle.Pointer) (Level)

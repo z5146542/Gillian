@@ -1,4 +1,5 @@
-(** The stack over a block ([CC_Stack.v], [CC_Stack]).
+(** The stack over a block ([CC_Stack.v], [CC_Stack]) whose nodes store the
+    payload [P].
 
     From the bottom: the block ([Sigs.STACK_BLOCK]), its empty state's miss
     ([MissAtZero]), the freeable entry ([FreeOverride]), and the map with the
@@ -17,12 +18,11 @@ module Genv = struct
   let genv () = !CGEnv.init_data
 end
 
-module Make (S : Cse_states.Sigs.STACK_BLOCK) = struct
+module Make
+    (P : Cse_states.FragmentSingle.PAYLOAD)
+    (S : Cse_states.Sigs.STACK_BLOCK) =
+struct
   module Zero = Cse_states.MissAtZero.Make (S)
   module Entry = Cse_states.FreeOverride.Make (Zero)
-
-  module Memory =
-    Defined.Make
-      (Cse_states.FragmentSingle.Pointer)
-      (Cse_states.CseMemory.Make (Genv) (Entry))
+  module Memory = Defined.Make (P) (Cse_states.CseMemory.Make (Genv) (Entry))
 end

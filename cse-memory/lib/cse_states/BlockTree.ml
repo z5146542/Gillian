@@ -540,24 +540,17 @@ module Make_unsealed (N : Sigs.NODE) = struct
 
       ([BlockTree.v] [sbt_eval]; [ShapedTree.v] [lookup_step], [mutate_step]) *)
 
-  (** The alignment test of the CompCert configuration: the offset is a multiple
-      of the chunk's size ([CC_Alignment_Config], with the chunk size standing
-      in for CompCert's [align_chunk], which it equals on these chunks). *)
-  let aligned ofs chunk =
-    let open Expr.Infix in
-    Expr.imod ofs (Expr.int (Chunk.size chunk)) == Expr.zero_i
-
   let miss_reason t =
     match t.bound with
     | None -> Size
     | Some _ -> Cell
 
-  (** The tests before the window, in [sbt_eval]'s order: alignment, then the
-      bound when one is held. Without a bound there is no bound test. The
-      alignment test is the one [--assume-aligned] cuts ([Cuts.aligned]). *)
+  (** The tests before the window, in [sbt_eval]'s order: the node's alignment,
+      then the bound when one is held. Without a bound there is no bound test.
+      The alignment test is the one [--assume-aligned] cuts ([Cuts.aligned]). *)
   let access_window t ~chunk ~ofs k =
     let hi = Expr.Infix.(ofs + Expr.int (Chunk.size chunk)) in
-    Cuts.branch ~flag:Cuts.aligned ~pass_is_then:true (aligned ofs chunk)
+    Cuts.branch ~flag:Cuts.aligned ~pass_is_then:true (N.aligned ofs chunk)
       ~then_:(fun () ->
         match t.bound with
         | None -> k hi

@@ -23,6 +23,10 @@ module type PAYLOAD = sig
       has bytes. *)
   val chunk : chunk
 
+  (** [Alignment_Config.chunk_aligned]: whether an access at the offset is
+      aligned for the chunk *)
+  val aligned : Z.t -> chunk -> bool
+
   (** [val_whole] *)
   val val_whole : Val.t -> whole option
 
@@ -64,6 +68,7 @@ module Pointer = struct
   let pp_whole fmt (b, o) = Fmt.pf fmt "%s, %s" b (Z.to_string o)
   let pp_byte fmt (b, o, i) = Fmt.pf fmt "frag(%a)#%d" pp_whole (b, o) i
   let chunk = pointer_chunk
+  let aligned = chunk_aligned
 
   let val_whole : Val.t -> whole option = function
     | VPtr (b, o) -> Some (b, o)
