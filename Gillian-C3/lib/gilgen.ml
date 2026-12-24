@@ -12,7 +12,8 @@ let true_name = ValueTranslation.true_name
 
 type context = {
   block_stack : string list;
-  local_env : string list;
+  local_env : (string * string) list;
+      (** addressable variables, and the GIL variables holding their blocks *)
   gil_annot : Gil_logic_gen.gil_annots;
   exec_mode : Exec_mode.t;
   loop_stack : string list;
@@ -316,8 +317,9 @@ let rec trans_expr ~clight_prog ~fname ~fid ~local_env expr =
             ^ PrintCminor.name_of_binop binop)
       in
       (leading_e1 @ leading_e2 @ leading_binop, te)
-  | Eaddrof id when List.mem (true_name id) local_env ->
-      let res = EList [ nth (true_name id) 0; Lit (Literal.Int Z.zero) ] in
+  | Eaddrof id when List.mem_assoc (true_name id) local_env ->
+      let block = List.assoc (true_name id) local_env in
+      let res = EList [ nth block 0; Lit (Literal.Int Z.zero) ] in
       ([], res)
   | Eaddrof id ->
       let name = true_name id in
@@ -554,7 +556,7 @@ let rec trans_stmt ~clight_prog ~fname ~fid ~context stmt :
           None,
           Cmd.Assignment (Gillian.Utils.Names.return_variable, rexpr) )
       in
-      let freecmd_opt = make_free_cmd fname context.local_env in
+      let freecmd_opt = make_free_cmd fname (List.map snd context.local_env) in
       let return = (annot_ctx context, None, Cmd.ReturnNormal) in
       let cmds =
         match freecmd_opt with
@@ -846,6 +848,20 @@ let alloc_var fname (name, sz) =
   in
   [ (empty_annot, None, action_cmd); (empty_annot, None, assign_env) ]
 
+(** Pairs each addressable variable with the GIL variable that holds its block.
+    An addressable parameter has the same name as its argument, so its block
+    needs a name of its own, unused in the function. *)
+let block_vars { fn_params; fn_vars; fn_temps; _ } =
+  let params = List.map true_name fn_params in
+  let vars = List.map (fun (id, _) -> true_name id) fn_vars in
+  let used = params @ vars @ List.map true_name fn_temps in
+  let rec fresh name =
+    if List.mem name used then fresh (name ^ "_") else name
+  in
+  List.map
+    (fun x -> (x, if List.mem x params then fresh (x ^ "__slot") else x))
+    vars
+
 let trans_function
     ?(gil_annot = Gil_logic_gen.empty)
     ?(exec_mode = Exec_mode.Verification)
@@ -856,12 +872,10 @@ let trans_function
     fdef
     fid =
   let { fn_sig = _; fn_params; fn_vars; fn_temps; fn_body } = fdef in
-  (* Getting rid of the ids immediately *)
-  let fn_vars = List.map (fun (id, sz) -> (true_name id, sz)) fn_vars in
   let context =
     {
       block_stack = [];
-      local_env = fst (List.split fn_vars);
+      local_env = block_vars fdef;
       gil_annot;
       exec_mode;
       loop_stack = [];
@@ -875,7 +889,10 @@ let trans_function
           Cmd.Assignment (true_name temp, Expr.Lit Literal.Undefined) ))
       fn_temps
   in
-  let register_vars = List.concat (List.map (alloc_var fname) fn_vars) in
+  let blocks =
+    List.combine (List.map snd context.local_env) (List.map snd fn_vars)
+  in
+  let register_vars = List.concat (List.map (alloc_var fname) blocks) in
   let init_genv =
     if String.equal fname !Utils.Config.entry_point then
       let gvar = Generators.gen_str ~fname Prefix.gvar in
