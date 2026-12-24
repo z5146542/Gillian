@@ -54,7 +54,7 @@ the full stack's is the permission level (`cse-memory/lib/cse_states/PermLayer.m
 tree, and the smaller stack's is the block tree itself. Any other program, and every other mode,
 runs on the full stack (`cse-memory/lib/stacks/CompCert.ml`). A string literal is a variable, and a
 function's block under `--allocated-functions` counts as one. `--full-stack` keeps the full
-stack for every program. `cse-memory/lib/stacks/Choice.ml` makes the choice once the program is
+stack for every program. `Gillian-C3/lib/StackChoice.ml` makes the choice once the program is
 compiled, and the run names it after the counts:
 
     STACK: CompCertNoGlobals, no permission level, as the program has no global variable

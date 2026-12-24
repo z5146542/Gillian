@@ -879,11 +879,12 @@ let () =
 (* {1 The stack without levels} *)
 
 module Choice = Cse_memory.Stacks.Choice
+module StackChoice = C3gil_lib.StackChoice
 
-(* The stack chosen for a run ([Choice.stack_for]): bi-abduction of a program
-   with no variable runs without levels, unless [--full-stack] is given or
-   [--allocated-functions] gives a function a block; every other mode keeps the
-   full stack. *)
+(* The stack chosen for a run ([StackChoice.stack_for]): bi-abduction of a
+   program with no variable runs without levels, unless [--full-stack] is given
+   or [--allocated-functions] gives a function a block; every other mode keeps
+   the full stack. *)
 let () =
   let module G = Cse_memory.Global_env in
   let fn = G.add_fundef G.empty (ALoc.alloc ()) "f" in
@@ -891,7 +892,9 @@ let () =
   let literal =
     G.add_globvar G.empty (ALoc.alloc ()) "string_literal____stringlit_1"
   in
-  let stack mode genv = Choice.stack_name (fst (Choice.stack_for mode genv)) in
+  let stack mode genv =
+    StackChoice.stack_name (fst (StackChoice.stack_for mode genv))
+  in
   let bi = Gillian.Utils.Exec_mode.BiAbduction in
   let with_ref r v f =
     let saved = !r in
@@ -909,7 +912,7 @@ let () =
     ~expected:"CompCert"
     (with_ref C3gil_lib.Config.allocated_functions true (fun () -> stack bi fn));
   check_eq "the stack, act, --full-stack" ~expected:"CompCert"
-    (with_ref Choice.full_stack true (fun () -> stack bi G.empty));
+    (with_ref StackChoice.full_stack true (fun () -> stack bi G.empty));
   List.iter
     (fun (name, mode) ->
       check_eq ("the stack, " ^ name) ~expected:"CompCert" (stack mode G.empty))
@@ -933,7 +936,7 @@ let small_state ?(p = path []) resources =
 
 let on_small_stack f =
   let saved = !Choice.current in
-  Choice.current := Choice.CompCertNoGlobals;
+  Choice.current := Choice.No_level;
   Fun.protect ~finally:(fun () -> Choice.current := saved) f
 
 (* The stack's refusals: a step that needs a level is refused, saying so,

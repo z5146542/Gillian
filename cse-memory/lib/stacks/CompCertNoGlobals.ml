@@ -7,7 +7,7 @@
     makes none of them: no action misses a level, and no fix provides one. What
     only a level answers, [dropperm] and the predicate [perm], is refused
     ([FreeOverride.no_level]). Bi-abduction runs on it for such a program
-    ([Choice]). *)
+    (Gillian-C3's [StackChoice]). *)
 
 module Tree = Cse_states.BlockTree.Make (Cse_states.PointerNode)
 include CC_Stack.Make (Cse_states.FragmentSingle.Pointer) (Tree)

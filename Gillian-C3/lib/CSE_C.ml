@@ -1,6 +1,6 @@
 (** The CSE block-tree stack, assembled for this instance's front end.
 
-    The memory is one of two stacks ([Stacks.Choice]), chosen for each run once
+    The memory is one of two stacks ([StackChoice]), chosen for each run once
     the program is compiled: the full stack ([Stacks.CompCert]), and for
     bi-abduction of a program with no global variable the same stack without
     permission levels ([Stacks.CompCertNoGlobals]). Beside it, the global
@@ -35,5 +35,5 @@ module MyInitData = struct
      the first state ([MyMonadicSMemory.Make]'s [init]). *)
   let init genv =
     CGEnv.set_init_data genv;
-    Stacks.Choice.choose genv
+    StackChoice.choose genv
 end

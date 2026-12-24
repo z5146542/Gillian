@@ -253,7 +253,7 @@ module TargetLangOptions = struct
     Cse_states.Cuts.aligned := assume_aligned;
     Cse_states.Cuts.level := assume_level;
     Cse_states.Cuts.no_wrap := assume_no_wrap;
-    Stacks.Choice.full_stack := full_stack
+    StackChoice.full_stack := full_stack
 end
 
 type init_data = Global_env.t

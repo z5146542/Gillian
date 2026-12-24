@@ -1,91 +1,19 @@
-(** The memory a run uses: one of the stacks, chosen when the init data arrives.
+(** The memory a run uses: one of an instance's two stacks, the full stack,
+    whose blocks have a permission level, or the stack without the level.
 
-    Bi-abduction ([act]) of a program whose symbol list has no variable runs on
-    the stack without permission levels ([CompCertNoGlobals]). Such a program
-    never lowers a level, so leaving the level's tests out leaves out no path a
-    run of it takes; in bi-abduction, which is under-approximate, that is a cut
-    and needs nothing trusted. A string literal is a variable of the symbol
-    list, and a function's block under [--allocated-functions] is a block below
-    [Freeable], so either keeps the full stack. [--full-stack] keeps it for
-    every program.
-
-    Every other mode runs on the full stack ([CompCert]): specifications state
-    permissions, and a level a specification states is a literal, whose test
-    does not branch.
-
-    The choice is made once the program is compiled, when the engine hands the
-    memory its init data ([choose]), before any state is made; every state of a
-    run is of the stack chosen. In bi-abduction the stack is named on the
-    standard output after the counts, in a line [STACK: ...]. *)
+    The instance gives the two stacks ([Make]) and says when the level is kept:
+    it sets [current] once the engine hands its memory the program's init data,
+    before any state is made. Every state of a run is of the stack chosen. *)
 
 open Monadic
 module Combinators = Gillian.Combinators
 module Fix = Combinators.Fix
 module Recovery_tactic = Gillian.General.Recovery_tactic
 
-type stack = CompCert | CompCertNoGlobals
+type stack = Level | No_level
 
-let stack_name = function
-  | CompCert -> "CompCert"
-  | CompCertNoGlobals -> "CompCertNoGlobals"
-
-(** [--full-stack]: bi-abduction keeps the full stack for every program *)
-let full_stack = ref false
-
-(** The stack chosen for the run; the full stack until [choose] is called. *)
-let current = ref CompCert
-
-let variables genv =
-  String_map.fold
-    (fun _ def acc ->
-      match def with
-      | Global_env.GlobVar name -> name :: acc
-      | Global_env.FunDef _ -> acc)
-    genv []
-  |> List.sort String.compare
-
-let has_functions genv =
-  String_map.exists
-    (fun _ -> function
-      | Global_env.FunDef _ -> true
-      | Global_env.GlobVar _ -> false)
-    genv
-
-(** The stack for a run of [mode] on a program with the symbols [genv], and why.
-*)
-let stack_for mode genv : stack * string =
-  if not (Gillian.Utils.Exec_mode.is_biabduction_exec mode) then
-    (CompCert, "outside bi-abduction")
-  else if !full_stack then (CompCert, "--full-stack")
-  else if !CGEnv.allocated_functions && has_functions genv then
-    (CompCert, "--allocated-functions gives each function a block")
-  else
-    match variables genv with
-    | [] ->
-        ( CompCertNoGlobals,
-          "no permission level, as the program has no global variable" )
-    | names ->
-        let shown, rest =
-          match List.filteri (fun i _ -> i < 3) names with
-          | shown when List.length names > 3 ->
-              (shown, Fmt.str " and %d more" (List.length names - 3))
-          | shown -> (shown, "")
-        in
-        ( CompCert,
-          Fmt.str "the program has global variables: %s%s"
-            (String.concat ", " shown) rest )
-
-let named = ref false
-
-(** Choose the stack for the current mode and the program's symbols. In
-    bi-abduction, the stack is printed at exit, after the counts. *)
-let choose genv =
-  let mode = !Gillian.Utils.Config.current_exec_mode in
-  let stack, why = stack_for mode genv in
-  current := stack;
-  if Gillian.Utils.Exec_mode.is_biabduction_exec mode && not !named then (
-    named := true;
-    at_exit (fun () -> Fmt.pr "STACK: %s, %s@." (stack_name stack) why))
+(** The stack chosen for the run; the full stack until the instance chooses. *)
+let current = ref Level
 
 (** What a stack is to the instance: a Gillian state model, and the leak check's
     test. *)
@@ -110,8 +38,8 @@ module Make (F : MEMORY) (N : MEMORY) : MEMORY = struct
 
   let of_yojson j =
     match !current with
-    | CompCert -> Result.map (fun s -> Full s) (F.of_yojson j)
-    | CompCertNoGlobals -> Result.map (fun s -> No_globals s) (N.of_yojson j)
+    | Level -> Result.map (fun s -> Full s) (F.of_yojson j)
+    | No_level -> Result.map (fun s -> No_globals s) (N.of_yojson j)
 
   let pp fmt = function
     | Full s -> F.pp fmt s
@@ -131,16 +59,15 @@ module Make (F : MEMORY) (N : MEMORY) : MEMORY = struct
 
   let err_t_of_yojson j =
     match !current with
-    | CompCert -> Result.map (fun e -> Full_err e) (F.err_t_of_yojson j)
-    | CompCertNoGlobals ->
-        Result.map (fun e -> No_globals_err e) (N.err_t_of_yojson j)
+    | Level -> Result.map (fun e -> Full_err e) (F.err_t_of_yojson j)
+    | No_level -> Result.map (fun e -> No_globals_err e) (N.err_t_of_yojson j)
 
   type action = Full_action of F.action | No_globals_action of N.action
 
   let action_from_str s =
     match !current with
-    | CompCert -> Option.map (fun a -> Full_action a) (F.action_from_str s)
-    | CompCertNoGlobals ->
+    | Level -> Option.map (fun a -> Full_action a) (F.action_from_str s)
+    | No_level ->
         Option.map (fun a -> No_globals_action a) (N.action_from_str s)
 
   let action_to_str = function
@@ -155,15 +82,13 @@ module Make (F : MEMORY) (N : MEMORY) : MEMORY = struct
 
   let pred_of_yojson j =
     match !current with
-    | CompCert -> Result.map (fun p -> Full_pred p) (F.pred_of_yojson j)
-    | CompCertNoGlobals ->
-        Result.map (fun p -> No_globals_pred p) (N.pred_of_yojson j)
+    | Level -> Result.map (fun p -> Full_pred p) (F.pred_of_yojson j)
+    | No_level -> Result.map (fun p -> No_globals_pred p) (N.pred_of_yojson j)
 
   let pred_from_str s =
     match !current with
-    | CompCert -> Option.map (fun p -> Full_pred p) (F.pred_from_str s)
-    | CompCertNoGlobals ->
-        Option.map (fun p -> No_globals_pred p) (N.pred_from_str s)
+    | Level -> Option.map (fun p -> Full_pred p) (F.pred_from_str s)
+    | No_level -> Option.map (fun p -> No_globals_pred p) (N.pred_from_str s)
 
   let pred_to_str = function
     | Full_pred p -> F.pred_to_str p
@@ -171,8 +96,8 @@ module Make (F : MEMORY) (N : MEMORY) : MEMORY = struct
 
   let empty () =
     match !current with
-    | CompCert -> Full (F.empty ())
-    | CompCertNoGlobals -> No_globals (N.empty ())
+    | Level -> Full (F.empty ())
+    | No_level -> No_globals (N.empty ())
 
   let full_outcome r =
     Result.map (fun (s, outs) -> (Full s, outs)) r
@@ -241,10 +166,10 @@ module Make (F : MEMORY) (N : MEMORY) : MEMORY = struct
 
   let instantiate args =
     match !current with
-    | CompCert ->
+    | Level ->
         let s, outs = F.instantiate args in
         (Full s, outs)
-    | CompCertNoGlobals ->
+    | No_level ->
         let s, outs = N.instantiate args in
         (No_globals s, outs)
 
@@ -302,22 +227,22 @@ module Make (F : MEMORY) (N : MEMORY) : MEMORY = struct
 
   let list_actions () =
     match !current with
-    | CompCert ->
+    | Level ->
         List.map
           (fun (a, ins, outs) -> (Full_action a, ins, outs))
           (F.list_actions ())
-    | CompCertNoGlobals ->
+    | No_level ->
         List.map
           (fun (a, ins, outs) -> (No_globals_action a, ins, outs))
           (N.list_actions ())
 
   let list_preds () =
     match !current with
-    | CompCert ->
+    | Level ->
         List.map
           (fun (p, ins, outs) -> (Full_pred p, ins, outs))
           (F.list_preds ())
-    | CompCertNoGlobals ->
+    | No_level ->
         List.map
           (fun (p, ins, outs) -> (No_globals_pred p, ins, outs))
           (N.list_preds ())
