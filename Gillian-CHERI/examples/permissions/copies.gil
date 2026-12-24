@@ -1,0 +1,51 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* What a copy does with the tag of the capability at the start of a block. It is kept from a place for a capability to another. It is cleared by a copy to any other offset, so that the one from there back stores none; by one without the permission to load it; and by one that leaves out its last byte. A copy that may store no tag, or none of a local capability, may store one that is untagged or global. *)
+proc main() {
+      x := "i__malloc"({{ "uint64", 64i }});
+      x := "i__unops_cast"(4i, x);
+      y := "i__malloc"({{ "uint64", 64i }});
+      y := "i__unops_cast"(4i, y);
+      u := "i__store"(x, y);
+      u := "i__memcpy"(y, x, {{ "uint64", 32i }});
+      c := "i__load"(y, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 1i }});
+      z := "i__binops_add"(y, {{ "int32", 5i }});
+      u := "i__memcpy"(z, x, {{ "uint64", 32i }});
+      u := "i__memcpy"(y, z, {{ "uint64", 32i }});
+      c := "i__load"(y, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 0i }});
+      u := "i__memcpy"(y, x, {{ "uint64", 16i }});
+      c := "i__load"(y, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 1i }});
+      r := [perms_clear](x, "cap_load");
+      s := l-nth(r, 0i);
+      u := "i__memcpy"(y, s, {{ "uint64", 16i }});
+      c := "i__load"(y, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 0i }});
+      u := "i__memcpy"(y, x, {{ "uint64", 16i }});
+      u := "i__memcpy"(y, x, {{ "uint64", 15i }});
+      c := "i__load"(y, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 0i }});
+      r := [perms_clear](y, "cap_store");
+      d := l-nth(r, 0i);
+      u := "i__memcpy"(d, s, {{ "uint64", 16i }});
+      c := "i__load"(y, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 0i }});
+      r := [perms_clear](y, "cap_store_local");
+      d := l-nth(r, 0i);
+      u := "i__memcpy"(d, x, {{ "uint64", 16i }});
+      c := "i__load"(y, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 1i }});
+      x := "i__free"(x);
+      y := "i__free"(y);
+      ret := {{ "int32", 0i }};
+      return
+};

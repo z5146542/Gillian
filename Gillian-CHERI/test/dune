@@ -6,13 +6,13 @@
  (modules both)
  (flags
   (:standard -open Cse_memory))
- (libraries cheri_gil_lib cse-memory gillian fmt)
+ (libraries cheri_gil_lib cse-memory gillian fmt str)
  (preprocess
   (pps ppx_deriving.std)))
 
 (executables
- (names layers operations payload tags stack)
- (modules layers operations payload tags stack)
+ (names layers operations payload tags moves windows stack)
+ (modules layers operations payload tags moves windows stack)
  (flags
   (:standard -open Cse_memory))
  (libraries both cheri_gil_lib cse-memory gillian fmt))
@@ -36,6 +36,16 @@
  (alias runtest)
  (action
   (run %{exe:tags.exe})))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:moves.exe})))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:windows.exe})))
 
 (rule
  (alias runtest)

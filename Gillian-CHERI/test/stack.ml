@@ -3,12 +3,7 @@
    both halves. A block is named by the order of its allocation, and a call after
    an error runs from the memory that the error left.
 
-   A script here is the Rocq's up to its first move that may change a tag, which
-   the stack does not run. Left out, with the reason:
-   - [there_and_back], [move_without_cap_load], [half_restored],
-     [whole_restored], [shifted_and_back], [in_two_halves], [move_errors],
-     [move_without_cap_store], [move_without_cap_store_local] have their parts
-     without such a move here, under the name with "in part";
+   Left out, with the reason:
    - [global_variable], [global_constant]: they lower the level of a block, and
      the memory here has no level that a program can lower;
    - [bit_out_of_place]: in tags.ml, with the block's own checks;
@@ -16,8 +11,7 @@
      [shifted_in_cleared], [global_let_in], [fifteen_let_in], [not_let_in],
      [two_broken_unheld], [one_over_alone], [half_moved_unheld],
      [freed_unheld]: they are about the relation, or say of a state what no
-     answer tells. The scripts of those without a move run here as far as
-     answers go;
+     answer tells. Their scripts run here as far as answers go;
    - CheriStackChecks.v [no_level_no_step], [no_level_gives_up], [modes], and
      CheriSymbolicBlockChecks.v [exact_gives_up]: the action that lowers a level
      is no action of this instance, and the others say which modes a stack of
@@ -252,13 +246,34 @@ let () =
     @ List.init 16 (fun i -> store (ca i c1) (fragment (z i) c2) u8 done_)
     @ [ load (VCap c1) "cap16" (is (un c2)) ])
 
-(* {1 The moves}
+(* {1 The moves} *)
 
-   The stack runs a move of whole places to whole places through capabilities
-   that have every permission for it, and no other. *)
+(* The refusal of a store at [o] of the block [b], of [n] bytes. *)
+let refused b o n name =
+  let at = [ VString "move: store"; VLoc b; VNat (z o); VNat (z n) ] in
+  Failed_below (at @ [ VString name ])
+
+(* Other bytes moved over its first half leave the other half, one fragment at
+   each place, and it is undefined. Its own first half moved back makes it whole
+   and untagged. Moved back in one window, it has its tag. *)
+let half_moved =
+  kept
+  @ [
+      move (ca 16 c3) (VCap c1) 16 done_;
+      store (VCap c3) (int 5) "int64" done_;
+      move (VCap c1) (VCap c3) 8 done_;
+    ]
+
+let half_lost =
+  half_moved
+  @ [
+      load (VCap c1) "int64" (is (int 5));
+      load (ca 8 c1) u8 (is (fragment (z 8) (untag c2)));
+      load (VCap c1) "cap16" undef;
+    ]
 
 let () =
-  plays "there_and_back, in part"
+  plays "there_and_back"
     (kept
     @ [
         move (VCap c3) (VCap c1) 32 done_;
@@ -266,6 +281,35 @@ let () =
         load (ca 16 c3) "cap16" undef;
         move (ca 16 c1) (VCap c3) 16 done_;
         load (ca 16 c1) "cap16" (is (VCap c2));
+      ]);
+  (* a capability that lands where none may lie loses its tag for good, *)
+  plays "shifted_and_back"
+    (kept
+    @ [
+        move (ca 8 c3) (VCap c1) 16 done_;
+        load (ca 8 c3) "cap16" (error "BadAddressViolation");
+        move (ca 16 c1) (ca 8 c3) 16 done_;
+        load (ca 16 c1) "cap16" (is (un c2));
+        load (VCap c1) "cap16" (is (VCap c2));
+      ]);
+  (* and so does one that no single move holds whole *)
+  plays "in_two_halves"
+    (kept
+    @ [
+        move (VCap c3) (VCap c1) 8 done_;
+        load (VCap c3) "cap16" undef;
+        move (ca 8 c3) (ca 8 c1) 8 done_;
+        load (VCap c3) "cap16" (is (un c2));
+      ]);
+  plays "half_restored"
+    (half_lost
+    @ [ move (VCap c1) (ca 16 c3) 8 done_; load (VCap c1) "cap16" (is (un c2)) ]
+    );
+  plays "whole_restored"
+    (half_lost
+    @ [
+        move (VCap c1) (ca 16 c3) 16 done_;
+        load (VCap c1) "cap16" (is (VCap c2));
       ]);
   let c = new_cap "1" 48 in
   plays "overlapping"
@@ -280,7 +324,7 @@ let () =
       load (VCap c) "cap16" (is (ca 1 c));
       load (ca 16 c) "cap16" (is (ca 2 c));
     ];
-  plays "move_errors, in part"
+  plays "move_errors"
     (two32
     @ [
         move (int 0) (int 0) 0 done_;
@@ -292,30 +336,94 @@ let () =
           (error "PermitStoreViolation");
         move (VCap c2) (ca 1 c1) 32 (error "LengthViolation");
         move (ca 1 c2) (VCap c1) 32 (error "LengthViolation");
-        move (ca 1 c2) (ca 3 c1) 5 Uncovered;
+        move (ca 1 c2) (ca 3 c1) 5 done_;
+        load (ca 1 c2) u8 undef;
+      ])
+
+(* {2 The permissions choose the move}
+
+   Each script has windows on which its move and another one differ. *)
+
+let no_store = lacks CPCapStore c3
+let no_local = lacks CPCapStoreLocal c3
+let local = lacks CPGlobal c2
+
+let () =
+  let no_cap_load = VCap (lacks CPCapLoad c1) in
+  plays "move_without_cap_load"
+    (kept
+    @ [
+        move (VCap c3) (VCap c1) 32 done_;
+        load (VCap c3) "cap16" (is (VCap c2));
+        move (VCap c3) no_cap_load 32 done_;
+        load (VCap c3) "cap16" (is (un c2));
+        load (VCap c1) "cap16" (is (VCap c2));
       ]);
-  (* each move that the stack does not run, and the memory after it *)
-  let uncovered name d s n =
-    plays ("not covered, " ^ name)
-      (kept
-      @ [
-          move d s n Uncovered;
-          load (VCap c3) "cap16" undef;
-          load (VCap c1) "cap16" (is (VCap c2));
-        ])
+  plays "move_without_cap_store"
+    (kept
+    @ [
+        move (VCap no_store) (VCap c1) 32
+          (refused "3" 0 32 "PermitStoreCapViolation");
+        load (VCap c3) "cap16" undef;
+        move (VCap no_store) (ca 16 c1) 16 done_;
+        move (ca 8 no_store) (VCap c1) 16 done_;
+        load (ca 8 c3) u8 (is (fragment (z 0) (untag c2)));
+        move (VCap no_store) no_cap_load 16 done_;
+        load (VCap c3) "cap16" (is (un c2));
+      ]);
+  let kept_local = store (ca 16 c1) (VCap local) "cap16" done_ in
+  plays "move_without_cap_store_local"
+    (kept
+    @ [
+        kept_local;
+        move (VCap no_local) (VCap c1) 32
+          (refused "3" 0 32 "PermitStoreLocalCapViolation");
+        load (VCap c3) "cap16" undef;
+        move (VCap no_local) (VCap c1) 16 done_;
+        load (VCap c3) "cap16" (is (VCap c2));
+        move (VCap no_local) (VCap c1) 24 done_;
+        load (ca 16 c3) u8 (is (fragment (z 0) (untag local)));
+      ]);
+  (* a byte's own bit, which only a load below the tags answers *)
+  let bit c o v = (Tagged Load, [ VPtr (c, z o); VString u8 ], is v) in
+  let bit_below c o v = (Below Load, [ VPtr (c, z o); VString u8 ], is v) in
+  plays "shifted_in"
+    (kept
+    @ [ move (ca 8 no_store) (VCap c1) 16 done_ ]
+    @ List.init 16 (fun i -> bit_below "3" (8 + i) (fragment (z i) (untag c2)))
+    );
+  plays "global_let_in"
+    (kept
+    @ [
+        move (VCap no_local) (VCap c1) 32 done_;
+        load (VCap c3) "cap16" (is (VCap c2));
+      ]);
+  (* A local capability that has lost a byte is let in, with the fifteen others'
+     bits on, and none is held there. *)
+  plays "fifteen_let_in"
+    (kept
+    @ [
+        kept_local;
+        store (ca 16 c1) (int 5) u8 done_;
+        move (VCap no_local) (VCap c1) 32 done_;
+        load (ca 16 c3) "cap16" undef;
+        bit "3" 17 (fragment (z 1) (untag local));
+      ]
+    @ List.init 15 (fun i ->
+          bit_below "3" (17 + i) (fragment (z (i + 1)) local)));
+  (* after a refusal the memory is as before *)
+  let not_let_in name script d error =
+    let before = play name empty script in
+    let after =
+      play name before [ move (VCap d) (VCap c1) 16 (refused "3" 0 16 error) ]
+    in
+    let shown st = Fmt.str "%a" Conc_stack.pp st.conc in
+    check (name ^ ", the memory") (String.equal (shown before) (shown after))
   in
-  uncovered "another place for the destination" (ca 8 c3) (VCap c1) 16;
-  uncovered "another place for the source" (VCap c3) (ca 8 c1) 16;
-  uncovered "a part of a capability" (VCap c3) (VCap c1) 8;
-  uncovered "no permission to load capabilities" (VCap c3)
-    (VCap (lacks CPCapLoad c1))
-    32;
-  uncovered "no permission to store capabilities"
-    (VCap (lacks CPCapStore c3))
-    (VCap c1) 32;
-  uncovered "no permission to store local ones"
-    (VCap (lacks CPCapStoreLocal c3))
-    (VCap c1) 32
+  not_let_in "not_let_in" kept no_store "PermitStoreCapViolation";
+  not_let_in "not_let_in, local"
+    (three32 @ [ store (VCap c1) (VCap local) "cap16" done_ ])
+    no_local "PermitStoreLocalCapViolation"
 
 (* {1 [free]} *)
 

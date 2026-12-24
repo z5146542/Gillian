@@ -30,13 +30,9 @@ let cap = Operations.to_program ~size:Z.one
 
 (** The memory's step: [answer] is a program's form of what it answers. *)
 let run name mem action args ~answer : action_ret =
-  match Stack.step mem action (Operations.args_to_memory action args) with
-  | exception Cheri_concrete.CheriStack.Below.Uncovered_move ->
-      let why = "a move that may change a tag" in
-      Error { action = name; outcome = "not covered"; outs = [ String why ] }
-  | step ->
-      Answer.of_step ~cap name step
-      |> Result.map (fun (mem, outs) -> (mem, List.map answer outs))
+  Stack.step mem action (Operations.args_to_memory action args)
+  |> Answer.of_step ~cap name
+  |> Result.map (fun (mem, outs) -> (mem, List.map answer outs))
 
 (** A number read at a chunk that is not the capability's: a [long] at eight
     bytes, and an [int] at fewer *)

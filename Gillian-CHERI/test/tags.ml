@@ -428,7 +428,7 @@ let () =
   let module DR = Delayed_result in
   let open Expr.Infix in
   let x = lv "#x" and o = lv "#o" in
-  let module Tree = Symb.CheriMemory.Tree in
+  let module Tree = Symb.CheriTree in
   let module Placed = Symb.CheriPlaced.Make (struct
     include Tree
 

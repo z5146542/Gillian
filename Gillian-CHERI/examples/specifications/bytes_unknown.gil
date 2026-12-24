@@ -1,0 +1,11 @@
+(* Three bytes of which nothing is known: one may be a capability's, and the
+   memory refuses the array by name. *)
+
+spec by_none(x)
+  [[ (x == #l) * types(#l: Obj) * <array>(#l, 0i, 3i, "int8unsigned"; #xs) ]]
+  [[ (ret == 0i) * <array>(#l, 0i, 3i, "int8unsigned"; #xs) ]]
+  normal
+proc by_none(x) {
+  ret := 0i;
+  return
+};

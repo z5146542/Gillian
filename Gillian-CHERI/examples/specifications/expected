@@ -1,0 +1,6 @@
+# Specifications of byte arrays, written for this instance. One is false: it has to
+# fail, or the runs of this table have checked nothing.
+# program, mode, ending
+bytes          verify  ok
+bytes_bug      verify  postcondition
+bytes_unknown  verify  not_covered

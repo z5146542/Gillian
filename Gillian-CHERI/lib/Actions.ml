@@ -14,6 +14,15 @@ type move_tags =
       (** the same for a capability that is not global, and no other *)
 [@@deriving eq, show, yojson]
 
+(** The four, by the names that the memory's move takes them by *)
+let moves =
+  [
+    ("keep", Keep);
+    ("clear", Clear);
+    ("refuse", Refuse);
+    ("refuse_local", Refuse_local);
+  ]
+
 (** A pointer is a pair of a block and an offset. *)
 type block_action =
   | Load  (** [[pointer; chunk]] *)

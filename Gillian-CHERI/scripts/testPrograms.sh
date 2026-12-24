@@ -2,7 +2,10 @@
 # Runs the suites of examples/, one directory each. The table "expected" of a
 # directory gives each program's ending: "ok", or the name of the one error that it
 # stops with. A program with no symbolic input runs under exec and under wpst
-# ("both"), and must end alike; one with an input under wpst.
+# ("both"), and must end alike; one with an input under wpst. A file of
+# specifications runs under verify, and is "ok" only if the run says that it
+# checked one: in a file marked #internal the engine checks none, and still
+# answers that all succeeded.
 #
 # A run whose log has the engine's warning that a path was dropped at the
 # branching limit does not count, whatever it answers. Only a program with an
@@ -25,8 +28,9 @@ trap 'rm -rf "$WORK"' EXIT
 status=0
 runs=0
 
-# The checks' errors are one name; the memory's own has more around it. A failure
-# of the runtime is named by its procedure's "fail".
+# The checks' errors are one name; the memory's own has more around it, over
+# several lines for a refused move. A failure of the runtime is named by its
+# procedure's "fail".
 NAMES='TagViolation|PermitLoadViolation|PermitStoreViolation|PermitStoreCapViolation|PermitStoreLocalCapViolation|LengthViolation|BadAddressViolation|logical|after|Type'
 
 # The errors in a run's output, by name, each once.
@@ -35,8 +39,12 @@ errors() {
     sed -nE "s/.*Errors: ($NAMES)\$/\1/p" <<<"$1"
     sed -nE "s/.*Errors: [a-z]+: error \[\"($NAMES)\"\]\$/\1/p" <<<"$1"
     sed -nE 's/.*EFailReached\(([a-z_]+),.*/\1/p' <<<"$1"
+    tr -s ' \n' ' ' <<<"$1" |
+      grep -oE '(CheriMove\.Refused|"move: store";[^]]*) "PermitStore(Local)?CapViolation"' |
+      sed -E 's/.*"(.*)"$/\1/'
     grep -qE 'use after free|Use_after_free' <<<"$1" && echo use_after_free
-    grep -qE 'Errors: (move: )?not covered' <<<"$1" && echo not_covered
+    grep -qE 'not covered|Not_covered' <<<"$1" && echo not_covered
+    grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
   } | sort -u | paste -sd ' ' -
 }
 
@@ -51,6 +59,9 @@ run() {
   got=$(errors "$out")
   if [ "$code" = 0 ] && [ -z "$got" ]; then got=ok; fi
   [ "$code" != 0 ] && [ -z "$got" ] && got="exit $code"
+  if [ "$mode $got" = "verify ok" ] && ! grep -q '^Verifying ' <<<"$out"; then
+    got="$got, with nothing checked"
+  fi
   if grep -qs 'MAX BRANCHING STOP' "$WORK/file.log"; then got="$got, with a path dropped"; fi
   runs=$((runs + 1))
   if [ "$got" = "$expected" ]; then
@@ -77,7 +88,7 @@ suite() {
       run "$EX/$1/$program.gil" exec "$expected" disabled
       run "$EX/$1/$program.gil" wpst "$expected" disabled
       ;;
-    wpst) run "$EX/$1/$program.gil" wpst "$expected" normal ;;
+    wpst | verify) run "$EX/$1/$program.gil" "$mode" "$expected" normal ;;
     *) echo "$1/expected: no mode $mode"; status=1 ;;
     esac
   done <"$EX/$1/expected"
@@ -91,6 +102,7 @@ suite() {
 suite permissions
 suite runtime
 suite symbolic
+suite specifications
 suite paper
 
 echo "$runs runs"

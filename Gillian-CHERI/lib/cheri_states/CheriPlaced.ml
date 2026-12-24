@@ -7,6 +7,9 @@
     The layer is a block over the block. It adds to it:
     - a store at the byte chunk of a list that is no fragment in its place is an
       error, before the block's own ([saction_asks]). A move is not asked;
+    - the window of a move is stored as the move's kind says ([CheriMove]), so
+      that a tag keeps its place. The kind comes with the window: a move that
+      has none is the one that keeps tags;
     - a load at the byte chunk learns that the fragment it found is in its place
       ([saction_found]);
     - a resource [single] learns the same of its value, as a state of the Rocq
@@ -37,9 +40,9 @@ let cap_in_place ofs c =
   let open Expr.Infix in
   Cse_states.ByteArith.aligned ofs CheriConfig.cap_chunk || not (CapValue.tag c)
 
-module Make (B : Cse_states.Sigs.STACK_BLOCK) :
-  Cse_states.Sigs.STACK_BLOCK with type t = B.t and type subtree = B.subtree =
-struct
+module Make
+    (B : Cse_states.Sigs.STACK_BLOCK with type subtree = CheriTree.tree) :
+  Cse_states.Sigs.STACK_BLOCK with type t = B.t = struct
   include (
     B :
       Cse_states.Sigs.STACK_BLOCK
@@ -48,16 +51,18 @@ struct
          and type action = B.action
          and type pred = B.pred
          and type lack = B.lack
-         and type subtree = B.subtree)
+         and type subtree := B.subtree)
 
   type err_t =
     | Misplaced
         (** an error: a list that is no fragment in its place, at one byte *)
+    | Stopped of CheriMove.stop  (** a move that stores nothing *)
     | Sub of B.err_t
   [@@deriving show, yojson]
 
   let classify = function
-    | Misplaced -> Cse_states.Sigs.Error
+    | Misplaced | Stopped (Refused _) -> Cse_states.Sigs.Error
+    | Stopped (Not_covered _) -> Abort
     | Sub e -> B.classify e
 
   let sub e = Sub e
@@ -124,22 +129,38 @@ struct
     | Lacks l -> Lacks l
 
   let can_fix = function
-    | Misplaced -> false
+    | Misplaced | Stopped _ -> false
     | Sub e -> B.can_fix e
 
   let get_fixes = function
-    | Misplaced -> []
+    | Misplaced | Stopped _ -> []
     | Sub e -> B.get_fixes e
 
   let get_recovery_tactic blk = function
-    | Misplaced -> Gillian.General.Recovery_tactic.none
+    | Misplaced | Stopped _ -> Gillian.General.Recovery_tactic.none
     | Sub e -> B.get_recovery_tactic blk e
 
-  let load_subtree blk ~lo ~hi = lift (B.load_subtree blk ~lo ~hi)
-  let store_subtree blk ~lo w = lift (B.store_subtree blk ~lo w)
+  (** A window and what its move does with the tags in it *)
+  type subtree = { window : B.subtree; tags : Actions.move_tags }
+
+  let load_subtree blk ~lo ~hi =
+    DR.map
+      (lift (B.load_subtree blk ~lo ~hi))
+      (fun window -> { window; tags = Keep })
+
+  let mark_subtree = function
+    | Expr.Lit (String name) ->
+        Option.map (fun tags w -> { w with tags }) (Actions.(named moves) name)
+    | _ -> None
+
+  let store_subtree blk ~lo { window; tags } =
+    let open DR.Syntax in
+    let stopped why = Stopped why in
+    let** w = DR.map_error (CheriMove.stored tags ~lo window) stopped in
+    lift (B.store_subtree blk ~lo w)
 
   let window_fixes e ~lo ~hi =
     match e with
-    | Misplaced -> []
+    | Misplaced | Stopped _ -> []
     | Sub e -> B.window_fixes e ~lo ~hi
 end

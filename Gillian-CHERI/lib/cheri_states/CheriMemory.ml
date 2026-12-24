@@ -2,6 +2,5 @@
     CompCert's assembly over the capability's block, with no permission level,
     which only a program with a global variable needs. *)
 
-module Tree = Cse_states.BlockTree.Make (CheriNode)
-module Block = CheriPlaced.Make (Tree)
+module Block = CheriPlaced.Make (CheriTree)
 include Stacks.CC_Stack.Make (ListPayload) (Block)

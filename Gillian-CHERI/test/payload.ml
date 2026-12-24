@@ -318,6 +318,8 @@ let () =
     (given ~facts:[ number y; number y' ] (list [ y; y'; i 7 ]));
   is "an unknown undefined byte" "held"
     (given ~facts:[ Expr.type_eq y UndefinedType ] (list [ i 7; y; i 7 ]));
+  let stated = List.init 3 (fun k -> number (Expr.list_nth ys k)) in
+  is "unknown bytes, each stated an integer" "held" (given ~facts:stated ys);
   let cls = [ list [ Expr.string "int" ] ] in
   is "unknown bytes, all integers" "held" (given ~cls ys);
   is "unknown bytes, of unknown number" "held"

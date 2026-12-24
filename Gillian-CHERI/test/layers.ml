@@ -362,7 +362,7 @@ let () =
         Refused "PermitLoadViolation" );
       (two, move, [ VCap c2; at_ofs 1 c1; int 32 ], Refused "LengthViolation");
       (two, move, [ at_ofs 1 c2; VCap c1; int 32 ], Refused "LengthViolation");
-      (two, move, [ at_ofs 1 c2; at_ofs 3 c1; int 5 ], Uncovered);
+      (two, move, [ at_ofs 1 c2; at_ofs 3 c1; int 5 ], done_);
     ];
   let s = set_addr (z 29) (clear_perm CPLoad c1) in
   let d = set_addr (z 29) (clear_perm CPStore c2) in
@@ -585,13 +585,25 @@ let () =
       expr_of (loc_in two.locs) (VCap c1);
       n;
     ]
-    (let whole = Expr.BinOp (n, IMod, i 16) == i 0 in
-     [
-       ("ok", i 0 <= n && n <= i 32 && whole);
-       ("not covered", i 0 <= n && n <= i 32 && not whole);
-       ("Type", n < i 0);
-       ("LengthViolation", i 32 < n);
-     ]);
+    [
+      ("ok", i 0 <= n && n <= i 32);
+      ("Type", n < i 0);
+      ("LengthViolation", i 32 < n);
+    ];
+  (* two blocks under names that one formula of the path resolves, which the map
+     does not read *)
+  let named x c =
+    match expr_of (loc_in two.locs) (VCap c) with
+    | EList (tag :: EList [ _; o ] :: rest) ->
+        Expr.EList (tag :: EList [ lv x; o ] :: rest)
+    | _ -> assert false
+  in
+  paths "move, blocks by other names" two
+    ~facts:[ lv "#d" == loc_in two.locs "2" && lv "#s" == loc_in two.locs "1" ]
+    ~types:[ ("#d", ObjectType); ("#s", ObjectType) ]
+    move
+    [ named "#d" c2; named "#s" c1; i 16 ]
+    [ ("ok", Expr.true_) ];
   paths "free, unknown cursor" one ~types:ofs free
     [ cap ~ofs:o () ]
     [ ("ok", o == i 0); ("logical", not (o == i 0)) ];

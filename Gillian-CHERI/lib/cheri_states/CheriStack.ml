@@ -14,31 +14,14 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
   (** The memory's actions, found by name *)
   module Below = struct
     type t = M.t
-
-    type err_t =
-      | Memory of M.err_t
-      | Uncovered_move
-          (** The memory's move keeps every tag, wherever it takes it. *)
-    [@@deriving show, yojson]
+    type err_t = M.err_t [@@deriving show, yojson]
 
     let act name s args =
       match M.action_from_str name with
-      | Some a -> DR.map_error (M.execute_action a s args) (fun e -> Memory e)
+      | Some a -> M.execute_action a s args
       | None -> Fmt.failwith "CheriStack: the memory below has no %s" name
 
     let block_and_offset ptr = [ Expr.list_nth ptr 0; Expr.list_nth ptr 1 ]
-
-    (** The move that keeps tags is the memory's where it takes whole places to
-        whole places ([CheriMoveEntry.v] [store_placed], [clear]): there no tag
-        changes. No other move is run. *)
-    let move s dst src n =
-      let whole e = Cse_states.ByteArith.aligned e CheriConfig.cap_chunk in
-      CheriActions.Fast.branch_on
-        Expr.Infix.(
-          whole (Expr.list_nth dst 1) && whole (Expr.list_nth src 1) && whole n)
-        ~then_:(fun () ->
-          act "move" s (block_and_offset dst @ block_and_offset src @ [ n ]))
-        ~else_:(fun () -> DR.error Uncovered_move)
 
     let run (a : Actions.block_action) s args =
       let open DR.Syntax in
@@ -57,8 +40,10 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
           act
             (if weak then "weakvalidpointer" else "validpointer")
             s (block_and_offset ptr)
-      | Move Keep, [ dst; src; n ] -> move s dst src n
-      | Move _, [ _; _; _ ] -> DR.error Uncovered_move
+      | Move tags, [ dst; src; n ] ->
+          let tags = Expr.string Actions.(name_in moves tags) in
+          act "move" s
+            (block_and_offset dst @ block_and_offset src @ [ n; tags ])
       | _ -> Fmt.failwith "CheriStack: a wrong call to the memory below"
   end
 
@@ -79,9 +64,7 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
   let pp_err_t fmt : err_t -> unit = function
     | Refused err -> Fmt.string fmt err
     | Abort why -> Fmt.pf fmt "not covered: %s" why
-    | Below Uncovered_move ->
-        Fmt.string fmt "not covered: a move that may change a tag"
-    | Below (Memory e) -> M.pp_err_t fmt e
+    | Below e -> M.pp_err_t fmt e
 
   let show_err_t = Fmt.to_to_string pp_err_t
 
@@ -151,18 +134,17 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
         DR.map (CheriOperations.execute op args) (fun outs -> (s, outs))
 
   let consume p s ins : (t * Expr.t list, err_t) result Delayed.t =
-    DR.map_error (M.consume p s ins) (fun e ->
-        CheriActions.Below (Below.Memory e))
+    DR.map_error (M.consume p s ins) (fun e -> CheriActions.Below e)
 
   let can_fix : err_t -> bool = function
-    | Below (Memory e) -> M.can_fix e
-    | Below Uncovered_move | Refused _ | Abort _ -> false
+    | Below e -> M.can_fix e
+    | Refused _ | Abort _ -> false
 
   let get_fixes : err_t -> M.pred Gillian.Combinators.Fix.t list = function
-    | Below (Memory e) -> M.get_fixes e
-    | Below Uncovered_move | Refused _ | Abort _ -> []
+    | Below e -> M.get_fixes e
+    | Refused _ | Abort _ -> []
 
   let get_recovery_tactic s : err_t -> Expr.t Recovery_tactic.t = function
-    | Below (Memory e) -> M.get_recovery_tactic s e
-    | Below Uncovered_move | Refused _ | Abort _ -> Recovery_tactic.none
+    | Below e -> M.get_recovery_tactic s e
+    | Refused _ | Abort _ -> Recovery_tactic.none
 end

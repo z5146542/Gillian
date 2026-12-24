@@ -35,10 +35,10 @@ type act =
 type answer =
   | Answers of t list
   | Refused of string (* by a check: the name alone *)
-  | Failed_below of
-      t list (* the concrete outputs; the symbolic error is not read *)
+  | Failed_below of t list
+    (* the concrete outputs; of the symbolic error only a permission's name is
+         read *)
   | Missed
-  | Uncovered (* a move that the stack does not run *)
 [@@deriving eq]
 
 let pp_answer fmt = function
@@ -46,7 +46,6 @@ let pp_answer fmt = function
   | Refused err -> Fmt.pf fmt "refused %s" err
   | Failed_below vs -> Fmt.pf fmt "below %a" (Fmt.Dump.list pp) vs
   | Missed -> Fmt.string fmt "miss"
-  | Uncovered -> Fmt.string fmt "not covered"
 
 type state = {
   conc : Conc_stack.t;
@@ -95,17 +94,15 @@ let conc_outs st act vs =
   (co, outs)
 
 let conc_step st act vs =
-  match conc_run st act vs with
-  | exception Conc_below.Uncovered_move -> (st.conc, Uncovered)
-  | co, mu, outs ->
-      let answer =
-        match (co, outs) with
-        | Cout_ok, outs -> Answers outs
-        | Cout_err, [ VString err ] -> Refused err
-        | Cout_err, outs -> Failed_below outs
-        | Cout_miss, _ -> Missed
-      in
-      (mu, answer)
+  let co, mu, outs = conc_run st act vs in
+  let answer =
+    match (co, outs) with
+    | Cout_ok, outs -> Answers outs
+    | Cout_err, [ VString err ] -> Refused err
+    | Cout_err, outs -> Failed_below outs
+    | Cout_miss, _ -> Missed
+  in
+  (mu, answer)
 
 (* {1 The symbolic half} *)
 
@@ -168,6 +165,19 @@ let reduced pc e =
   | [ b ] -> Branch.value b
   | _ -> e
 
+(* The permission that a move of the memory below is refused for, by each half *)
+let violation_in text =
+  match Str.(search_forward (regexp "Permit[A-Za-z]*Violation") text 0) with
+  | _ -> Some (Str.matched_string text)
+  | exception Not_found -> None
+
+let violation_of outs =
+  List.find_map
+    (function
+      | VString s -> violation_in s
+      | _ -> None)
+    outs
+
 (* The one path's answer agrees with the concrete one. The arguments are the
    expressions [args], if given. *)
 let symb_step ?args st act vs expected =
@@ -201,9 +211,10 @@ let symb_step ?args st act vs expected =
           else Error (Fmt.str "answers %a" (Fmt.Dump.list Expr.pp) outs)
       | Error (Refused err), Refused err' when String.equal err err' -> Ok st
       | Error e, Missed when Symb_stack.can_fix e -> Ok st
-      | Error (Below Symb_stack.Below.Uncovered_move), Uncovered -> Ok st
-      | Error (Below (Memory _) as e), Failed_below _
-        when not (Symb_stack.can_fix e) -> Ok st
+      | Error (Below _ as e), Failed_below outs
+        when (not (Symb_stack.can_fix e))
+             && violation_in (Symb_stack.show_err_t e) = violation_of outs ->
+          Ok st
       | Ok (_, outs), _ ->
           Error (Fmt.str "answers %a" (Fmt.Dump.list Expr.pp) outs)
       | Error e, _ -> Error (Symb_stack.show_err_t e))
@@ -290,8 +301,8 @@ let ending = function
   | Ok _ -> "ok"
   | Error (Symb.CheriActions.Refused err) -> err
   | Error (Abort _) -> "abort"
-  | Error (Below Symb_stack.Below.Uncovered_move) -> "not covered"
-  | Error (Below (Memory _)) -> "below"
+  | Error (Below _ as e) ->
+      Option.value (violation_in (Symb_stack.show_err_t e)) ~default:"below"
 
 (* Each path of [act] ends as one of [cases] says, and knows that case's fact;
    and each case has a path. *)

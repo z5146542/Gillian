@@ -10,21 +10,8 @@ module Below = struct
 
   type t = SM.t
 
-  (** The action declines a move that may change a tag: the memory's keeps every
-      one, wherever it takes it. *)
-  exception Uncovered_move
-
   let initial = SM.initial
   let pp = SM.pp
-
-  (** The move that keeps tags is the memory's where it takes whole places to
-      whole places ([CheriMoveEntry.v] [store_placed], [clear]): there no tag
-      changes. *)
-  let covered : Cse_concrete.Val.t list -> bool = function
-    | [ VPtr (_, dst); VPtr (_, src); VInt n ] ->
-        let whole z = ListPayload.(aligned z chunk) in
-        whole dst && whole src && whole n
-    | _ -> true
 
   let step mu (a : Actions.block_action) vs =
     let act a = SM.step mu a vs in
@@ -34,8 +21,10 @@ module Below = struct
     | Alloc -> act SM.alloc
     | Free -> act SM.free
     | Valid -> act SM.valid_pointer
-    | Move Keep when covered vs -> act SM.move
-    | Move _ -> raise Uncovered_move
+    | Move tags -> (
+        match CheriMove.move_step tags mu vs with
+        | Some answer -> answer
+        | None -> SM.undefined "CheriStack.move")
 end
 
 module Stack = struct
