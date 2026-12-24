@@ -141,6 +141,7 @@ let execute (op : Actions.operation) (args : Literal.t list) :
   in
   match (op, args) with
   | Null, [] -> Ok (elements ~size:Z.one null_cap)
+  | Cap_width, [] -> Ok [ Literal.Int (Z.of_int CheriConfig.cap_width) ]
   | Get_address, [ l ] ->
       get l (fun c -> Literal.LList [ Loc (block c); Int (ofs c) ])
   | Get_offset, [ l ] -> get l (fun c -> Literal.Int (Z.sub (ofs c) c.base))

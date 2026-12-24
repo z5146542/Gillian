@@ -116,7 +116,7 @@ let calls : (string * Actions.operation * Literal.t list) list =
   @ List.concat_map
       (fun (name, op) ->
         match (op : Actions.operation) with
-        | Null | Get_perm | Perms_clear -> []
+        | Null | Cap_width | Get_perm | Perms_clear -> []
         | Get_address | Get_offset | Get_base | Get_length | Get_tag | Tag_clear
           -> [ (name, op, []) ]
         | Address_set | Bounds_set | Add | Cast ->
@@ -137,6 +137,7 @@ let () =
     calls;
   (* the list of the outputs is the capability *)
   gives "NULL" Null [] (Ok (C.elements ~size:Z.one C.null_cap));
+  gives "cap_width" Cap_width [] (Ok [ int 16 ]);
   (* what is no argument *)
   List.iter
     (fun (name, op, args) -> both name op args (Error "Type"))

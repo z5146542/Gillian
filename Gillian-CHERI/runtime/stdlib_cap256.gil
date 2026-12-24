@@ -58,3 +58,12 @@ proc realloc(cap, size) {
   fin: ret := new;
        return
 };
+
+(* __builtin_trap *)
+proc i__trap() {
+       fail[trap]("the program reached a trap")
+};
+
+proc abort() {
+       fail[abort]("the program called abort")
+};

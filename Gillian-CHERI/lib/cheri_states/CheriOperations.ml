@@ -125,6 +125,7 @@ let execute (op : Actions.operation) args =
   let with_int n k = checks [ (has_type n IntType, "Type") ] k in
   match (op, args) with
   | Null, [] -> DR.ok null_elements
+  | Cap_width, [] -> answer (Expr.int CheriConfig.cap_width)
   | Get_address, [ e ] -> with_cap e (fun c -> answer (field Ptr c))
   | Get_base, [ e ] -> with_cap e (fun c -> answer (base c))
   | Get_length, [ e ] -> with_cap e (fun c -> answer (length c))

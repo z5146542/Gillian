@@ -69,9 +69,10 @@ let perms =
   ]
 
 (** What a program does with a capability that touches no memory
-    ([CheriOperations]) *)
+    ([CheriOperations]), and what the runtime asks of the configuration *)
 type operation =
   | Null  (** [[]]: NULL *)
+  | Cap_width  (** [[]]: [CheriConfig.cap_width] *)
   | Get_address  (** [[c]]: the cursor, a pointer *)
   | Get_offset  (** [[c]]: the cursor less the base *)
   | Get_base  (** [[c]] *)
@@ -88,6 +89,7 @@ type operation =
 let operations =
   [
     ("NULL", Null);
+    ("cap_width", Cap_width);
     ("get_address", Get_address);
     ("get_offset", Get_offset);
     ("get_base", Get_base);

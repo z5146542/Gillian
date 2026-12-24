@@ -146,3 +146,63 @@ proc i__binops_and(v1, v2) {
        ret := "i__value_of_bool"((not (l-nth(v1, 1i) = 0i)) and (not (l-nth(v2, 1i) = 0i)));
        return
 };
+
+(* The answer has the left operand's type, whose width bounds the amount. An
+   operand narrower than four bytes is refused: C promotes it first. At 128 bits
+   no x * 2^n leaves the range, and i__number brings it into the type's.
+   EXTERN_shift and EXTERN_bitwise (External.ml) decline what the solver cannot
+   express: a symbolic amount, and symbolic operands other than with a literal
+   mask 2^k - 1. *)
+proc i__binops_leftshift(v1, v2) {
+       t := l-nth(v1, 0i);
+       goto [ (typeOf l-nth(v2, 0i)) = Str ] typ bad;
+  typ: goto [ (t = "int32") or (t = "uint32") ] w32 oth;
+  oth: goto [ (t = "int64") or (t = "uint64") ] w64 bad;
+  w32: w := 32i;
+       goto amt;
+  w64: w := 64i;
+  amt: goto [ (0i i<= l-nth(v2, 1i)) and (l-nth(v2, 1i) i< w) ] shl oor;
+  shl: r := extern EXTERN_shift("shl", l-nth(v1, 1i), l-nth(v2, 1i), 128i);
+       goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res: ret := "i__number"(t, l-nth(r, 1i));
+       return;
+  oor: fail[undefined_behaviour]("a shift amount outside the type's width", v2);
+  uns: fail[unsupported]("a shift by a symbolic amount");
+  bad: fail[operator]("a shift of these operands", v1, v2)
+};
+
+(* Every value of the eight types is its own representative at 128 bits. *)
+proc i__binops_bitwiseand(v1, v2) {
+       goto [ (typeOf l-nth(v1, 0i)) = Obj ] fst n1;
+  fst: ret := "i__address_low_bits"(v1, v2);
+       return;
+  n1:  goto [ (typeOf l-nth(v2, 0i)) = Obj ] snd num;
+  snd: ret := "i__address_low_bits"(v2, v1);
+       return;
+  num: t := "i__common_type"(v1, v2);
+       r := extern EXTERN_bitwise("and", l-nth(v1, 1i), l-nth(v2, 1i), 128i);
+       goto [ l-nth(r, 0i) = "ok" ] res uns;
+  res: ret := {{ t, l-nth(r, 1i) }};
+       return;
+  uns: fail[unsupported]("& on symbolic operands, other than with a mask 2^k - 1")
+};
+
+(* The address a under the mask m. C casts both operands to one type, and an
+   address carries none, so the answer has m's; it is one of eight bytes, as an
+   address is. A block starts at a multiple of a capability's size, which the
+   alignment test of a capability's load assumes too, so the bits below that size
+   are the offset's. Nothing is known of the others. *)
+proc i__address_low_bits(a, m) {
+       t := l-nth(m, 0i);
+       goto [ ((l-len a) = 2i) and ((t = "int64") or (t = "uint64")) ] wid bad;
+  wid: w := [cap_width]();
+       w := l-nth(w, 0i);
+       p := 1i;
+  lop: goto [ (l-nth(m, 1i) i+ 1i) = p ] low nxt;
+  nxt: p := p i* 2i;
+       goto [ p i<= w ] lop bad;
+  low: r := extern EXTERN_bitwise("and", l-nth(a, 1i), p i- 1i, 128i);
+       ret := {{ t, l-nth(r, 1i) }};
+       return;
+  bad: fail[operator]("a mask of more than an address's low bits", a, m)
+};

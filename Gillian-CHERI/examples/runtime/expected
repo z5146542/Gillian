@@ -1,8 +1,17 @@
 # The runtime's own procedures, written for this instance.
 # program, mode, ending
-address_and_one  both  comparison
-allocation       both  ok
-integers         both  ok
-narrow_address   both  cast
-pointers         both  ok
-strings          both  ok
+abort                  both  abort
+address_and_one        both  comparison
+allocation             both  ok
+bits                   both  ok
+bits_symbolic          wpst  ok
+integers               both  ok
+mask_address           both  operator
+mask_address_high      both  operator
+narrow_address         both  cast
+pointers               both  ok
+shift_amount           both  undefined_behaviour
+shift_amount_negative  both  undefined_behaviour
+shift_symbolic         wpst  unsupported
+strings                both  ok
+trap                   both  trap

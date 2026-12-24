@@ -1,0 +1,10 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* A mask that is not one of an address's low bits *)
+proc main() {
+      x := "i__malloc"({{ "uint64", 8i }});
+      a := "i__cheri_address_get"(x);
+      v := "i__binops_bitwiseand"(a, {{ "uint64", 8i }});
+      ret := {{ "int32", 0i }};
+      return
+};
