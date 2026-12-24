@@ -325,12 +325,11 @@ module Make (P : Cse_states.FragmentSingle.PAYLOAD) (M : Choice.MEMORY) :
   let chunk_range (chk : Expr.t) =
     match chk with
     | Lit (String c) -> (
-        match Chunk.of_string c with
-        | ch when Node.ranged_chunk ch ->
+        match Node.chunk_of_string c with
+        | Some ch when Node.ranged_chunk ch ->
             let lo, hi = Node.chunk_bounds ch in
             Some (Expr.int_z lo, Expr.int_z hi)
-        | _ -> None
-        | exception _ -> None)
+        | _ -> None)
     | _ -> None
 
   (** The entry an array with the class [{{ "int" }}] states as it is produced:

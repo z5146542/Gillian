@@ -7,6 +7,7 @@ let ( let+ ) o f = Option.map f o
 type t =
   | SUndefined
   | Sptr of string * Expr.t
+  | Scap of Expr.t  (** a capability, as its raw element *)
   | SVint of Expr.t
   | SVlong of Expr.t
   | SVsingle of Expr.t
@@ -18,6 +19,7 @@ let equal a b =
   | SUndefined, SUndefined -> true
   | Sptr (la, oa), Sptr (lb, ob) when String.equal la lb && Expr.equal oa ob ->
       true
+  | Scap a, Scap b when Expr.equal a b -> true
   | SVint a, SVint b when Expr.equal a b -> true
   | SVlong a, SVlong b when Expr.equal a b -> true
   | SVsingle a, SVsingle b when Expr.equal a b -> true
@@ -109,6 +111,7 @@ let to_gil_expr gexpr =
   | Sptr (loc_name, offset) ->
       let loc = loc_from_loc_name loc_name in
       (EList [ loc; offset ], [ (loc, Type.ObjectType); (offset, Type.IntType) ])
+  | Scap e -> (e, [ (e, Type.ListType) ])
   | SVint n -> (EList [ Lit (String int_type); n ], [ (n, Type.IntType) ])
   | SVlong n -> (EList [ Lit (String long_type); n ], [ (n, Type.IntType) ])
   | SVfloat n -> (EList [ Lit (String float_type); n ], [ (n, Type.NumberType) ])
@@ -120,7 +123,7 @@ let lvars =
   function
   | SUndefined -> SS.empty
   | Sptr (_, e) -> Expr.lvars e
-  | SVint e | SVfloat e | SVsingle e | SVlong e -> Expr.lvars e
+  | Scap e | SVint e | SVfloat e | SVsingle e | SVlong e -> Expr.lvars e
 
 let alocs =
   let open Utils.Containers in
@@ -129,7 +132,7 @@ let alocs =
   | Sptr (l, e) ->
       let alocs_e = Expr.alocs e in
       if Utils.Names.is_aloc_name l then SS.add l alocs_e else alocs_e
-  | SVint e | SVfloat e | SVsingle e | SVlong e -> Expr.alocs e
+  | Scap e | SVint e | SVfloat e | SVsingle e | SVlong e -> Expr.alocs e
 
 let pp fmt v =
   let se = Expr.pp in
@@ -137,6 +140,7 @@ let pp fmt v =
   match v with
   | SUndefined -> f fmt "undefined"
   | Sptr (l, ofs) -> f fmt "Ptr(%s, %a)" l se ofs
+  | Scap e -> f fmt "Cap(%a)" se e
   | SVint i -> f fmt "Int(%a)" se i
   | SVlong i -> f fmt "Long(%a)" se i
   | SVfloat i -> f fmt "Float(%a)" se i
@@ -144,6 +148,7 @@ let pp fmt v =
 
 let substitution ~le_subst sv =
   match sv with
+  | Scap e -> Scap (le_subst e)
   | SVint v -> SVint (le_subst v)
   | SVfloat v -> SVfloat (le_subst v)
   | SVlong v -> SVlong (le_subst v)

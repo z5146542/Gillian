@@ -81,6 +81,12 @@ end
 module Make (P : PAYLOAD) = struct
   module IS = IntSingle
 
+  (** [chunk_of_string]: of the capability chunks, the payload's own alone *)
+  let chunk_of_string str : chunk option =
+    match chunk_of_string str with
+    | Some (Mcap _ as c) when not (Chunk.equal c P.chunk) -> None
+    | c -> c
+
   type value =
     | Inner of IS.value
     | Piece of P.byte

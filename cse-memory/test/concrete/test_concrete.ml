@@ -692,6 +692,14 @@ let rocq_runs () =
     [ (alloc, [ VInt (z 8) ]); (load, [ ptr 1 2; vs "int32" ]) ]
     (V.Cout_err, lift_err 0 [ vs "free sub: err"; vs "misaligned" ])
     fresh8 SM.Free.SZERO;
+  check_run "a load at a capability's chunk, which the memory at pointers lacks"
+    [ (alloc, [ VInt (z 8) ]); (load, [ ptr 1 0; vs "cap16" ]) ]
+    (V.Cout_err, lift_err 0 [ vs "free sub: err"; vs "chunk" ])
+    fresh8 SM.Free.SZERO;
+  check_run "a store at a capability's chunk"
+    [ (alloc, [ VInt (z 8) ]); (store, [ ptr 1 0; VInt Z.one; vs "cap16" ]) ]
+    (V.Cout_err, lift_err 0 [ vs "free sub: err"; vs "chunk" ])
+    fresh8 SM.Free.SZERO;
   check_run "ConcExtra [18] a load one past the end"
     [ (alloc, [ VInt (z 8) ]); (load, [ ptr 1 8; vs "int8unsigned" ]) ]
     (V.Cout_err, lift_err 0 [ vs "free sub: err"; vs "outofbounds" ])

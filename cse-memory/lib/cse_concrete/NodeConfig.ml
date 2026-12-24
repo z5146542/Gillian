@@ -18,17 +18,19 @@ let chunk_size (c : chunk) : int = Chunk.size c
 (** [fst c]: whether the chunk is signed. CompCert gives [Mint32] and [Mint64]
     no signedness; the configuration reads them signed. *)
 let signed : chunk -> bool = function
-  | Mint8signed | Mint16signed | Mint32 | Mint64 | Mptr -> true
+  | Mint8signed | Mint16signed | Mint32 | Mint64 | Mptr | Mcap _ -> true
   | Mint8unsigned | Mint16unsigned | Mfloat32 | Mfloat64 -> false
 
-(** [chunk_wf_b]: one of the six integer chunks. *)
+(** [chunk_wf_b]: one of the six integer chunks, or a capability's, where an
+    integer may be stored too. *)
 let chunk_wf : chunk -> bool = function
   | Mint8signed
   | Mint8unsigned
   | Mint16signed
   | Mint16unsigned
   | Mint32
-  | Mint64 -> true
+  | Mint64
+  | Mcap _ -> true
   | Mfloat32 | Mfloat64 | Mptr -> false
 
 let is_float_chunk : chunk -> bool = function
@@ -45,7 +47,7 @@ let chunk_of_string : string -> chunk option = function
   | "int64" | "ptr" -> Some Mint64
   | "float32" -> Some Mfloat32
   | "float64" -> Some Mfloat64
-  | _ -> None
+  | s -> Chunk.cap_of_string s
 
 (** [CC_Alignment_Config.chunk_aligned]: the offset is a multiple of the chunk's
     size. *)

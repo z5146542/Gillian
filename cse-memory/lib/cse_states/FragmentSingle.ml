@@ -91,6 +91,8 @@ module Pointer = struct
 
   let raw_of_sval : SVal.t -> Expr.t = function
     | Sptr (l, o) -> EList [ Expr.loc_from_loc_name l; o ]
+    | Scap _ ->
+        invalid_arg "FragmentSingle.Pointer: a capability in a pointer's place"
     | SUndefined | SVint _ | SVlong _ | SVfloat _ | SVsingle _ ->
         invalid_arg "FragmentSingle.Pointer: not a pointer's value"
 

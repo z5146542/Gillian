@@ -37,6 +37,10 @@ module type NODE = sig
 
   val pp : Format.formatter -> t -> unit
 
+  (** The chunk a name stands for, of those the node knows ([OwnedNode.v]
+      [chunk_of_string]). *)
+  val chunk_of_string : string -> Chunk.t option
+
   (** The content of a fresh block of the given size: undefined. *)
   val init : size:Expr.t -> t
 

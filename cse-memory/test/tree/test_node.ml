@@ -131,8 +131,10 @@ let load n ~lo ~hi ~chunk =
           | None -> DR.error "test node: load of a symbolic value")
       | _ -> DR.error "test node: symbolic load")
 
+let chunk_of_string s = try Some (Chunk.of_string s) with Failure _ -> None
+
 let chunk_of = function
-  | Expr.Lit (String s) -> Some (Chunk.of_string s)
+  | Expr.Lit (String s) -> chunk_of_string s
   | _ -> None
 
 let rm_hi (p : Sigs.node_pred) ~lo ~ins =

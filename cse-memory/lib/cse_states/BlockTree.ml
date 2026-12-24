@@ -625,14 +625,14 @@ module Make_unsealed (N : Sigs.NODE) = struct
             | Ok (framed, _) -> if towned framed.node then abort d else miss ())
         )
 
-  (** A chunk argument: a string literal naming a chunk. A literal that is not a
-      string is ill-shaped; anything else is not decided here and aborts
-      ([sbe_lookup_abort_str]). *)
+  (** A chunk argument: a string literal naming a chunk the node knows. A
+      literal that is not a string is ill-shaped; anything else is not decided
+      here and aborts ([sbe_lookup_abort_str]). *)
   let chunk_arg action = function
     | Expr.Lit (String s) -> (
-        match Chunk.of_string s with
-        | chunk -> Ok chunk
-        | exception Failure _ -> Error (Unknown_chunk s))
+        match N.chunk_of_string s with
+        | Some chunk -> Ok chunk
+        | None -> Error (Unknown_chunk s))
     | Expr.Lit _ ->
         Error (Ill_shaped_args (action ^ ": the chunk is not a string"))
     | _ -> Error (Abort (action ^ ": the chunk is not a literal"))
@@ -1100,10 +1100,11 @@ module Make_unsealed (N : Sigs.NODE) = struct
       chunks, which are the pointer chunk here, a pointer first and then such an
       integer. The range is the test a load at the chunk branches on
       ([ByteArith.in_range], CSE's [sin_range]), so the load the fix is for
-      reads the integer as it is. The pointer is any pointer, as Gillian-C's fix
-      writes one ([Gillian-C/lib/MonadicSMemory.ml] [get_fixes]): a fresh
-      location variable, an object, and a fresh offset, an integer, whose range
-      the memory above states ([CseMemory.fix_facts]). A float has no range. *)
+      reads the integer as it is. A capability's chunk has no fix. The pointer
+      is any pointer, as Gillian-C's fix writes one
+      ([Gillian-C/lib/MonadicSMemory.ml] [get_fixes]): a fresh location
+      variable, an object, and a fresh offset, an integer, whose range the
+      memory above states ([CseMemory.fix_facts]). A float has no range. *)
   let fix_values chunk : (Expr.t * (Expr.t * Type.t) list * Expr.t list) list =
     let typed ty gil_ty =
       let x = Expr.LVar (LVar.alloc ()) in
@@ -1129,6 +1130,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
     | Mfloat64 -> [ unranged VTypes.float_type Type.NumberType ]
     | Mint8signed | Mint8unsigned | Mint16signed | Mint16unsigned | Mint32 ->
         [ ranged VTypes.int_type ]
+    | Mcap _ -> []
 
   let can_fix = function
     | Missing_cells _

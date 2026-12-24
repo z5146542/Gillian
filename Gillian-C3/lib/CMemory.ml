@@ -107,6 +107,7 @@ let rec lit_of_val : V.t -> Literal.t = function
   | VNat n | VInt n -> Int n
   | VLoc l -> Loc l
   | VPtr (l, o) -> LList [ Loc l; Int o ]
+  | VCap _ -> failwith "CMemory: a capability"
   | VString s -> String s
   | VList vs -> LList (List.map lit_of_val vs)
   | VSingle f -> LList [ String "single"; Num f ]

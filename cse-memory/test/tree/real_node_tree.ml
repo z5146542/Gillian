@@ -349,9 +349,27 @@ let symbolic_checks () =
           ~pfs:[ Expr.Infix.(Expr.zero_i <= o); Expr.Infix.(o < i 8) ]
           z8 Mint8unsigned o))
 
+(* the node at pointers knows no capability's chunk *)
+let capability_chunk_checks () =
+  let act name action args =
+    check name "err (BlockTree.Make_unsealed.Unknown_chunk \"cap16\")"
+      (outcomes state_str
+         (run
+            (Delayed.map (B.execute_action action alloc8 args) (Result.map fst))))
+  in
+  act "a load at a capability's chunk" B.Load_action
+    [ Expr.string "cap16"; i 0 ];
+  act "a store at a capability's chunk" B.Store_action
+    [ Expr.string "cap16"; i 0; x ];
+  check "a resource at a capability's chunk" "false"
+    (string_of_bool
+       (Option.is_some
+          (Node.rm_hi Single ~lo:(i 0) ~ins:[ Expr.string "cap16" ])))
+
 let () =
   shaped_tree_checks ();
   symbolic_fold_checks ();
   symbolic_checks ();
+  capability_chunk_checks ();
   Fmt.pr "@.%d checks, %d failures@." !checks !failures;
   if !failures > 0 then exit 1

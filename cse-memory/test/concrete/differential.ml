@@ -71,7 +71,8 @@ let chunk (c : Cse_memory.Chunk.t) =
   | Mint16unsigned -> "(false, 1)"
   | Mint32 -> "(true, 2)"
   | Mint64 | Mptr -> "(true, 3)"
-  | Mfloat32 | Mfloat64 -> failwith "differential: a float chunk"
+  | Mfloat32 | Mfloat64 | Mcap _ ->
+      failwith "differential: a float or a capability chunk"
 
 let svalue = function
   | S.Inner z -> "Inner " ^ zs z
@@ -133,7 +134,8 @@ let rec v : V.t -> string = function
   | VPtr (l, o) -> Printf.sprintf "VPtr %s %s" (blk l) (zs o)
   | VString s -> Printf.sprintf "VString \"%s\"" s
   | VList vs -> "VList [" ^ String.concat "; " (List.map v vs) ^ "]"
-  | VSingle _ | VFloat _ -> failwith "differential: a float value"
+  | VSingle _ | VFloat _ | VCap _ ->
+      failwith "differential: a float or a capability value"
 
 let co : V.coutcome -> string = function
   | Cout_ok -> "cout_ok"

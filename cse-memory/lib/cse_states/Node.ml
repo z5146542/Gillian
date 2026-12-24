@@ -30,6 +30,14 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   (** Whether a whole pointer is stored at the chunk. *)
   let is_pointer_chunk c = Chunk.equal (A.norm_chunk c) P.chunk
 
+  (** The chunk a name stands for. Of the capability chunks a node knows its
+      payload's alone. *)
+  let chunk_of_string s : Chunk.t option =
+    match Chunk.of_string s with
+    | Mcap _ as c when not (is_pointer_chunk c) -> None
+    | c -> Some c
+    | exception Failure _ -> None
+
   (** The chunks where a pointer value is an array element: whole pointers at
       the pointer chunk, one fragment each at the byte chunk
       ([Fragment_Single.ptr_chunk_b]). *)
@@ -1060,10 +1068,9 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   (* Resources                                                           *)
   (* ------------------------------------------------------------------ *)
 
-  let chunk_of_ins_expr e =
-    match A.chunk_of_expr e with
-    | Some ch -> Some (A.norm_chunk ch)
-    | None -> None
+  let chunk_of_ins_expr : Expr.t -> Chunk.t option = function
+    | Lit (String s) -> Option.map A.norm_chunk (chunk_of_string s)
+    | _ -> None
 
   (** Where a resource starting at [lo] ends, from its ins
       ([Compact_Node.ssingle_hi], [sarray_hi], [snamed_hi]). *)

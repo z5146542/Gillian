@@ -8,7 +8,16 @@ type t =
   | Mfloat32
   | Mfloat64
   | Mptr
+  | Mcap of int  (** a capability, of that many bytes *)
 [@@deriving eq, yojson]
+
+(** The chunk that ["cap16"], ["cap32"] and so on name: a width is 16 bytes
+    times a power of two ([CheriConfig.v] [Cap_Width]). *)
+let cap_of_string str =
+  match Scanf.sscanf_opt str "cap%d%!" Fun.id with
+  | Some w when w >= 16 && w land (w - 1) = 0 && "cap" ^ string_of_int w = str
+    -> Some (Mcap w)
+  | _ -> None
 
 let of_string = function
   | "int8signed" -> Mint8signed
@@ -20,7 +29,10 @@ let of_string = function
   | "float32" -> Mfloat32
   | "float64" -> Mfloat64
   | "ptr" -> Mptr
-  | str -> failwith ("unknown chunk : " ^ str)
+  | str -> (
+      match cap_of_string str with
+      | Some c -> c
+      | None -> failwith ("unknown chunk : " ^ str))
 
 let to_string = function
   | Mint8signed -> "int8signed"
@@ -32,6 +44,7 @@ let to_string = function
   | Mfloat32 -> "float32"
   | Mfloat64 -> "float64"
   | Mptr -> "ptr"
+  | Mcap w -> "cap" ^ string_of_int w
 
 let pp fmt chunk = Fmt.pf fmt "%s" (to_string chunk)
 
@@ -41,5 +54,6 @@ let size = function
   | Mint16signed | Mint16unsigned -> 2
   | Mint32 | Mfloat32 -> 4
   | Mint64 | Mfloat64 | Mptr -> 8
+  | Mcap w -> w
 
 let ptr = Mptr

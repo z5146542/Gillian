@@ -40,30 +40,14 @@ let size c = Chunk.size (norm_chunk c)
 let bits c = 8 * size c
 
 (** [Mint32] and [Mint64] are signed, as [val_cc_to_cse] reads them
-    ([CC_Chunk_Naming_Config]). *)
+    ([CC_Chunk_Naming_Config]), and so is a capability's chunk
+    ([Cheri_Cap_Chunk_Config]). *)
 let is_signed c =
   match norm_chunk c with
-  | Mint8signed | Mint16signed | Mint32 | Mint64 -> true
+  | Mint8signed | Mint16signed | Mint32 | Mint64 | Mcap _ -> true
   | _ -> false
 
 let byte_chunk = Chunk.Mint8unsigned
-
-(** A chunk named in a resource. ["ptr"] is Gillian-C's name for [Mptr]. *)
-let chunk_of_name = function
-  | "int8signed" -> Some Chunk.Mint8signed
-  | "int8unsigned" -> Some Chunk.Mint8unsigned
-  | "int16signed" -> Some Chunk.Mint16signed
-  | "int16unsigned" -> Some Chunk.Mint16unsigned
-  | "int32" -> Some Chunk.Mint32
-  | "int64" | "ptr" -> Some Chunk.Mint64
-  | "float32" -> Some Chunk.Mfloat32
-  | "float64" -> Some Chunk.Mfloat64
-  | _ -> None
-
-let chunk_of_expr : Expr.t -> Chunk.t option = function
-  | Lit (String s) -> chunk_of_name s
-  | _ -> None
-
 let name_of_chunk c = Chunk.to_string (norm_chunk c)
 let chunk_expr c = Expr.string (name_of_chunk c)
 

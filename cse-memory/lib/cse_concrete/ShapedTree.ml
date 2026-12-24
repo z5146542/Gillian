@@ -371,7 +371,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   (** [lookup_step] *)
   let lookup_step ((otr, obnd) as s : t) (o : Z.t) (str : string) :
       (Val.coutcome * t * Val.t list) option =
-    match NC.chunk_of_string str with
+    match CN.S.S.chunk_of_string str with
     | None -> Some (Cout_err, s, [ VString "chunk" ])
     | Some ch -> (
         if not (NC.chunk_aligned o ch) then
@@ -402,7 +402,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       frames only to classify when the value has no encoding *)
   let mutate_step ((otr, obnd) as s : t) (o : Z.t) (v : Val.t) (str : string) :
       (Val.coutcome * t * Val.t list) option =
-    match NC.chunk_of_string str with
+    match CN.S.S.chunk_of_string str with
     | None -> Some (Cout_err, s, [ VString "chunk" ])
     | Some ch -> (
         if not (NC.chunk_aligned o ch) then
