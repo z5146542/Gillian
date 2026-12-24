@@ -1,5 +1,5 @@
-; Checks of the capability layers over the library's memory, which holds no
-; capability. `dune build @Gillian-CHERI/test/runtest` runs them.
+; Checks of the capability stack, both halves. `dune build
+; @Gillian-CHERI/test/runtest` runs them.
 
 (library
  (name both)
@@ -11,8 +11,8 @@
   (pps ppx_deriving.std)))
 
 (executables
- (names layers operations)
- (modules layers operations)
+ (names layers operations payload tags stack)
+ (modules layers operations payload tags stack)
  (flags
   (:standard -open Cse_memory))
  (libraries both cheri_gil_lib cse-memory gillian fmt))
@@ -26,3 +26,18 @@
  (alias runtest)
  (action
   (run %{exe:operations.exe})))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:payload.exe})))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:tags.exe})))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:stack.exe})))

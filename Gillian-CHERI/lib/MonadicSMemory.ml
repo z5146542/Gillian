@@ -1,7 +1,8 @@
 (** The instance's symbolic memory: the capability layers ([CheriStack]) over
-    the library's memory, as a Gillian state model. *)
+    the memory of the capability's block ([CheriMemory]), as a Gillian state
+    model. *)
 
-module Memory = Stacks.CompCert.Memory
+module Memory = Cheri_states.CheriMemory.Memory
 
 module Init_data = struct
   type t = Global_env.t [@@deriving yojson]

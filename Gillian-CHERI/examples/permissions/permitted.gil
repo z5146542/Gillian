@@ -1,6 +1,6 @@
 import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
 
-(* Everything that the other programs of this directory are refused, each with what it needs. A load needs no permission to store, nor a store one to load. *)
+(* Everything that the other programs of this directory are refused, each with what it needs. A load needs no permission to store, nor a store one to load. A capability that is loaded without the permission for it comes without its tag. The size of what it points to is not in memory, so a loaded one is cast. *)
 proc main() {
       x := "i__malloc"({{ "uint64", 32i }});
       x := "i__unops_cast"(4i, x);
@@ -23,6 +23,24 @@ proc main() {
       u := "i__store"(z, {{ "int32", 9i }});
       v := "i__load"(z, "int32");
       assert (v = {{ "int32", 9i }});
+      u := "i__store"(x, y);
+      c := "i__load"(x, "cap");
+      c := "i__unops_cast"(4i, c);
+      assert (c = y);
+      r := [perms_clear](x, "cap_load");
+      c := "i__load"(l-nth(r, 0i), "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 0i }});
+      r := [perms_clear](x, "cap_store");
+      u := "i__store"(l-nth(r, 0i), c);
+      c := "i__load"(x, "cap");
+      t := "i__cheri_tag_get"(c);
+      assert (t = {{ "int32", 0i }});
+      r := [perms_clear](x, "cap_store_local");
+      u := "i__store"(l-nth(r, 0i), y);
+      c := "i__load"(x, "cap");
+      c := "i__unops_cast"(4i, c);
+      assert (c = y);
       x := "i__free"(x);
       y := "i__free"(y);
       ret := {{ "int32", 0i }};

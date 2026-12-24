@@ -1,8 +1,10 @@
-# The runtime's own procedures, written for this instance.
+# The runtime's own procedures, written for this instance. The memory runs a move
+# only between whole places of capabilities, and the two programs that move other
+# windows stop there.
 # program, mode, ending
 abort                  both  abort
 address_and_one        both  comparison
-allocation             both  ok
+allocation             both  not_covered
 bits                   both  ok
 bits_symbolic          wpst  ok
 divide_by_zero         both  undefined_behaviour
@@ -27,5 +29,5 @@ remainder_of_minimum   both  undefined_behaviour
 shift_amount           both  undefined_behaviour
 shift_amount_negative  both  undefined_behaviour
 shift_symbolic         wpst  unsupported
-strings                both  ok
+strings                both  not_covered
 trap                   both  trap

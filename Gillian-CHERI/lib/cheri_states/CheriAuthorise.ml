@@ -82,15 +82,8 @@ let new_cap ptr size =
 let width ch = Expr.int (Chunk.size ch)
 let is_cap_chunk ch = Chunk.equal ch CheriConfig.cap_chunk
 
-(** [saligned], asked of every chunk, as C3's block below does *)
-let aligned ch c =
-  let r =
-    match (ofs c, Chunk.size ch) with
-    | _, 1 -> Expr.zero_i
-    | Lit (Int o), n -> Expr.int_z (Z.erem o (Z.of_int n))
-    | o, n -> BinOp (o, IMod, Expr.int n)
-  in
-  (Expr.Infix.(r == Expr.zero_i), "BadAddressViolation")
+(** [saligned], asked of the capability's chunk alone *)
+let aligned ch c = (ListPayload.aligned (ofs c) ch, "BadAddressViolation")
 
 (** What a program does with the chunk that [ech] names. A chunk is named by a
     literal: without one, the program gives up. *)
@@ -150,9 +143,9 @@ module Make (M : BELOW) = struct
       Fast.branch_on (perm CPCapLoad c)
         ~then_:(fun () -> Delayed.return v)
         ~else_:(fun () ->
-          Fast.branch_on (is_cap v)
-            ~then_:(fun () -> Delayed.return (untag v))
-            ~else_:(fun () -> Delayed.return v))
+          if_cap v
+            (fun () -> Delayed.return (untag v))
+            ~other:(fun () -> Delayed.return v))
 
   (** [sload] *)
   let load s a ech =

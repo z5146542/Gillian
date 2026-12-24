@@ -147,8 +147,10 @@ proc i__binops_and(v1, v2) {
        return
 };
 
-(* The one type of two operands, if it is one of the four that C computes in. It
-   promotes a narrower operand first. *)
+(* The type that two operands have in common. It must be one of the four in which
+   C does arithmetic: C promotes a narrower operand to int before an operator is
+   applied, so in a compiled program such an operand has been cast before the
+   call. *)
 proc i__arithmetic_type(v1, v2) {
        t := "i__common_type"(v1, v2);
        goto [ ((t = "int32") or (t = "uint32")) or ((t = "int64") or (t = "uint64")) ] ok bad;

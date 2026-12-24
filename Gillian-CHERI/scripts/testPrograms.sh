@@ -7,7 +7,8 @@
 # A run whose log has the engine's warning that a path was dropped at the
 # branching limit does not count, whatever it answers. Only a program with an
 # input can drop one, and only its run writes a log: the engine logs the state at
-# every command, which is gigabytes for a loop over a block.
+# every command, which is gigabytes for a loop over a block. So a table that has
+# a program with an input under "both" is refused.
 #
 # usage: Gillian-CHERI/scripts/testPrograms.sh
 #        GILLIAN_CHERI=<command> overrides "dune exec -- gillian-cheri"; it is
@@ -35,6 +36,7 @@ errors() {
     sed -nE "s/.*Errors: [a-z]+: error \[\"($NAMES)\"\]\$/\1/p" <<<"$1"
     sed -nE 's/.*EFailReached\(([a-z_]+),.*/\1/p' <<<"$1"
     grep -qE 'use after free|Use_after_free' <<<"$1" && echo use_after_free
+    grep -qE 'Errors: (move: )?not covered' <<<"$1" && echo not_covered
   } | sort -u | paste -sd ' ' -
 }
 
@@ -67,6 +69,11 @@ suite() {
     case $program in '' | '#'*) continue ;; esac
     case $mode in
     both)
+      if grep -q fresh_svar "$EX/$1/$program.gil"; then
+        echo "$1/expected: $program has an input, and is for wpst alone"
+        status=1
+        continue
+      fi
       run "$EX/$1/$program.gil" exec "$expected" disabled
       run "$EX/$1/$program.gil" wpst "$expected" disabled
       ;;

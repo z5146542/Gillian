@@ -108,13 +108,22 @@ let is_cap e =
         (fun () -> has_type (ofs e) IntType);
       ])
 
-(** [sis_fragment]: a byte's index and the capability it is of *)
+(** [sfragment]: the byte [i] of [c], as a value *)
+let fragment i c = Expr.EList [ i; c ]
+
+(** [sfragment_index] *)
+let index f = Expr.list_nth f 0
+
+(** [sfragment_cap] *)
+let fragment_cap f = Expr.list_nth f 1
+
+(** [sis_fragment] *)
 let is_fragment e =
   all
     (is_list_of 2 e
     @ [
-        (fun () -> has_type (Expr.list_nth e 0) IntType);
-        (fun () -> is_cap (Expr.list_nth e 1));
+        (fun () -> has_type (index e) IntType);
+        (fun () -> is_cap (fragment_cap e));
       ])
 
 (** [scap_tagged_local]: such a capability may be stored only through one that
@@ -131,6 +140,9 @@ let untag c =
   update c (function
     | Tag -> Some Expr.false_
     | _ -> None)
+
+(** [sfragment_untag] ([CheriTags.v]) *)
+let fragment_untag f = fragment (index f) (untag (fragment_cap f))
 
 let clear_perm p c =
   update c (function

@@ -81,3 +81,12 @@ let rec by_kind kinds ~none =
   | (test, k) :: kinds ->
       Fast.branch_on test ~then_:(own k)
         ~else_:(own (fun () -> by_kind kinds ~none))
+
+(** [k] of a value for which [test] holds, a capability's or a fragment's test,
+    and [other] of any other value: undefined and an integer are asked for
+    before it. *)
+let if_list test v k ~other =
+  by_kind [ (is_undef v, other); (is_int v, other); (test v, k) ] ~none:other
+
+let if_fragment v k ~other = if_list CapValue.is_fragment v k ~other
+let if_cap v k ~other = if_list CapValue.is_cap v k ~other

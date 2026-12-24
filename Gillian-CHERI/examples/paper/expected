@@ -1,7 +1,9 @@
 # Compiled programs, unchanged; README.md has their source and licences.
+# libc_string has no fault, and stops at a move of a string: the memory runs a move
+# only between whole places of capabilities.
 # program, mode, ending
 buffer_overflow   both  LengthViolation
 dangling_pointer  both  use_after_free
 double_free       both  TagViolation
 invalid_free      both  logical
-libc_string       both  ok
+libc_string       both  not_covered

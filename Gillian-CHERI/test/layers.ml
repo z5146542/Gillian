@@ -1,7 +1,12 @@
-(* The checked actions and [free], over the library's memory at pointers. Each
-   part is the example of its name in the Rocq
-   (bot_theories/Stacks/Cheri/CheriAuthoriseChecks.v, CheriFreeChecks.v), run on
-   both halves; what follows them has no closed form there. *)
+(* The checked actions and [free]. Each part is the example of its name in the
+   Rocq (bot_theories/Stacks/Cheri/CheriAuthoriseChecks.v, CheriFreeChecks.v),
+   run on both halves; what follows them has no closed form there.
+
+   Those examples run the checks over CompCert's memory, and here they run over
+   the capability's, so that some calls that end there in the block's own error
+   end here in an answer: an access at the capability's chunk, which CompCert's
+   block does not have, and one at a plain chunk at no multiple of its size,
+   which it refuses. *)
 
 open Cse_concrete.Val
 open Both
@@ -29,8 +34,6 @@ let without p c = VCap (clear_perm p c)
 let sub_err outs =
   Failed_below ([ VString "map-lookup err: sub"; VLoc "1" ] @ outs)
 
-let no_chunk = sub_err [ VString "free sub: err"; VString "chunk" ]
-
 let each name cases =
   List.iteri
     (fun i (st, act, vs, expected) ->
@@ -50,12 +53,6 @@ let stores name cases =
 let done_ = Answers []
 let answers v = Answers [ v ]
 let undefined = answers VNull
-
-(* A load or store of a plain chunk at a place that is no multiple of its size.
-   The memory here is C3's, whose block refuses it at every chunk. The Rocq's
-   capability stack refuses it at the capability's chunk only, so a check that
-   uses this answer is one where the two differ. *)
-let misaligned_plain = "BadAddressViolation"
 
 (* {1 CheriAuthoriseChecks.v} *)
 
@@ -125,20 +122,20 @@ let () =
   stores "bounds, store" [ (one, at_ofs 32 c1, int 7, "int32", length) ];
   loads "alignment"
     [
-      (one, at_ofs 2 c1, "int32", Refused misaligned_plain);
+      (one, at_ofs 2 c1, "int32", undefined);
       (one, at_ofs 2 c1, "int16signed", undefined);
       (one, at_ofs 8 c1, "cap16", Refused "BadAddressViolation");
-      (one, at_ofs 16 c1, "cap16", no_chunk);
+      (one, at_ofs 16 c1, "cap16", undefined);
     ];
-  stores "alignment, store"
-    [ (one, at_ofs 2 c1, int 7, "int32", Refused misaligned_plain) ];
+  stores "alignment, store" [ (one, at_ofs 2 c1, int 7, "int32", done_) ];
   let c = set_addr (z 33) (clear_perm CPLoad c1) in
   loads "order"
     [
       (one, VCap (untag c), "int32", Refused "TagViolation");
       (one, VCap c, "int32", Refused "PermitLoadViolation");
       (one, at_ofs 33 c1, "int32", length);
-      (one, at_ofs 25 c1, "int32", Refused misaligned_plain);
+      (one, at_ofs 24 c1, "cap16", length);
+      (one, at_ofs 8 c1, "cap16", Refused "BadAddressViolation");
     ];
   (* NULL with another cursor is a capability without a tag. *)
   let next = { Conc.CheriOperations.null_cap with ptr = ("null", Z.one) } in
@@ -247,15 +244,15 @@ let () =
         VCap c2,
         "cap16",
         Refused "PermitStoreCapViolation" );
-      (two, without CPCapStore c1, VCap (untag c2), "cap16", no_chunk);
+      (two, without CPCapStore c1, VCap (untag c2), "cap16", done_);
       ( two,
         without CPCapStoreLocal c1,
         VCap local,
         "cap16",
         Refused "PermitStoreLocalCapViolation" );
-      (two, without CPCapStoreLocal c1, VCap (untag local), "cap16", no_chunk);
-      (two, without CPCapStoreLocal c1, VCap c2, "cap16", no_chunk);
-      (two, VCap c1, VCap local, "cap16", no_chunk);
+      (two, without CPCapStoreLocal c1, VCap (untag local), "cap16", done_);
+      (two, without CPCapStoreLocal c1, VCap c2, "cap16", done_);
+      (two, VCap c1, VCap local, "cap16", done_);
     ];
   let no_local = set_addr (z 33) (clear_perm CPCapStoreLocal c1) in
   let no_cap = clear_perm CPCapStore no_local in
@@ -294,7 +291,7 @@ let () =
       [ "int32"; "int8unsigned" ];
     expect (name "cap16") st store ~args:(args 16 "cap16")
       [ at_ofs 16 c1; VNull; VString "cap16" ]
-      no_chunk
+      done_
   in
   let forms name v ty =
     List.iter stored_as
@@ -365,7 +362,7 @@ let () =
         Refused "PermitLoadViolation" );
       (two, move, [ VCap c2; at_ofs 1 c1; int 32 ], Refused "LengthViolation");
       (two, move, [ at_ofs 1 c2; VCap c1; int 32 ], Refused "LengthViolation");
-      (two, move, [ at_ofs 1 c2; at_ofs 3 c1; int 5 ], done_);
+      (two, move, [ at_ofs 1 c2; at_ofs 3 c1; int 5 ], Uncovered);
     ];
   let s = set_addr (z 29) (clear_perm CPLoad c1) in
   let d = set_addr (z 29) (clear_perm CPStore c2) in
@@ -396,7 +393,7 @@ let () =
     [
       (two, move, [ c "2"; VCap c1; int 4 ], Refused "LengthViolation");
       (two, move, [ VCap c2; c "1"; int 4 ], Refused "LengthViolation");
-      (two, Below (Move Keep), [ far "2"; far "1"; int 4 ], done_);
+      (two, Below (Move Keep), [ far "2"; far "1"; int 16 ], done_);
     ];
   let no = clear_perm in
   List.iteri
@@ -558,14 +555,7 @@ let () =
   let int32 = Expr.string "int32" in
   let seven = Expr.EList [ Expr.string "int"; i 7 ] in
   let inside = i 0 <= o && o + i 4 <= i 32 in
-  let multiple = Expr.BinOp (o, IMod, i 4) == i 0 in
-  let access =
-    [
-      ("ok", inside && multiple);
-      ("LengthViolation", not inside);
-      (misaligned_plain, inside && not multiple);
-    ]
-  in
+  let access = [ ("ok", inside); ("LengthViolation", not inside) ] in
   let ofs = [ ("#o", Type.IntType) ] in
   paths "load, unknown cursor" one ~types:ofs load
     [ cap ~ofs:o (); int32 ]
@@ -595,11 +585,13 @@ let () =
       expr_of (loc_in two.locs) (VCap c1);
       n;
     ]
-    [
-      ("ok", i 0 <= n && n <= i 32);
-      ("Type", n < i 0);
-      ("LengthViolation", i 32 < n);
-    ];
+    (let whole = Expr.BinOp (n, IMod, i 16) == i 0 in
+     [
+       ("ok", i 0 <= n && n <= i 32 && whole);
+       ("not covered", i 0 <= n && n <= i 32 && not whole);
+       ("Type", n < i 0);
+       ("LengthViolation", i 32 < n);
+     ]);
   paths "free, unknown cursor" one ~types:ofs free
     [ cap ~ofs:o () ]
     [ ("ok", o == i 0); ("logical", not (o == i 0)) ];
@@ -614,8 +606,7 @@ let () =
       ("logical", n < i 0 || Expr.int_z modulus <= n);
       ("after", i 0 < n);
     ];
-  (* A stored capability of unknown tag and scope. The memory refuses it at its
-     chunk, which it does not have. *)
+  (* a stored capability of unknown tag and scope *)
   let g = lv "#g" in
   let stored_cap =
     Expr.EList
@@ -627,12 +618,10 @@ let () =
   in
   paths "store of an unknown capability" one ~types:bools store
     (through (clear_perm CPCapStore c1))
-    [ ("below", not t); ("PermitStoreCapViolation", t) ];
+    [ ("ok", not t); ("PermitStoreCapViolation", t) ];
   paths "store of an unknown capability, no local store" one ~types:bools store
     (through (clear_perm CPCapStoreLocal c1))
-    [
-      ("below", not (t && not g)); ("PermitStoreLocalCapViolation", t && not g);
-    ];
+    [ ("ok", not (t && not g)); ("PermitStoreLocalCapViolation", t && not g) ];
   paths "load at an unknown chunk" one
     ~types:[ ("#c", StringType) ]
     load

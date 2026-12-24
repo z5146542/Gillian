@@ -1,6 +1,6 @@
 (** The instance's concrete memory: the capability layers' step
-    ([Cheri_concrete.CheriStack]) over the library's concrete memory, as
-    Gillian's.
+    ([Cheri_concrete.CheriStack]) over the concrete memory of the capability's
+    block, as Gillian's.
 
     The actions are those that the runtime calls ([runtime/*.gil]), by the names
     of the symbolic memory's. A program's values cross to the memory's and back
@@ -10,7 +10,7 @@
 open Gillian.Concrete
 module Literal = Gillian.Gil_syntax.Literal
 module Answer = Cse_concrete.Answer
-module Stack = Cheri_concrete.CheriStack.Over_pointers
+module Stack = Cheri_concrete.CheriStack.Stack
 module Operations = Cheri_concrete.CheriOperations
 
 type init_data = Global_env.t
@@ -30,9 +30,13 @@ let cap = Operations.to_program ~size:Z.one
 
 (** The memory's step: [answer] is a program's form of what it answers. *)
 let run name mem action args ~answer : action_ret =
-  Stack.step mem action (Operations.args_to_memory action args)
-  |> Answer.of_step ~cap name
-  |> Result.map (fun (mem, outs) -> (mem, List.map answer outs))
+  match Stack.step mem action (Operations.args_to_memory action args) with
+  | exception Cheri_concrete.CheriStack.Below.Uncovered_move ->
+      let why = "a move that may change a tag" in
+      Error { action = name; outcome = "not covered"; outs = [ String why ] }
+  | step ->
+      Answer.of_step ~cap name step
+      |> Result.map (fun (mem, outs) -> (mem, List.map answer outs))
 
 (** A number read at a chunk that is not the capability's: a [long] at eight
     bytes, and an [int] at fewer *)

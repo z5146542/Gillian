@@ -8,9 +8,9 @@ open Cse_concrete.Val
 module Conc = Cheri_gil_lib.Cheri_concrete
 module Symb = Cheri_gil_lib.Cheri_states
 module Actions = Cheri_gil_lib.Actions
-module Conc_stack = Conc.CheriStack.Over_pointers
-module Conc_below = Conc.CheriStack.Pointer_memory
-module Symb_stack = Symb.CheriStack.Make (Stacks.CompCert.Memory)
+module Conc_stack = Conc.CheriStack.Stack
+module Conc_below = Conc.CheriStack.Below
+module Symb_stack = Symb.CheriStack.Make (Symb.CheriMemory.Memory)
 
 let passes = ref 0
 let failures = ref 0
@@ -25,8 +25,12 @@ let finish program =
   Fmt.pr "%s: %d checks passed, %d failed@." program !passes !failures;
   if !failures > 0 then exit 1
 
-(* An action of the layers, or of the memory below them, unchecked *)
-type act = Layer of Actions.freeing_action | Below of Actions.block_action
+(* An action of the layers, of the tags without the checks, or of the memory
+   below both *)
+type act =
+  | Layer of Actions.freeing_action
+  | Tagged of Actions.block_action
+  | Below of Actions.block_action
 
 type answer =
   | Answers of t list
@@ -34,6 +38,7 @@ type answer =
   | Failed_below of
       t list (* the concrete outputs; the symbolic error is not read *)
   | Missed
+  | Uncovered (* a move that the stack does not run *)
 [@@deriving eq]
 
 let pp_answer fmt = function
@@ -41,6 +46,7 @@ let pp_answer fmt = function
   | Refused err -> Fmt.pf fmt "refused %s" err
   | Failed_below vs -> Fmt.pf fmt "below %a" (Fmt.Dump.list pp) vs
   | Missed -> Fmt.string fmt "miss"
+  | Uncovered -> Fmt.string fmt "not covered"
 
 type state = {
   conc : Conc_stack.t;
@@ -73,21 +79,33 @@ let rec on_blocks f = function
 let key b = "$l" ^ b
 let number k = String.sub k 2 (String.length k - 2)
 
-let conc_step st act vs =
+let conc_run st act vs =
   let vs = List.map (on_blocks key) vs in
   let co, mu, outs =
     match act with
     | Layer a -> Conc_stack.step st.conc a vs
+    | Tagged a -> Conc_stack.tagged st.conc a vs
     | Below a -> Conc_below.step st.conc a vs
   in
-  let answer =
-    match (co, List.map (on_blocks number) outs) with
-    | Cout_ok, outs -> Answers outs
-    | Cout_err, [ VString err ] -> Refused err
-    | Cout_err, outs -> Failed_below outs
-    | Cout_miss, _ -> Missed
-  in
-  (mu, answer)
+  (co, mu, List.map (on_blocks number) outs)
+
+(* the outcome and what it says, a miss's too *)
+let conc_outs st act vs =
+  let co, _, outs = conc_run st act vs in
+  (co, outs)
+
+let conc_step st act vs =
+  match conc_run st act vs with
+  | exception Conc_below.Uncovered_move -> (st.conc, Uncovered)
+  | co, mu, outs ->
+      let answer =
+        match (co, outs) with
+        | Cout_ok, outs -> Answers outs
+        | Cout_err, [ VString err ] -> Refused err
+        | Cout_err, outs -> Failed_below outs
+        | Cout_miss, _ -> Missed
+      in
+      (mu, answer)
 
 (* {1 The symbolic half} *)
 
@@ -138,6 +156,8 @@ let symb_run st act args =
   let d =
     match act with
     | Layer a -> Symb_stack.step a st.symb args
+    | Tagged a ->
+        Symb.CheriActions.lift_below (Symb_stack.Tagged.run a st.symb args)
     | Below a ->
         Symb.CheriActions.lift_below (Symb_stack.Below.run a st.symb args)
   in
@@ -181,8 +201,9 @@ let symb_step ?args st act vs expected =
           else Error (Fmt.str "answers %a" (Fmt.Dump.list Expr.pp) outs)
       | Error (Refused err), Refused err' when String.equal err err' -> Ok st
       | Error e, Missed when Symb_stack.can_fix e -> Ok st
-      | Error (Below _ as e), Failed_below _ when not (Symb_stack.can_fix e) ->
-          Ok st
+      | Error (Below Symb_stack.Below.Uncovered_move), Uncovered -> Ok st
+      | Error (Below (Memory _) as e), Failed_below _
+        when not (Symb_stack.can_fix e) -> Ok st
       | Ok (_, outs), _ ->
           Error (Fmt.str "answers %a" (Fmt.Dump.list Expr.pp) outs)
       | Error e, _ -> Error (Symb_stack.show_err_t e))
@@ -214,16 +235,28 @@ let run ?args name st act vs expected =
         check (name ^ ", symbolic") false;
         { st with conc }
 
+(* The calls of [script], each from the state that the one before it left. An
+   error leaves the state as it was. *)
+let play name st script =
+  let _, st =
+    List.fold_left
+      (fun (i, st) (act, vs, expected) ->
+        (i + 1, run (Fmt.str "%s %d" name i) st act vs expected))
+      (1, st) script
+  in
+  st
+
 (* {1 A part of a block}
 
    No action makes one. The concrete half builds the tree; the symbolic tree is
    abstract ([Sigs.STACK_BLOCK]), and its state is produced from the block's
    resources, as a specification's is. *)
 
-(* The block "1" of 32 bytes at the level Freeable, with only the bytes 0 to 15 *)
+(* The block "1" of 32 bytes, with only the bytes 0 to 15. The concrete memory
+   has a level for each block, and the symbolic one has none. *)
 let half =
-  let module T = Cse_concrete.PointerMemory.ShapedTree in
-  let module SM = Cse_concrete.PointerMemory.ShapedMemory in
+  let module T = Conc.CheriMemory.ShapedTree in
+  let module SM = Conc.CheriMemory.ShapedMemory in
   let sixteen = Z.of_int 16 and bound = Z.of_int 32 in
   let leaf = T.Leaf (T.TN.Owned (T.CN.init_content sixteen), Z.zero, sixteen) in
   let level = Some SM.Perm.lvl_freeable in
@@ -244,7 +277,6 @@ let half =
   let symb, pc =
     List.fold_left produce (empty.symb, empty.pc)
       [
-        ("perm", [ Expr.int SM.Perm.lvl_freeable ]);
         ("bounds", [ Expr.int_z bound ]);
         ("hole", [ Expr.zero_i; Expr.int_z sixteen ]);
       ]
@@ -258,14 +290,15 @@ let ending = function
   | Ok _ -> "ok"
   | Error (Symb.CheriActions.Refused err) -> err
   | Error (Abort _) -> "abort"
-  | Error (Below _) -> "below"
+  | Error (Below Symb_stack.Below.Uncovered_move) -> "not covered"
+  | Error (Below (Memory _)) -> "below"
 
 (* Each path of [act] ends as one of [cases] says, and knows that case's fact;
    and each case has a path. *)
-let paths name st ~types act args cases =
+let paths ?(facts = []) name st ~types act args cases =
   let gamma = Engine.Type_env.init () in
   List.iter (fun (x, ty) -> Engine.Type_env.update gamma x ty) types;
-  let pc = Pc.make ~pfs:(Engine.PFS.init ()) ~gamma ~matching:false () in
+  let pc = Pc.make ~pfs:(Engine.PFS.of_list facts) ~gamma ~matching:false () in
   let bs = symb_run { st with pc } act args in
   let ends = List.map (fun b -> ending (Branch.value b)) bs in
   let name = Fmt.str "%s: %a" name Fmt.(list ~sep:comma string) ends in

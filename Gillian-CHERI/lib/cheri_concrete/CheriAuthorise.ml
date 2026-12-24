@@ -98,9 +98,8 @@ let chunk_named = function
 let width ch = Z.of_int (Chunk.size ch)
 let is_cap_chunk ch = Chunk.equal ch CheriConfig.cap_chunk
 
-(** [caligned], asked of every chunk, as C3's block below does *)
-let aligned ch c =
-  (Cse_concrete.NodeConfig.chunk_aligned (ofs c) ch, "BadAddressViolation")
+(** [caligned], asked of the capability's chunk alone *)
+let aligned ch c = (ListPayload.aligned (ofs c) ch, "BadAddressViolation")
 
 (** [cload_answer]: what was loaded, untagged if it is a capability and [c] may
     not load one *)
