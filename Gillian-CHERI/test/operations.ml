@@ -190,6 +190,20 @@ let () =
     grid;
   (* A pointee's size is lost, and NULL with another cursor is no NULL. *)
   check "the pointee's size" (equal (C.to_memory (prog ~size:4 c)) (VCap c));
+  (* An unknown answer of the memory may be NULL, which has a path of its own
+     beside a capability's. *)
+  let x = Expr.LVar "#x" in
+  let answers = Monadic.Delayed.resolve ~curr_pc:(pc_of []) (S.of_memory x) in
+  check "an unknown value, back"
+    (List.map
+       (fun b ->
+         match Monadic.Branch.value b with
+         | v when Expr.equal v S.null_program -> "NULL"
+         | v when Expr.equal v x -> "itself"
+         | _ -> "a capability")
+       answers
+    |> List.sort compare
+    = [ "NULL"; "a capability"; "itself" ]);
   let next = { C.null_cap with ptr = (fst C.null_cap.ptr, Z.one) } in
   crossing "NULL + 1" (prog next) (VCap next);
   both "NULL + 1, by cap_add" Add [ C.null_program; int 1 ] (Ok (prog next))

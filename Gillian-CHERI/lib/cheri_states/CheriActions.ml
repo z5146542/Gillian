@@ -68,7 +68,12 @@ let is_undef e =
     question of its own, and what follows it a type environment of its own: in
     one formula with a list's test the engine takes the value for a list, and
     the first type that a path records reaches the others
-    ([Cse_states.Node.own_type_env]). *)
+    ([Cse_states.Node.own_type_env]).
+
+    An integer, and NULL, come before a capability and a fragment. That a value
+    is not one of those is a formula in which its second element is a list, and
+    under it the engine finds no path where that element is a number: the
+    integer's path would be lost without a word. *)
 let rec by_kind kinds ~none =
   let own k () = Cse_states.PointerNode.own_type_env (k ()) in
   match kinds with

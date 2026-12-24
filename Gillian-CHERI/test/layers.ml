@@ -637,6 +637,35 @@ let () =
     ~types:[ ("#c", StringType) ]
     load
     [ cap (); lv "#c" ]
-    [ ("abort", Expr.true_) ]
+    [ ("abort", Expr.true_) ];
+  (* An unknown address may be NULL, and an unknown value stored at the
+     capability's chunk too: a path of each action knows it, beside the path
+     that knows a capability. *)
+  let x = lv "#x" in
+  let c = expr_of (loc_in two.locs) (VCap c1) in
+  List.iter
+    (fun (name, act, args) ->
+      let bs = symb_run two act args in
+      List.iter
+        (fun (kind, fact) ->
+          check
+            (Fmt.str "%s, a path for %s" name kind)
+            (List.exists
+               (fun b ->
+                 Monadic.FOSolver.check_entailment ~pc:(Monadic.Branch.pc b)
+                   fact)
+               bs))
+        [
+          ("NULL", Symb.CheriActions.is_null x);
+          ("a capability", Expr.list_length x == i 10);
+        ])
+    [
+      ("load, unknown address", load, [ x; int32 ]);
+      ("store, unknown address", store, [ x; seven; int32 ]);
+      ("move, unknown source", move, [ c; x; i 16 ]);
+      ("move, unknown destination", move, [ x; c; i 16 ]);
+      ("free, unknown address", free, [ x ]);
+      ("store of an unknown value", store, [ c; x; Expr.string "cap16" ]);
+    ]
 
 let () = finish "layers"

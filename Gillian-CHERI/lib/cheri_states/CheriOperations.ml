@@ -83,12 +83,12 @@ let to_memory v =
 
 (** The memory's answer to a program, at the capability's chunk *)
 let of_memory v =
-  Fast.branch_on (is_cap v)
-    ~then_:(fun () -> Delayed.return (to_program ~size:Expr.one_i v))
-    ~else_:(fun () ->
-      Fast.branch_on (is_null v)
-        ~then_:(fun () -> Delayed.return null_program)
-        ~else_:(fun () -> Delayed.return v))
+  by_kind
+    [
+      (is_null v, fun () -> Delayed.return null_program);
+      (is_cap v, fun () -> Delayed.return (to_program ~size:Expr.one_i v));
+    ]
+    ~none:(fun () -> Delayed.return v)
 
 (** The chunk that a program names: the capability's is ["cap"], whatever its
     width. *)

@@ -58,10 +58,9 @@ let cap_tests t c =
 
 (** [scap_or_null]: [null] at NULL. Any other value is no address at all. *)
 let cap_or_null v ~null k =
-  Fast.branch_on (is_cap v)
-    ~then_:(fun () -> k v)
-    ~else_:(fun () ->
-      Fast.branch_on (is_null v) ~then_:null ~else_:(fun () -> refuse "Type"))
+  by_kind
+    [ (is_null v, null); (is_cap v, fun () -> k v) ]
+    ~none:(fun () -> refuse "Type")
 
 (** [swith_cap]: NULL has no tag *)
 let with_cap v k = cap_or_null v ~null:(fun () -> refuse "TagViolation") k
@@ -182,7 +181,7 @@ module Make (M : BELOW) = struct
         in
         let kinds =
           if is_cap_chunk ch then
-            [ (is_cap v, fits ~stored:(cap_tests v) v); (is_null v, fits v) ]
+            [ (is_null v, fits v); (is_cap v, fits ~stored:(cap_tests v) v) ]
           else List.map (fun test -> (test, fits v)) (plain_fits ch v)
         in
         by_kind
