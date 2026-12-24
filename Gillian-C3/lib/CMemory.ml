@@ -23,24 +23,15 @@ module Literal = Gillian.Gil_syntax.Literal
 module SM = Cse_concrete.PointerMemory.ShapedMemory
 module NC = Cse_concrete.NodeConfig
 module V = Cse_concrete.Val
+module Answer = Cse_concrete.Answer
 
 type init_data = Global_env.t
 type vt = Values.t
 type st = Subst.t
+type err_t = Answer.err_t [@@deriving yojson]
 
-type err_t = {
-  action : string;  (** the action, as the runtime names it *)
-  outcome : string;  (** ["error"] or ["miss"] *)
-  outs : Literal.t list;  (** the memory's outputs *)
-}
-[@@deriving yojson]
-
-let pp_err_t fmt { action; outcome; outs } =
-  Fmt.pf fmt "@[<h>%s: %s %a@]" action outcome
-    (Fmt.brackets (Fmt.list ~sep:(Fmt.any ";@ ") Literal.pp))
-    outs
-
-let show_err_t = Fmt.to_to_string pp_err_t
+let pp_err_t = Answer.pp_err_t
+let show_err_t = Answer.show_err_t
 let pp_err = pp_err_t
 
 type t = { mem : SM.t; genv : Global_env.t }
@@ -99,19 +90,9 @@ let level_of_lit : Literal.t -> V.t = function
   | String s -> VString s
   | _ -> VUndef
 
-(** Any value the memory gives, outward. *)
-let rec lit_of_val : V.t -> Literal.t = function
-  | VNull -> Null
-  | VUndef -> Undefined
-  | VBool b -> Bool b
-  | VNat n | VInt n -> Int n
-  | VLoc l -> Loc l
-  | VPtr (l, o) -> LList [ Loc l; Int o ]
-  | VCap _ -> failwith "CMemory: a capability"
-  | VString s -> String s
-  | VList vs -> LList (List.map lit_of_val vs)
-  | VSingle f -> LList [ String "single"; Num f ]
-  | VFloat f -> LList [ String "float"; Num f ]
+(* C3's memory is at pointers and gives no capability. *)
+let no_cap (_ : V.capability) : Literal.t = failwith "CMemory: a capability"
+let lit_of_val = Answer.lit_of_val ~cap:no_cap
 
 (** What a load read at [chunk], as Gillian-C's value. *)
 let lit_of_read (chunk : Literal.t) : V.t -> Literal.t = function
@@ -127,24 +108,13 @@ let lit_of_read (chunk : Literal.t) : V.t -> Literal.t = function
 
 (** {1 Actions} *)
 
-let outcome_name : V.coutcome -> string = function
-  | Cout_ok -> "ok"
-  | Cout_err -> "error"
-  | Cout_miss -> "miss"
+let answer name heap ~(outs : V.t list -> Literal.t list) step : action_ret =
+  Answer.of_step ~cap:no_cap name step
+  |> Result.map (fun (mem, vs) -> ({ heap with mem }, outs vs))
 
 (** The memory's step, with its outputs on success turned by [outs]. *)
-let run name heap action args ~(outs : V.t list -> Literal.t list) : action_ret
-    =
-  let co, mem, vs = SM.step heap.mem action args in
-  match co with
-  | Cout_ok -> Ok ({ heap with mem }, outs vs)
-  | Cout_err | Cout_miss ->
-      Error
-        {
-          action = name;
-          outcome = outcome_name co;
-          outs = List.map lit_of_val vs;
-        }
+let run name heap action args ~outs =
+  answer name heap ~outs (SM.step heap.mem action args)
 
 let no_outs (_ : V.t list) : Literal.t list = []
 
@@ -171,17 +141,8 @@ let execute_action (name : string) (heap : t) (args : vt list) : action_ret =
             })
   | "mem_allocglobal", [ Loc l; size ] -> (
       match size with
-      | Int n -> (
-          let co, mem, vs = SM.Map.alloc_global l n heap.mem in
-          match co with
-          | Cout_ok -> Ok ({ heap with mem }, [])
-          | _ ->
-              Error
-                {
-                  action = name;
-                  outcome = outcome_name co;
-                  outs = List.map lit_of_val vs;
-                })
+      | Int n ->
+          answer name heap ~outs:no_outs (SM.Map.alloc_global l n heap.mem)
       | _ -> bad_call name args)
   | "mem_load", [ chunk; loc; ofs ] ->
       run name heap SM.load
