@@ -37,6 +37,18 @@
  (action
   (run %{exe:ranged_arrays.exe})))
 
+; The memory's chunk sizes, against CompCert's.
+
+(executable
+ (name compcert_chunks)
+ (modules compcert_chunks)
+ (libraries c3gil_lib compcert fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:compcert_chunks.exe})))
+
 ; Four behaviours of Gillian, over GillianCore alone; not part of runtest.
 
 (executable

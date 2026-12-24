@@ -24,16 +24,6 @@ let equal a b =
   | SVfloat a, SVfloat b when Expr.equal a b -> true
   | _, _ -> false
 
-type typ = Compcert.AST.typ =
-  | Tint
-  | Tfloat
-  | Tlong
-  | Tsingle
-  | Tany32
-  | Tany64
-
-let tptr = Compcert.AST.coq_Tptr
-
 let is_loc gamma loc =
   let r_opt =
     let* loc_t = Type_env.get gamma loc in
@@ -48,13 +38,6 @@ let is_zero = function
   | SVlong (Lit (Int z)) when Z.equal z Z.zero -> true
   | SVsingle (Lit (Num 0.)) | SVfloat (Lit (Num 0.)) -> true
   | _ -> false
-
-let zero_of_chunk chunk =
-  match Chunk.type_of chunk with
-  | Tany32 | Tint -> SVint Expr.zero_i
-  | Tany64 | Tlong -> SVlong Expr.zero_i
-  | Tsingle -> SVsingle (Lit (Num 0.))
-  | Tfloat -> SVfloat (Lit (Num 0.))
 
 let is_loc_ofs gamma loc ofs =
   let r_opt =

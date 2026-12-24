@@ -295,7 +295,7 @@ let run_elem_kind ?(defined = false) ~ranged ch e : kind Delayed.t =
 type read = RInt of Expr.t | RPtr of Expr.t | RFloat of Expr.t | RUndef
 
 (** A read as a Gillian-C value at the chunk it was read at: an integer is an
-    [int], or a [long] at the 64-bit chunk ([of_chunk_and_expr]). *)
+    [int], or a [long] at the 64-bit chunk (Gillian-C's [of_chunk_and_expr]). *)
 let gil_of_read ch : read -> Expr.t Delayed.t = function
   | RInt e -> SVal.to_gil_expr (sval_of_raw ch KInt e)
   | RPtr p -> Delayed.return p

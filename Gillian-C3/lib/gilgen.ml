@@ -235,6 +235,17 @@ let rec get_struct_id clight_prog fname fid expr =
   | Eload (_memory_chunk, expr') -> get_struct_id clight_prog fname fid expr'
   | _ -> None
 
+let chunk_of_compcert : Compcert.AST.memory_chunk -> Chunk.t = function
+  | Mint8signed -> Mint8signed
+  | Mint8unsigned -> Mint8unsigned
+  | Mint16signed -> Mint16signed
+  | Mint16unsigned -> Mint16unsigned
+  | Mint32 -> Mint32
+  | Mint64 -> Mint64
+  | Mfloat32 -> Mfloat32
+  | Mfloat64 -> Mfloat64
+  | Many32 | Many64 -> failwith "Unsupported Concert Chunk Many32 or Many64"
+
 (* Convert the compcert chunk to Gillian chunk by checking if Csm expression
    evalutes to a pointer chunk *)
 let to_gil_chunk_h clight_prog fname fid compcert_chunk expp =
@@ -246,7 +257,7 @@ let to_gil_chunk_h clight_prog fname fid compcert_chunk expp =
   | Evar id -> (
       match get_typ_from_id clight_prog fid id with
       | Tpointer (Tpointer _, _) -> Chunk.Mptr
-      | _ -> Chunk.of_compcert compcert_chunk)
+      | _ -> chunk_of_compcert compcert_chunk)
   | Ebinop (_, e, Econst (Ointconst ofs))
   | Ebinop (_, e, Econst (Olongconst ofs)) -> (
       let member_typ =
@@ -257,9 +268,9 @@ let to_gil_chunk_h clight_prog fname fid compcert_chunk expp =
       | Some member_typ -> (
           match member_typ with
           | Tpointer _ -> Chunk.Mptr
-          | _ -> Chunk.of_compcert compcert_chunk)
+          | _ -> chunk_of_compcert compcert_chunk)
       | None -> Chunk.Mptr)
-  | Ebinop (_, _e1, _e2) -> Chunk.of_compcert compcert_chunk
+  | Ebinop (_, _e1, _e2) -> chunk_of_compcert compcert_chunk
   | _ -> failwith (Printf.sprintf "Unexpected expression")
 
 let to_gil_chunk clight_prog fname fid compcert_chunk expp =
@@ -269,7 +280,7 @@ let to_gil_chunk clight_prog fname fid compcert_chunk expp =
       to_gil_chunk_h clight_prog fname fid compcert_chunk expp
   | Compcert.AST.Mint32 when not Compcert.Archi.ptr64 ->
       to_gil_chunk_h clight_prog fname fid compcert_chunk expp
-  | _ -> Chunk.of_compcert compcert_chunk
+  | _ -> chunk_of_compcert compcert_chunk
 
 let rec trans_expr ~clight_prog ~fname ~fid ~local_env expr =
   let trans_expr = trans_expr ~clight_prog ~fname ~fid ~local_env in
