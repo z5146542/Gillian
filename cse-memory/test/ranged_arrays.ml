@@ -8,7 +8,7 @@
 
 open Gil_syntax
 open Monadic
-module N = Cse_memory.Cse_states.Node
+module N = Cse_memory.Cse_states.PointerNode
 module B = Cse_memory.Cse_states.BlockTree.Make_unsealed (N)
 module SV = Cse_memory.MonadicSVal
 module Chunk = Cse_memory.Chunk

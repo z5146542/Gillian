@@ -9,8 +9,9 @@
 open Gil_syntax
 open Monadic
 module C = Cse_memory.Cse_states
-module N = C.Node
+module N = C.PointerNode
 module A = C.ByteArith
+module P = C.FragmentSingle.Pointer
 module Sigs = C.Sigs
 module Chunk = Cse_memory.Chunk
 module SV = Cse_memory.SVal
@@ -912,7 +913,7 @@ let () =
       let w = A.size ch in
       let zs = List.init w (fun _ -> i 0) in
       let p = Expr.EList [ loc; lv "#po" ] in
-      let frags k n = List.init n (fun j -> A.frag_value p (i (k + j))) in
+      let frags k n = List.init n (fun j -> P.frag_value (p, i (k + j))) in
       (* the float at its chunk *)
       reads "a float stored at its chunk" (fsingle ch 2.5) ch (fval ch 2.5);
       (* zero bytes, however they arise *)

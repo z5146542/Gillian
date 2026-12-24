@@ -20,5 +20,9 @@ end
 module Make (S : Cse_states.Sigs.STACK_BLOCK) = struct
   module Zero = Cse_states.MissAtZero.Make (S)
   module Entry = Cse_states.FreeOverride.Make (Zero)
-  module Memory = Defined.Make (Cse_states.CseMemory.Make (Genv) (Entry))
+
+  module Memory =
+    Defined.Make
+      (Cse_states.FragmentSingle.Pointer)
+      (Cse_states.CseMemory.Make (Genv) (Entry))
 end

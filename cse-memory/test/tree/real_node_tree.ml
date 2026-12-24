@@ -1,4 +1,4 @@
-(* The CSE block tree over the real node ([Cse_memory.Cse_states.Node]), as
+(* The CSE block tree over the real node ([Cse_memory.Cse_states.PointerNode]), as
    the library builds them: the traces of [bot_theories/ShapedTreeChecks.v]
    and [SymbolicFoldChecks.v], with each tree's shape and the node kinds at
    its nodes checked, plus splits at symbolic positions and zeros of symbolic
@@ -7,7 +7,7 @@
 
 open Gil_syntax
 open Monadic
-module Node = Cse_memory.Cse_states.Node
+module Node = Cse_memory.Cse_states.PointerNode
 module B = Cse_memory.Cse_states.BlockTree.Make_unsealed (Node)
 
 let show_mode = Array.exists (String.equal "-show") Sys.argv

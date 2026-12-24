@@ -51,7 +51,6 @@ module Recovery_tactic = Gillian.General.Recovery_tactic
 module SS = Gillian.Utils.Containers.SS
 module Subst = Gillian.Symbolic.Subst
 module DR = Delayed_result
-module Node = Cse_states.Node
 
 (** Every element of [list] is an integer in [[lo, hi]]. *)
 type entry = { list : Expr.t; lo : Expr.t; hi : Expr.t } [@@deriving yojson]
@@ -307,27 +306,6 @@ let instances defs (d : entry) : Expr.t list Delayed.t =
                && i < Expr.list_length dl ==> elem_fact ~lo:d.lo ~hi:d.hi e)))
         decided
 
-(** The range of a chunk named by a literal string, where it has one
-    ([Node.ranged_chunk]). *)
-let chunk_range (chk : Expr.t) =
-  match chk with
-  | Lit (String c) -> (
-      match Chunk.of_string c with
-      | ch when Node.ranged_chunk ch ->
-          let lo, hi = Node.chunk_bounds ch in
-          Some (Expr.int_z lo, Expr.int_z hi)
-      | _ -> None
-      | exception _ -> None)
-  | _ -> None
-
-(** The entry an array with the class [{{ "int" }}] states as it is produced:
-    its list, at its chunk's range. *)
-let classed_content name (args : Expr.t list) : entry option =
-  match (name, args) with
-  | "array", [ _; _; _; chk; cls; content ] when Node.is_defined_class cls ->
-      Option.map (fun (lo, hi) -> { list = content; lo; hi }) (chunk_range chk)
-  | _ -> None
-
 (** What an array of [cnt] elements whose list the set decides says of each
     element, where [cnt] is a literal. *)
 let count_learned cnt ~lo ~hi xs =
@@ -336,7 +314,35 @@ let count_learned cnt ~lo ~hi xs =
       List.map (elem_fact ~lo ~hi) (named_elems ~count:(Z.to_int n) xs)
   | _ -> []
 
-module Make (M : Choice.MEMORY) : Choice.MEMORY = struct
+(** [P]: what the memory's nodes store beside numbers, whose chunk has no range
+    ([Node.ranged_chunk]). *)
+module Make (P : Cse_states.FragmentSingle.PAYLOAD) (M : Choice.MEMORY) :
+  Choice.MEMORY = struct
+  module Node = Cse_states.Node.Make (P)
+
+  (** The range of a chunk named by a literal string, where it has one
+      ([Node.ranged_chunk]). *)
+  let chunk_range (chk : Expr.t) =
+    match chk with
+    | Lit (String c) -> (
+        match Chunk.of_string c with
+        | ch when Node.ranged_chunk ch ->
+            let lo, hi = Node.chunk_bounds ch in
+            Some (Expr.int_z lo, Expr.int_z hi)
+        | _ -> None
+        | exception _ -> None)
+    | _ -> None
+
+  (** The entry an array with the class [{{ "int" }}] states as it is produced:
+      its list, at its chunk's range. *)
+  let classed_content name (args : Expr.t list) : entry option =
+    match (name, args) with
+    | "array", [ _; _; _; chk; cls; content ] when Node.is_defined_class cls ->
+        Option.map
+          (fun (lo, hi) -> { list = content; lo; hi })
+          (chunk_range chk)
+    | _ -> None
+
   type t = { mem : M.t; defs : entry list } [@@deriving yojson]
 
   type err_t =

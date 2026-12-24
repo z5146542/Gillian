@@ -8,7 +8,7 @@
 
 open Gil_syntax
 open Monadic
-module N = Cse_memory.Cse_states.Node
+module N = Cse_memory.Cse_states.PointerNode
 module Chunk = Cse_memory.Chunk
 
 let show_mode = Array.exists (String.equal "-show") Sys.argv

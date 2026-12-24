@@ -72,8 +72,12 @@ module type S = sig
   val window_fixes : err_t -> lo:Expr.t -> hi:Expr.t -> pred Fix.t list
 end
 
-module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
-  type t = Absent | Live of P.t | Freed [@@deriving yojson]
+(** An entry over a block's state. *)
+type 'b entry = Absent | Live of 'b | Freed [@@deriving yojson]
+
+module Make (P : Sigs.STACK_BLOCK) :
+  S with type t = P.t entry and type subtree = P.subtree = struct
+  type t = P.t entry [@@deriving yojson]
 
   let pp fmt = function
     | Absent -> Fmt.string fmt "ABSENT"

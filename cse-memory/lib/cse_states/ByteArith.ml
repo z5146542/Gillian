@@ -46,18 +46,7 @@ let is_signed c =
   | Mint8signed | Mint16signed | Mint32 | Mint64 -> true
   | _ -> false
 
-let pointer_chunk = Chunk.Mint64
 let byte_chunk = Chunk.Mint8unsigned
-let pointer_width = 8
-let is_pointer_chunk c = Chunk.equal (norm_chunk c) pointer_chunk
-
-(** The chunks where a pointer value is an array element: whole pointers at the
-    pointer chunk, one fragment each at the byte chunk
-    ([Ptr_Single.ptr_chunk_b]). *)
-let holds_pointers c =
-  match norm_chunk c with
-  | Mint64 | Mint8unsigned -> true
-  | _ -> false
 
 (** A chunk named in a resource. ["ptr"] is Gillian-C's name for [Mptr]. *)
 let chunk_of_name = function
@@ -219,39 +208,3 @@ let int_of_bytes (bs : Expr.t list) (ch : Chunk.t) : Expr.t =
     match u with
     | Lit (Int z) -> Expr.int_z (Z.sub (Z.erem (Z.add z h) m) h)
     | _ -> Expr.Infix.(fmod_nonneg (u + Expr.int_z h) m - Expr.int_z h)
-
-(* ------------------------------------------------------------------ *)
-(* Pointers and their fragments                                        *)
-(* ------------------------------------------------------------------ *)
-
-(** The location and offset of a pointer value [{{ loc, ofs }}]. *)
-let ptr_parts (p : Expr.t) : Expr.t * Expr.t =
-  match p with
-  | EList [ l; o ] -> (l, o)
-  | Lit (LList [ l; o ]) -> (Lit l, Lit o)
-  | _ -> (Expr.list_nth p 0, Expr.list_nth p 1)
-
-let z8 = Z.of_int pointer_width
-
-(** Fragment [i] of the pointer [p], as the pointer value whose offset packs the
-    index: [{{ loc, ofs * 8 + i }}] ([Ptr_Single.frag_val], symbolically
-    [sfrag_val]). *)
-let frag_value (p : Expr.t) (i : Expr.t) : Expr.t =
-  let l, o = ptr_parts p in
-  EList [ l; Expr.Infix.((o * Expr.int_z z8) + i) ]
-
-(** The pointer and the index a fragment value encodes ([Ptr_Single.sfrag_ptr],
-    [sfrag_idx]): division and remainder of its offset by 8, read off the form
-    [frag_value] builds where possible. *)
-let frag_of_value (f : Expr.t) : Expr.t * Expr.t =
-  let l, o = ptr_parts f in
-  let is8 z = Z.equal z z8 in
-  match o with
-  | Lit (Int z) ->
-      (EList [ l; Expr.int_z (Z.fdiv z z8) ], Expr.int_z (Z.erem z z8))
-  | BinOp (x, ITimes, Lit (Int k)) when is8 k -> (EList [ l; x ], Expr.zero_i)
-  | BinOp (BinOp (x, ITimes, Lit (Int k)), IPlus, Lit (Int i))
-    when is8 k && Z.leq Z.zero i && Z.lt i z8 -> (EList [ l; x ], Expr.int_z i)
-  | _ ->
-      let r = fmod o z8 in
-      (EList [ l; BinOp (Expr.Infix.(o - r), IDiv, Expr.int_z z8) ], r)

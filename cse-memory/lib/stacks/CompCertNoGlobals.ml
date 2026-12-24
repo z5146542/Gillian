@@ -1,6 +1,6 @@
 (** The stack for a program with no global variable: the full stack ([CompCert])
     with the permission level left out, the stack ([CC_Stack]) over CSE's node
-    layer and block ([Node], [BlockTree]).
+    layer and block ([PointerNode], [BlockTree]).
 
     Such a program never lowers a level, so every block it allocates stays at
     [Freeable], where the full stack's tests of the level all pass. This stack
@@ -9,5 +9,5 @@
     ([FreeOverride.no_level]). Bi-abduction runs on it for such a program
     ([Choice]). *)
 
-module Tree = Cse_states.BlockTree.Make (Cse_states.Node)
+module Tree = Cse_states.BlockTree.Make (Cse_states.PointerNode)
 include CC_Stack.Make (Tree)
