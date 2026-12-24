@@ -551,6 +551,10 @@ asserts that its argument is a pointer (Gillian-C's `runtime/internals.gil:12`, 
 and the run ends in "Concrete printer: non-memory and non-type error", exit 125. Without
 `--debug` it exits 1. A `fail` the runtime reaches (`free` of an interior pointer) is printed.
 
+- **This branch, commit `2e7ba530`, repairs it** in `engine/concrete_semantics/CState.ml`: the
+  concrete state prints its errors as the symbolic one does. The run ends with "Pure assertion
+  failed: false", exit 1.
+
 ### 1.23 The concrete evaluator's type error ends the run as an internal error
 
 **Reproduced:** `examples/concrete/undefined_load.c`, on both instances.
@@ -899,9 +903,9 @@ exec` refuses every program that calls them: "undefined reference to 'ASSERT'",
 This instance drops them in concrete runs too (`is_gil_func` in its `lib/gilgen.ml`), and leaves
 `act` as Gillian-C has it. The three programs of `examples/integers` with no symbolic input,
 `global_short.c`, `literal_high_bit.c` and `literal_long.c`, return 0 under `exec` and `wpst`
-(`scripts/testConcrete.sh`). A false `ASSERT` fails the run, exit 1, and `--debug` cannot print
-its error (1.22); a false `ASSUME` leaves the run with no result, which the console stops on
-(1.24).
+(`scripts/testConcrete.sh`). A false `ASSERT` fails the run, exit 1, and `--debug` prints its
+error on this branch (1.22); a false `ASSUME` leaves the run with no result, which the console
+stops on (1.24).
 
 ### 2.20 A read just before a block reads the size `malloc` stored
 
