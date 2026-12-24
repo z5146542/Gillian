@@ -1,0 +1,86 @@
+#internal
+
+(* Whether v is a capability: a list of twelve elements *)
+proc i__is_cap(v) {
+       goto [ (typeOf v) = List ] lst no;
+  lst: ret := ((l-len v) = 12i);
+       return;
+  no:  ret := false;
+       return
+};
+
+proc i__unops_negb(v) {
+       ret := "i__value_of_bool"(l-nth(v, 1i) = 0i);
+       return
+};
+
+(* A cast to a pointer gives the size of the pointee, an integer; any other
+   gives the type, by its name in C or in the runtime. An address stays one at
+   eight bytes, as a pointer does in Gillian-C3, and has no narrower value. *)
+proc i__unops_cast(t, v) {
+       goto [ (typeOf t) = Int ] ptr typ;
+  ptr: r := [cap_cast](v, t);
+       ret := l-nth(r, 0i);
+       return;
+  typ: goto [ t = "_Bool" ] boo num;
+  boo: c := "i__is_cap"(v);
+       goto [ c ] bcp bnm;
+  bcp: n := [NULL]();
+       ret := "i__binops_cmp_neq"(v, n);
+       return;
+  bnm: v := "i__address_number"(v);
+       ret := "i__value_of_bool"(((typeOf l-nth(v, 0i)) = Obj) or (not (l-nth(v, 1i) = 0i)));
+       return;
+  num: c := "i__is_cap"(v);
+       goto [ c ] bad con;
+  con: t := "i__type_named"(t);
+       v := "i__address_number"(v);
+       goto [ (typeOf l-nth(v, 0i)) = Obj ] adr nmb;
+  nmb: ret := "i__number"(t, l-nth(v, 1i));
+       return;
+  adr: goto [ (t = "int64") or (t = "uint64") ] kep nar;
+  kep: ret := v;
+       return;
+  nar: fail[cast]("a cast of an address to a narrower integer", t);
+  bad: fail[cast]("a cast of a pointer to an integer")
+};
+
+(* An address in NULL's block is its offset, an integer; any other value is
+   unchanged. *)
+proc i__address_number(v) {
+       n := [NULL]();
+       goto [ l-nth(v, 0i) = l-nth(n, 0i) ] nul oth;
+  nul: ret := {{ "int64", l-nth(v, 1i) }};
+       return;
+  oth: ret := v;
+       return
+};
+
+proc i__type_named(t) {
+       goto [ t = "signed int" ] s32 n1;
+  n1:  goto [ t = "signed long int" ] s64 n2;
+  n2:  goto [ t = "unsigned long int" ] u64 n3;
+  n3:  goto [ t = "unsigned int" ] u32 n4;
+  n4:  goto [ t = "signed char" ] s8 n5;
+  n5:  goto [ t = "unsigned char" ] u8 n6;
+  n6:  goto [ t = "signed short int" ] s16 n7;
+  n7:  goto [ t = "unsigned short int" ] u16 oth;
+  s32: ret := "int32";
+       return;
+  s64: ret := "int64";
+       return;
+  u64: ret := "uint64";
+       return;
+  u32: ret := "uint32";
+       return;
+  s8:  ret := "int8";
+       return;
+  u8:  ret := "uint8";
+       return;
+  s16: ret := "int16";
+       return;
+  u16: ret := "uint16";
+       return;
+  oth: ret := t;
+       return
+};

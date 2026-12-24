@@ -1,0 +1,23 @@
+(include_subdirs qualified)
+
+(library
+ (name cheri_gil_lib)
+ (public_name gillian-cheri.cheri_gil_lib)
+ (flags
+  (:standard -open Cse_memory))
+ (libraries
+  gillian
+  cse-memory
+  gillian.ppx_sat.runtime
+  ppx_deriving_yojson.runtime)
+ (preprocess
+  (pps ppx_deriving.std ppx_deriving_yojson gillian.ppx_sat))
+ (instrumentation
+  (backend landmarks --auto)))
+
+(rule
+ (target runtime_files.ml)
+ (deps
+  (source_tree ../runtime))
+ (action
+  (run ocaml-crunch -s -m plain -e gil ../runtime -o %{target})))

@@ -1,0 +1,5 @@
+(executable
+ (name gillian_cheri)
+ (public_name gillian-cheri)
+ (package gillian-cheri)
+ (libraries cheri_gil_lib cse-memory gillian))

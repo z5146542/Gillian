@@ -1,0 +1,11 @@
+# Symbolic variants of four of the paper's programs, each with a twin that has the
+# fault, written for this instance.
+# program, mode, ending
+buffer_overflow       wpst  ok
+buffer_overflow_bug   wpst  LengthViolation
+dangling_pointer      wpst  ok
+dangling_pointer_bug  wpst  use_after_free
+double_free           wpst  ok
+double_free_bug       wpst  TagViolation
+invalid_free          wpst  ok
+invalid_free_bug      wpst  logical

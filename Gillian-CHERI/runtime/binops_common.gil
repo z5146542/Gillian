@@ -1,0 +1,148 @@
+#internal
+
+(* An operand is an integer {{ type, n }}, a capability, or an address
+   {{ block, offset }}, as i__cheri_address_get answers. *)
+
+(* The two numbers that a comparison is of. Two capabilities or addresses are
+   compared by their offsets in one block; their tags, bounds and permissions
+   are not looked at. *)
+proc i__comparands(v1, v2) {
+       c1 := "i__is_cap"(v1);
+       c2 := "i__is_cap"(v2);
+       goto [ c1 and c2 ] cap oth;
+  cap: a1 := [get_address](v1);
+       a2 := [get_address](v2);
+       v1 := l-nth(a1, 0i);
+       v2 := l-nth(a2, 0i);
+       goto hds;
+  oth: goto [ c1 or c2 ] bad hds;
+  hds: goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] sam dif;
+  sam: ret := {{ l-nth(v1, 1i), l-nth(v2, 1i) }};
+       return;
+  dif: goto [ ((typeOf l-nth(v1, 0i)) = Obj) and ((typeOf l-nth(v2, 0i)) = Obj) ] blk bad;
+  blk: fail[comparison]("two pointers into different blocks");
+  bad: fail[comparison]("two operands of different types", v1, v2)
+};
+
+proc i__binops_cmp_lt(v1, v2) {
+       p := "i__comparands"(v1, v2);
+       ret := "i__value_of_bool"(l-nth(p, 0i) i< l-nth(p, 1i));
+       return
+};
+
+proc i__binops_cmp_leq(v1, v2) {
+       p := "i__comparands"(v1, v2);
+       ret := "i__value_of_bool"(l-nth(p, 0i) i<= l-nth(p, 1i));
+       return
+};
+
+proc i__binops_cmp_ge(v1, v2) {
+       p := "i__comparands"(v1, v2);
+       ret := "i__value_of_bool"(l-nth(p, 1i) i< l-nth(p, 0i));
+       return
+};
+
+proc i__binops_cmp_geq(v1, v2) {
+       p := "i__comparands"(v1, v2);
+       ret := "i__value_of_bool"(l-nth(p, 1i) i<= l-nth(p, 0i));
+       return
+};
+
+(* Two pointers into different blocks are not equal, and that is no error.
+   Neither tags nor validity is looked at. An address in a block is not 0, which
+   is NULL's, and has no other number to compare. *)
+proc i__binops_cmp_eq(v1, v2) {
+       c1 := "i__is_cap"(v1);
+       c2 := "i__is_cap"(v2);
+       goto [ c1 and c2 ] cap oth;
+  cap: v1 := [get_address](v1);
+       v2 := [get_address](v2);
+       v1 := l-nth(v1, 0i);
+       v2 := l-nth(v2, 0i);
+       goto adr;
+  oth: goto [ c1 or c2 ] bad num;
+  num: goto [ ((typeOf l-nth(v1, 0i)) = Obj) and ((typeOf l-nth(v2, 0i)) = Obj) ] adr one;
+  adr: ret := "i__value_of_bool"(v1 = v2);
+       return;
+  one: v1 := "i__address_number"(v1);
+       v2 := "i__address_number"(v2);
+       goto [ (typeOf l-nth(v1, 0i)) = Obj ] fst n1;
+  fst: goto [ l-nth(v2, 1i) = 0i ] dif bad;
+  n1:  goto [ (typeOf l-nth(v2, 0i)) = Obj ] snd nms;
+  snd: goto [ l-nth(v1, 1i) = 0i ] dif bad;
+  dif: ret := "i__value_of_bool"(false);
+       return;
+  nms: p := "i__comparands"(v1, v2);
+       ret := "i__value_of_bool"(l-nth(p, 0i) = l-nth(p, 1i));
+       return;
+  bad: fail[comparison]("two operands of different types", v1, v2)
+};
+
+proc i__binops_cmp_neq(v1, v2) {
+       e := "i__binops_cmp_eq"(v1, v2);
+       ret := "i__unops_negb"(e);
+       return
+};
+
+(* A capability moves by its pointee's size, whatever its bounds. *)
+proc i__binops_add(v1, v2) {
+       c1 := "i__is_cap"(v1);
+       goto [ c1 ] cl n1;
+  cl:  r := [cap_add](v1, l-nth(v2, 1i));
+       ret := l-nth(r, 0i);
+       return;
+  n1:  c2 := "i__is_cap"(v2);
+       goto [ c2 ] cr n2;
+  cr:  r := [cap_add](v2, l-nth(v1, 1i));
+       ret := l-nth(r, 0i);
+       return;
+  n2:  goto [ (typeOf l-nth(v1, 0i)) = Obj ] adr num;
+  adr: ret := {{ l-nth(v1, 0i), l-nth(v1, 1i) i+ l-nth(v2, 1i) }};
+       return;
+  num: t := "i__common_type"(v1, v2);
+       ret := "i__number"(t, l-nth(v1, 1i) i+ l-nth(v2, 1i));
+       return
+};
+
+(* The difference of two pointers is in pointees. *)
+proc i__binops_sub(v1, v2) {
+       c1 := "i__is_cap"(v1);
+       goto [ c1 ] cl n1;
+  cl:  c2 := "i__is_cap"(v2);
+       goto [ c2 ] two one;
+  one: r := [cap_add](v1, 0i i- l-nth(v2, 1i));
+       ret := l-nth(r, 0i);
+       return;
+  two: p := "i__comparands"(v1, v2);
+       ret := {{ "int64", (l-nth(p, 0i) i- l-nth(p, 1i)) i/ l-nth(v1, 11i) }};
+       return;
+  n1:  goto [ (typeOf l-nth(v1, 0i)) = Obj ] adr num;
+  adr: goto [ (typeOf l-nth(v2, 0i)) = Obj ] dif off;
+  dif: p := "i__comparands"(v1, v2);
+       ret := {{ "int64", l-nth(p, 0i) i- l-nth(p, 1i) }};
+       return;
+  off: ret := {{ l-nth(v1, 0i), l-nth(v1, 1i) i- l-nth(v2, 1i) }};
+       return;
+  num: t := "i__common_type"(v1, v2);
+       ret := "i__number"(t, l-nth(v1, 1i) i- l-nth(v2, 1i));
+       return
+};
+
+proc i__binops_mul(v1, v2) {
+       t := "i__common_type"(v1, v2);
+       ret := "i__number"(t, l-nth(v1, 1i) i* l-nth(v2, 1i));
+       return
+};
+
+(* The compiler casts the two operands of an arithmetic operator to one type. *)
+proc i__common_type(v1, v2) {
+       goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] sam bad;
+  sam: ret := l-nth(v1, 0i);
+       return;
+  bad: fail[operator]("two operands of different types", v1, v2)
+};
+
+proc i__binops_and(v1, v2) {
+       ret := "i__value_of_bool"((not (l-nth(v1, 1i) = 0i)) and (not (l-nth(v2, 1i) = 0i)));
+       return
+};

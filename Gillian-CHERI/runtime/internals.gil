@@ -1,0 +1,125 @@
+#internal
+
+(* A C integer is {{ type, n }}, its type one of the eight names below. An
+   unsigned one is stored at the memory's signed chunk of its size at four and
+   eight bytes, where there is only one, and is read back into its range. *)
+
+(* n in the range of the type t. EXTERN_wrap(n, m, h, k) (External.ml) is n
+   modulo m in [-h, m - h), for n + k >= 0: here for every n >= -2^128. *)
+proc i__number(t, n) {
+       goto [ t = "int8" ] s8 n1;
+  n1:  goto [ t = "uint8" ] u8 n2;
+  n2:  goto [ t = "int16" ] s16 n3;
+  n3:  goto [ t = "uint16" ] u16 n4;
+  n4:  goto [ t = "int32" ] s32 n5;
+  n5:  goto [ t = "uint32" ] u32 n6;
+  n6:  goto [ t = "int64" ] s64 n7;
+  n7:  goto [ t = "uint64" ] u64 bad;
+  s8:  v := extern EXTERN_wrap(n, 256i, 128i,
+                              340282366920938463463374607431768211584i);
+       goto fin;
+  u8:  v := extern EXTERN_wrap(n, 256i, 0i,
+                              340282366920938463463374607431768211456i);
+       goto fin;
+  s16: v := extern EXTERN_wrap(n, 65536i, 32768i,
+                              340282366920938463463374607431768244224i);
+       goto fin;
+  u16: v := extern EXTERN_wrap(n, 65536i, 0i,
+                              340282366920938463463374607431768211456i);
+       goto fin;
+  s32: v := extern EXTERN_wrap(n, 4294967296i, 2147483648i,
+                              340282366920938463463374607433915695104i);
+       goto fin;
+  u32: v := extern EXTERN_wrap(n, 4294967296i, 0i,
+                              340282366920938463463374607431768211456i);
+       goto fin;
+  s64: v := extern EXTERN_wrap(n, 18446744073709551616i, 9223372036854775808i,
+                              340282366920938463472597979468622987264i);
+       goto fin;
+  u64: v := extern EXTERN_wrap(n, 18446744073709551616i, 0i,
+                              340282366920938463463374607431768211456i);
+       goto fin;
+  bad: fail[type]("not an integer type", t);
+  fin: ret := {{ t, v }};
+       return
+};
+
+(* The chunk at which the memory holds a value of the type t *)
+proc i__chunk(t) {
+       goto [ (t = "int32") or (t = "uint32") ] c32 n1;
+  n1:  goto [ t = "cap" ] cap n2;
+  n2:  goto [ (t = "int64") or (t = "uint64") ] c64 n3;
+  n3:  goto [ t = "int8" ] s8 n4;
+  n4:  goto [ t = "uint8" ] u8 n5;
+  n5:  goto [ t = "int16" ] s16 n6;
+  n6:  goto [ t = "uint16" ] u16 bad;
+  cap: ret := "cap";
+       return;
+  c64: ret := "int64";
+       return;
+  c32: ret := "int32";
+       return;
+  s8:  ret := "int8signed";
+       return;
+  u8:  ret := "int8unsigned";
+       return;
+  s16: ret := "int16signed";
+       return;
+  u16: ret := "int16unsigned";
+       return;
+  bad: fail[type]("no value of this type is in memory", t)
+};
+
+(* A load that finds an undefined value answers the empty list, as the compiled
+   programs expect. *)
+proc i__load(cap, t) {
+       ch := "i__chunk"(t);
+       v := [load](cap, ch);
+       v := l-nth(v, 0i);
+       goto [ v = undefined ] und def;
+  und: ret := {{ }};
+       return;
+  def: goto [ t = "cap" ] fin num;
+  fin: ret := v;
+       return;
+  num: ret := "i__number"(t, l-nth(v, 1i));
+       return
+};
+
+(* The chunk is read off the value: an integer's type, or a capability. *)
+proc i__store(cap, v) {
+       c := "i__is_cap"(v);
+       goto [ c ] cap num;
+  cap: u := [store](cap, v, "cap");
+       ret := v;
+       return;
+  num: goto [ (typeOf v) = List ] lst bad;
+  lst: goto [ (l-len v) = 2i ] typ bad;
+  typ: ch := "i__chunk"(l-nth(v, 0i));
+       u := [store](cap, {{ "int", l-nth(v, 1i) }}, ch);
+       ret := v;
+       return;
+  bad: fail[type]("a store of a value with no type", v)
+};
+
+proc i__value_of_bool(b) {
+       goto [ b ] tru fal;
+  tru: ret := {{ "int32", 1i }};
+       return;
+  fal: ret := {{ "int32", 0i }};
+       return
+};
+
+proc i__bool_of_value(v) {
+       ret := not (l-nth(v, 1i) = 0i);
+       return
+};
+
+proc i__neg_bool_value(v) {
+       ret := (l-nth(v, 1i) = 0i);
+       return
+};
+
+proc i__not_implemented() {
+       fail[not_implemented]("a function that the runtime does not have")
+};

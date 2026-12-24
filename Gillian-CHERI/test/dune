@@ -1,0 +1,28 @@
+; Checks of the capability layers over the library's memory, which holds no
+; capability. `dune build @Gillian-CHERI/test/runtest` runs them.
+
+(library
+ (name both)
+ (modules both)
+ (flags
+  (:standard -open Cse_memory))
+ (libraries cheri_gil_lib cse-memory gillian fmt)
+ (preprocess
+  (pps ppx_deriving.std)))
+
+(executables
+ (names layers operations)
+ (modules layers operations)
+ (flags
+  (:standard -open Cse_memory))
+ (libraries both cheri_gil_lib cse-memory gillian fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:layers.exe})))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:operations.exe})))

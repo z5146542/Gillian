@@ -89,6 +89,15 @@
   printbox-text))
 
 (package
+ (name gillian-cheri)
+ (synopsis "Gillian instantiation for C over CHERI capabilities")
+ (depends
+  (gillian
+   (= :version))
+  (cse-memory
+   (= :version))))
+
+(package
  (name cse-memory)
  (synopsis "The CSE block-tree memory, for Gillian instances")
  (depends

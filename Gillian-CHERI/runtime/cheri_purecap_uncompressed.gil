@@ -1,0 +1,72 @@
+#internal
+
+(* The intrinsics of cheriintrin.h, each over an action that reads or derives a
+   capability and touches no memory. An address is a pointer, {{ block, offset }}:
+   the offset alone would make the starts of any two blocks equal. *)
+
+proc i__cheri_address_get(cap) {
+       r := [get_address](cap);
+       ret := l-nth(r, 0i);
+       return
+};
+
+proc i__cheri_base_get(cap) {
+       a := [get_address](cap);
+       b := [get_base](cap);
+       ret := {{ l-nth(l-nth(a, 0i), 0i), l-nth(b, 0i) }};
+       return
+};
+
+proc i__cheri_length_get(cap) {
+       r := [get_length](cap);
+       ret := "i__number"("uint64", l-nth(r, 0i));
+       return
+};
+
+proc i__cheri_offset_get(cap) {
+       r := [get_offset](cap);
+       ret := "i__number"("uint64", l-nth(r, 0i));
+       return
+};
+
+proc i__cheri_tag_get(cap) {
+       r := [get_tag](cap);
+       ret := "i__value_of_bool"(l-nth(r, 0i));
+       return
+};
+
+proc i__cheri_address_set(cap, addr) {
+       a := [get_address](cap);
+       goto [ l-nth(l-nth(a, 0i), 0i) = l-nth(addr, 0i) ] sam oth;
+  sam: r := [address_set](cap, l-nth(addr, 1i));
+       ret := l-nth(r, 0i);
+       return;
+  oth: fail[address]("an address in another block")
+};
+
+(* Outside the old bounds the tag is cleared, and the program goes on. *)
+proc i__cheri_bounds_set(cap, n) {
+       r := [bounds_set](cap, l-nth(n, 1i));
+       ret := l-nth(r, 0i);
+       return
+};
+
+(* A fat capability has every bound exactly. *)
+proc i__cheri_bounds_set_exact(cap, n) {
+       ret := "i__cheri_bounds_set"(cap, n);
+       return
+};
+
+proc i__cheri_tag_clear(cap) {
+       r := [tag_clear](cap);
+       ret := l-nth(r, 0i);
+       return
+};
+
+(* The permission is numbered as in the programs' own header, cheri_c_test.h: enum perm. *)
+proc i__builtin_cheri_perms_get(cap, k) {
+       p := l-nth({{ "load", "store", "cap_load", "cap_store", "cap_store_local", "global" }}, l-nth(k, 1i));
+       r := [get_perms](cap, p);
+       ret := "i__value_of_bool"(l-nth(r, 0i));
+       return
+};

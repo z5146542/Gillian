@@ -1,0 +1,38 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* calloc gives zeros, realloc keeps what fits and frees the old block, and free of NULL does nothing. *)
+proc main() {
+      x := "calloc"({{ "uint64", 2i }}, {{ "uint64", 4i }});
+      x := "i__unops_cast"(4i, x);
+      v := "i__load"(x, "int32");
+      assert (v = {{ "int32", 0i }});
+      y := "i__binops_add"(x, {{ "int32", 1i }});
+      v := "i__load"(y, "int32");
+      assert (v = {{ "int32", 0i }});
+      u := "i__store"(x, {{ "int32", 5i }});
+      u := "i__store"(y, {{ "int32", 6i }});
+      x := "realloc"(x, {{ "uint64", 16i }});
+      x := "i__unops_cast"(4i, x);
+      y := "i__binops_add"(x, {{ "int32", 1i }});
+      v := "i__load"(x, "int32");
+      assert (v = {{ "int32", 5i }});
+      v := "i__load"(y, "int32");
+      assert (v = {{ "int32", 6i }});
+      v := "i__cheri_length_get"(x);
+      assert (v = {{ "uint64", 16i }});
+      x := "realloc"(x, {{ "uint64", 4i }});
+      v := "i__load"(x, "int32");
+      assert (v = {{ "int32", 5i }});
+      v := "i__cheri_length_get"(x);
+      assert (v = {{ "uint64", 4i }});
+      x := "i__free"(x);
+      v := "i__cheri_tag_get"(x);
+      assert (v = {{ "int32", 0i }});
+      n := [NULL]();
+      x := "realloc"(n, {{ "uint64", 8i }});
+      u := "i__store"(x, {{ "int64", 9i }});
+      x := "i__free"(x);
+      n := "i__free"(n);
+      ret := {{ "int32", 0i }};
+      return
+};

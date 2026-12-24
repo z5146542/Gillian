@@ -1,0 +1,10 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* An address is cast to an integer of four bytes. *)
+proc main() {
+      x := "i__malloc"({{ "uint64", 8i }});
+      a := "i__cheri_address_get"(x);
+      v := "i__unops_cast"("signed int", a);
+      ret := {{ "int32", 0i }};
+      return
+};

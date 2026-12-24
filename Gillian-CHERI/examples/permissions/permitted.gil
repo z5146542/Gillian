@@ -1,0 +1,30 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* Everything that the other programs of this directory are refused, each with what it needs. A load needs no permission to store, nor a store one to load. *)
+proc main() {
+      x := "i__malloc"({{ "uint64", 32i }});
+      x := "i__unops_cast"(4i, x);
+      u := "i__store"(x, {{ "int32", 7i }});
+      y := "i__malloc"({{ "uint64", 32i }});
+      y := "i__unops_cast"(4i, y);
+      r := [perms_clear](x, "store");
+      v := "i__load"(l-nth(r, 0i), "int32");
+      assert (v = {{ "int32", 7i }});
+      r := [perms_clear](y, "load");
+      u := "i__store"(l-nth(r, 0i), {{ "int32", 8i }});
+      u := "i__memcpy"(y, x, {{ "uint64", 32i }});
+      v := "i__load"(y, "int32");
+      assert (v = {{ "int32", 7i }});
+      z := "i__binops_add"(x, {{ "int32", 2i }});
+      z := "i__cheri_bounds_set"(z, {{ "uint64", 8i }});
+      t := "i__cheri_tag_get"(z);
+      assert (t = {{ "int32", 1i }});
+      z := "i__binops_add"(z, {{ "int32", 1i }});
+      u := "i__store"(z, {{ "int32", 9i }});
+      v := "i__load"(z, "int32");
+      assert (v = {{ "int32", 9i }});
+      x := "i__free"(x);
+      y := "i__free"(y);
+      ret := {{ "int32", 0i }};
+      return
+};

@@ -1,0 +1,60 @@
+#internal
+
+proc i__malloc(size) {
+       r := [alloc](l-nth(size, 1i));
+       ret := l-nth(r, 0i);
+       return
+};
+
+(* The answer is the capability with its tag cleared, and the compiler assigns
+   it back to the variable. *)
+proc i__free(cap) {
+       r := [free](cap);
+       ret := l-nth(r, 0i);
+       return
+};
+
+(* The memory's move is of the bytes as they were before it, so it is memmove's.
+   A memcpy between windows that overlap is undefined in C, and is not
+   reported. *)
+proc i__memmove(dst, src, n) {
+       u := [move](dst, src, l-nth(n, 1i));
+       ret := dst;
+       return
+};
+
+proc i__memcpy(dst, src, n) {
+       ret := "i__memmove"(dst, src, n);
+       return
+};
+
+proc calloc(n, size) {
+       len := l-nth(n, 1i) i* l-nth(size, 1i);
+       r := [alloc](len);
+       cap := l-nth(r, 0i);
+       i := 0i;
+  lop: goto [ i i< len ] set fin;
+  set: c := [cap_add](cap, i);
+       u := [store](l-nth(c, 0i), {{ "int", 0i }}, "int8unsigned");
+       i := i i+ 1i;
+       goto lop;
+  fin: ret := cap;
+       return
+};
+
+proc realloc(cap, size) {
+       new := "i__malloc"(size);
+       n := [NULL]();
+       e := "i__binops_cmp_eq"(cap, n);
+       e := "i__bool_of_value"(e);
+       goto [ e ] fin cpy;
+  cpy: l := [get_length](cap);
+       old := l-nth(l, 0i);
+       goto [ old i< l-nth(size, 1i) ] low all;
+  low: u := [move](new, cap, old);
+       goto rel;
+  all: u := [move](new, cap, l-nth(size, 1i));
+  rel: u := "i__free"(cap);
+  fin: ret := new;
+       return
+};

@@ -1,0 +1,38 @@
+#internal
+
+(* Each loop reads through the capability, so a string with no end inside the
+   bounds stops the program with the bounds' error. *)
+
+proc strlen(s) {
+       n := 0i;
+  lop: c := "i__load"(s, "int8");
+       goto [ l-nth(c, 1i) = 0i ] fin nxt;
+  nxt: n := n i+ 1i;
+       s := "i__binops_add"(s, {{ "int64", 1i }});
+       goto lop;
+  fin: ret := "i__number"("uint64", n);
+       return
+};
+
+(* The first two bytes that differ are compared unsigned. *)
+proc strcmp(s1, s2) {
+  lop: c1 := "i__load"(s1, "uint8");
+       c2 := "i__load"(s2, "uint8");
+       goto [ (c1 = c2) and (not (l-nth(c1, 1i) = 0i)) ] nxt fin;
+  nxt: s1 := "i__binops_add"(s1, {{ "int64", 1i }});
+       s2 := "i__binops_add"(s2, {{ "int64", 1i }});
+       goto lop;
+  fin: ret := {{ "int32", l-nth(c1, 1i) i- l-nth(c2, 1i) }};
+       return
+};
+
+proc strcpy(dst, src) {
+       ret := dst;
+  lop: c := "i__load"(src, "int8");
+       u := "i__store"(dst, c);
+       goto [ l-nth(c, 1i) = 0i ] fin nxt;
+  nxt: dst := "i__binops_add"(dst, {{ "int64", 1i }});
+       src := "i__binops_add"(src, {{ "int64", 1i }});
+       goto lop;
+  fin: return
+};

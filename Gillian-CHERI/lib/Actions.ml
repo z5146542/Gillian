@@ -1,0 +1,108 @@
+(** The actions of the capability layers and their names, one definition for the
+    symbolic half ([cheri_states]) and the concrete one ([cheri_concrete]). *)
+
+(** {1 The memory below the checks}
+
+    [CheriActions.v] *)
+
+(** What a move does with the capabilities in its window *)
+type move_tags =
+  | Keep
+  | Clear  (** the source may not load capabilities: every tag is cleared *)
+  | Refuse  (** the destination may not store them: a tag is an error *)
+  | Refuse_local
+      (** the same for a capability that is not global, and no other *)
+[@@deriving eq, show, yojson]
+
+(** A pointer is a pair of a block and an offset. *)
+type block_action =
+  | Load  (** [[pointer; chunk]] *)
+  | Store  (** [[pointer; value; chunk]] *)
+  | Alloc  (** [[size]] *)
+  | Free  (** [[pointer]] *)
+  | Valid  (** [[pointer; weak]] *)
+  | Move of move_tags  (** [[destination; source; size]] *)
+
+(** {1 The checked actions}
+
+    [CheriAuthorise.v] [checked_action], and [free] beside them ([CheriFree.v]
+    [freeing_action]). An address is a capability or NULL. *)
+
+type checked_action =
+  | Checked_load  (** [[address; chunk]] *)
+  | Checked_store  (** [[address; value; chunk]] *)
+  | Checked_alloc  (** [[size]] *)
+  | Checked_move  (** [[destination; source; size]] *)
+
+type freeing_action =
+  | Checked of checked_action
+  | Checked_free  (** [[address]] *)
+
+let freeing =
+  [
+    ("alloc", Checked Checked_alloc);
+    ("load", Checked Checked_load);
+    ("store", Checked Checked_store);
+    ("move", Checked Checked_move);
+    ("free", Checked_free);
+  ]
+
+(** {1 The actions on a capability alone} *)
+
+(** [cap_perm] ([theories/Basics.v]), in the order of a capability's fields *)
+type perm =
+  | CPLoad
+  | CPCapLoad
+  | CPStore
+  | CPCapStore
+  | CPCapStoreLocal
+  | CPGlobal
+
+let perms =
+  [
+    ("load", CPLoad);
+    ("cap_load", CPCapLoad);
+    ("store", CPStore);
+    ("cap_store", CPCapStore);
+    ("cap_store_local", CPCapStoreLocal);
+    ("global", CPGlobal);
+  ]
+
+(** What a program does with a capability that touches no memory
+    ([CheriOperations]) *)
+type operation =
+  | Null  (** [[]]: NULL *)
+  | Get_address  (** [[c]]: the cursor, a pointer *)
+  | Get_offset  (** [[c]]: the cursor less the base *)
+  | Get_base  (** [[c]] *)
+  | Get_length  (** [[c]] *)
+  | Get_tag  (** [[c]] *)
+  | Get_perm  (** [[c; name]] *)
+  | Tag_clear  (** [[c]] *)
+  | Perms_clear  (** [[c; name]] *)
+  | Address_set  (** [[c; offset]] *)
+  | Bounds_set  (** [[c; length]] *)
+  | Add  (** [[c; n]]: the cursor, [n] pointees on *)
+  | Cast  (** [[c; size]]: the pointee's size *)
+
+let operations =
+  [
+    ("NULL", Null);
+    ("get_address", Get_address);
+    ("get_offset", Get_offset);
+    ("get_base", Get_base);
+    ("get_length", Get_length);
+    ("get_tag", Get_tag);
+    ("get_perms", Get_perm);
+    ("tag_clear", Tag_clear);
+    ("perms_clear", Perms_clear);
+    ("address_set", Address_set);
+    ("bounds_set", Bounds_set);
+    ("cap_add", Add);
+    ("cap_cast", Cast);
+  ]
+
+(** {1 Names} *)
+
+let named table name = List.assoc_opt name table
+let name_in table a = fst (List.find (fun (_, a') -> a = a') table)
