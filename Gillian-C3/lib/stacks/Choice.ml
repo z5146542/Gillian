@@ -57,7 +57,7 @@ let stack_for mode genv : stack * string =
   if not (Gillian.Utils.Exec_mode.is_biabduction_exec mode) then
     (CompCert, "outside bi-abduction")
   else if !full_stack then (CompCert, "--full-stack")
-  else if !Config.allocated_functions && has_functions genv then
+  else if !CGEnv.allocated_functions && has_functions genv then
     (CompCert, "--allocated-functions gives each function a block")
   else
     match variables genv with

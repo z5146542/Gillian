@@ -20,7 +20,7 @@ module Patterns = struct
 
   let int_typ, float_typ, single_typ, long_typ =
     let open Expr in
-    let open CConstants.VTypes in
+    let open VTypes in
     let num_typ int_t typ_str x =
       typeof x == type_ ListType
       && list_length x == int 2

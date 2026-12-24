@@ -68,7 +68,7 @@ let is_loc_ofs gamma loc ofs =
 
 let of_gil_expr_almost_concrete ?(gamma = Type_env.init ()) gexpr =
   let open Expr in
-  let open CConstants.VTypes in
+  let open VTypes in
   match gexpr with
   | Lit Undefined -> Some (SUndefined, [])
   | EList [ ALoc loc; offset ] | EList [ Lit (Loc loc); offset ] ->
@@ -120,7 +120,7 @@ let of_gil_expr_exn
 
 let to_gil_expr gexpr =
   let open Expr in
-  let open CConstants.VTypes in
+  let open VTypes in
   match gexpr with
   | SUndefined -> (Lit Undefined, [])
   | Sptr (loc_name, offset) ->

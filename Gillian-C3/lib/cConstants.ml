@@ -208,12 +208,7 @@ module UnOp_Functions = struct
   let singleoflong = "i__unop_singleoflong"
 end
 
-module VTypes = struct
-  let int_type = "int"
-  let long_type = "long"
-  let single_type = "single"
-  let float_type = "float"
-end
+module VTypes = VTypes
 
 module Prefix = struct
   let gvar = "gvar__"
@@ -229,7 +224,7 @@ module Prefix = struct
   let default_lab = "default"
   let switch_lab = "switch"
   let case_lab = "case"
-  let loc = "$l" (* This should rather be imported from Gillian directly *)
+  let loc = Cse_concrete.ShapedMemory.Map.key_prefix
   let internal_preds = "i__"
   let generated_preds = "p__"
   let lloc = "#loc"

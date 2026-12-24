@@ -5,6 +5,9 @@ module Combinators = Gillian.Combinators
 let init_data = ref Global_env.empty
 let set_init_data d = init_data := d
 
+(** [--allocated-functions]: a function of the program has a block *)
+let allocated_functions = ref false
+
 module EnvAg = struct
   include Combinators.Agreement
 

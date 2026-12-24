@@ -32,7 +32,6 @@ module DR = Delayed_result
 module SS = Gillian.Utils.Containers.SS
 module Subst = Gillian.Symbolic.Subst
 module Recovery_tactic = Gillian.General.Recovery_tactic
-module VTypes = CConstants.VTypes
 module Fix = Gillian.Combinators.Fix
 
 module Make_unsealed (N : Sigs.NODE) = struct

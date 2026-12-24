@@ -466,7 +466,7 @@ struct
 
   let empty () =
     let m = Map.empty () in
-    if not !Config.allocated_functions then m
+    if not !CGEnv.allocated_functions then m
     else
       String_map.fold
         (fun loc def acc ->

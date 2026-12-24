@@ -233,7 +233,7 @@ module Map = struct
   type t = { blocks : Free.t SMap.t; next : int }
 
   let empty = { blocks = SMap.empty; next = 1 }
-  let key_prefix = CConstants.Prefix.loc
+  let key_prefix = "$l"
 
   let key_index k =
     let lp = String.length key_prefix in
