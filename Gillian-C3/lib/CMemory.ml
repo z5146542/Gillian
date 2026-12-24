@@ -20,7 +20,7 @@
 
 open Gillian.Concrete
 module Literal = Gillian.Gil_syntax.Literal
-module SM = Cse_concrete.ShapedMemory
+module SM = Cse_concrete.PointerMemory.ShapedMemory
 module NC = Cse_concrete.NodeConfig
 module V = Cse_concrete.Val
 

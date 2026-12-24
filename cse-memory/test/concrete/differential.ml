@@ -9,6 +9,7 @@
    usage: differential.exe SEQUENCES EXPECTED *)
 
 open Cse_memory.Cse_concrete
+open PointerMemory
 module ST = ShapedTree
 module SM = ShapedMemory
 module CN = CompactNode
