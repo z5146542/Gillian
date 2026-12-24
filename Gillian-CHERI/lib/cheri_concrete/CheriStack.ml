@@ -25,6 +25,9 @@ module Below = struct
         match CheriMove.move_step tags mu vs with
         | Some answer -> answer
         | None -> SM.undefined "CheriStack.move")
+    | Drop -> act SM.drop_perm
+
+  let alloc_global mu loc size = SM.Map.alloc_global loc size mu
 end
 
 module Stack = struct
@@ -44,4 +47,12 @@ module Stack = struct
     | Checked_free, _ -> fail "Type"
 
   let step mu a vs = run tagged mu mu (program a vs)
+
+  (** What sets up a global, past the layers *)
+  let set_up mu (a : Actions.set_up_action) (vs : Cse_concrete.Val.t list) =
+    match (a, vs) with
+    | Alloc_global, [ VLoc l; VInt n ] -> Below.alloc_global mu l n
+    | Lower_level, [ VLoc l; VInt q ] ->
+        Below.step mu Drop [ VPtr (l, Z.zero); VNat q ]
+    | _ -> Fmt.failwith "CheriStack: a wrong call to set up a global"
 end

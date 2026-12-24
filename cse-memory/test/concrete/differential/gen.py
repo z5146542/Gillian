@@ -15,10 +15,11 @@ bot_theories/ShapedMemory.vo), in this directory:
 
 With --capabilities, the sample is of the whole capability stack
 (bot_theories/Stacks/Cheri/CheriMemory16.v, [step]): calls of the checked
-actions through capabilities, moves of windows that cut capabilities, and
-permissions dropped. Gillian-CHERI/test/differential holds seed 20261224, 150
-sequences. Rocq prints each result by the functions of the preamble, as the
-port does (Gillian-CHERI/test/differential.ml). To regenerate them, build
+actions through capabilities, moves of windows that cut capabilities,
+permissions dropped, and the permission level of a block lowered.
+Gillian-CHERI/test/differential holds seed 20261224, 150 sequences. Rocq
+prints each result by the functions of the preamble, as the port does
+(Gillian-CHERI/test/differential.ml). To regenerate them, build
 bot_theories/Stacks/Cheri/CheriMemory16.vo and proceed as above, with the
 option, and with the commit of that checkout as the last argument of expect.
 
@@ -207,7 +208,7 @@ def capability_sequence():
         elif r < 0.60:
             ch, _w = rnd.choice(CHUNKS)
             acts.append(("load", [through(b, anywhere(b), "0"), ("str", ch)]))
-        elif r < 0.97:
+        elif r < 0.94:
             s = block()
             n = rnd.choice([0, 1, 4, 8, 12, 15, 16, 16, 16, 17, 20, 24, 28, 32, 32, 40, 48])
             to, of = max(1, sizes[b - 1] - n + 1), max(1, sizes[s - 1] - n + 1)
@@ -220,6 +221,8 @@ def capability_sequence():
             # which of the four moves the permissions choose
             src, dst = rnd.choices([("", ""), ("1", ""), ("", "3"), ("", "4")], [8, 3, 5, 5])[0]
             acts.append(("move", [through(b, do, "2", dst), through(s, so, "0", src), ("int", n)]))
+        elif r < 0.97:
+            acts.append(("drop", [("ptr", b, 0), ("nat", rnd.randrange(0, 5))]))
         else:
             v = ("int", 0) if some(0.2) else through(b, 4 if some(0.1) else 0, "")
             acts.append(("free", [v]))
@@ -284,6 +287,7 @@ Definition load : mem_action_t := memact_basic act_lookup.
 Definition store : mem_action_t := memact_basic act_mutate.
 Definition free : mem_action_t := memact_basic act_free.
 Definition move : mem_action_t := memact_move.
+Definition drop : mem_action_t := memact_drop_perm.
 
 Definition all (ss : list string) : string := String.concat "" ss.
 Definition listed (ss : list string) : string := all ["["; String.concat "; " ss; "]"].

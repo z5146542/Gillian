@@ -11,7 +11,9 @@
 
    The symbolic half runs the same calls. Its answers are compared with the
    concrete half's, those of a load of every byte at the end among them; the two
-   trees may be cut in other places.
+   trees may be cut in other places. Every sequence runs on the stack with the
+   blocks' permission level, and one that lowers no level on the stack without
+   it too. The program fails if those are less than a third of the sample.
 
    usage: differential.exe SEQUENCES EXPECTED *)
 
@@ -21,6 +23,7 @@ open Cse_concrete.Val
 open Conc.CheriMemory
 module T = ShapedTree
 module Stack = Conc.CheriStack.Stack
+module Below = Conc.CheriStack.Below
 
 (* {1 Reading the calls} *)
 
@@ -49,18 +52,21 @@ let argument token =
   match String.split_on_char ':' token with
   | [ "int"; i ] -> VInt (z i)
   | [ "str"; s ] -> VString s
+  | [ "nat"; n ] -> VNat (z n)
+  | [ "ptr"; b; o ] -> VPtr (loc b, z o)
   | [ "undef" ] -> VUndef
   | [ "cap"; b; o; base; n; lacks ] -> VCap (capability b o base n lacks)
   | [ "frag"; i; b; o; base; n; lacks ] ->
       VList [ VInt (z i); VCap (capability b o base n lacks) ]
   | _ -> Fmt.failwith "differential: the argument %s" token
 
-let action : string -> Actions.freeing_action = function
-  | "alloc" -> Checked Checked_alloc
-  | "load" -> Checked Checked_load
-  | "store" -> Checked Checked_store
-  | "move" -> Checked Checked_move
-  | "free" -> Checked_free
+let action : string -> Both.act = function
+  | "alloc" -> Layer (Checked Checked_alloc)
+  | "load" -> Layer (Checked Checked_load)
+  | "store" -> Layer (Checked Checked_store)
+  | "move" -> Layer (Checked Checked_move)
+  | "free" -> Layer Checked_free
+  | "drop" -> Below Drop
   | a -> Fmt.failwith "differential: the action %s" a
 
 let calls line =
@@ -171,6 +177,12 @@ let answer (co : coutcome) outs =
   | Cout_miss -> "miss ")
   ^ listed (List.map value outs)
 
+let step mu (a : Both.act) args =
+  match a with
+  | Layer a -> Stack.step mu a args
+  | Tagged a -> Stack.tagged mu a args
+  | Below a -> Below.step mu a args
+
 let run_all calls =
   let line mu acc =
     let entry b = entry (ShapedMemory.Map.get_entry (loc b) mu) in
@@ -179,7 +191,7 @@ let run_all calls =
   let rec from mu acc = function
     | [] -> line mu acc
     | (a, args) :: rest -> (
-        match Stack.step mu a args with
+        match step mu a args with
         | co, mu, outs -> from mu (answer co outs :: acc) rest
         | exception ShapedMemory.Undefined_step _ -> line mu ("undefined" :: acc)
         )
@@ -188,32 +200,43 @@ let run_all calls =
 
 (* {1 The symbolic half} *)
 
-let on_both name st (a, args) =
-  let act = Both.Layer a in
-  match Both.conc_step st act args with
-  | exception ShapedMemory.Undefined_step _ -> st
-  | _, answer -> Both.run name st act args answer
+module Symbolic (B : Both.BELOW) = struct
+  module Halves = Both.Halves (B)
 
-(* A load of each byte of the block [b], if it is there *)
-let bytes b (st : Both.state) =
-  match ShapedMemory.Map.get_entry (loc b) st.conc with
-  | SL (_, (_, Some bound)) ->
-      let whole = Conc.CheriAuthorise.new_cap b Z.zero bound in
-      List.init (Z.to_int bound) (fun i ->
-          let c = Conc.CapValue.set_addr (Z.of_int i) whole in
-          (Actions.Checked Checked_load, [ VCap c; VString "int8unsigned" ]))
-  | _ -> []
+  let on_both name st (act, args) =
+    match Halves.conc_step st act args with
+    | exception ShapedMemory.Undefined_step _ -> st
+    | _, answer -> Halves.run name st act args answer
 
-let run_symbolic name calls =
-  let calls =
-    List.map (fun (a, args) -> (a, List.map (Both.on_blocks number) args)) calls
-  in
-  let all what st = List.fold_left (on_both (name ^ what)) st in
-  let st = all ", a call" Both.empty calls in
-  ignore
-    (List.fold_left
-       (fun st b -> all (", a byte of " ^ b) st (bytes b st))
-       st [ "1"; "2"; "3" ])
+  (* A load of each byte of the block [b], if it is there *)
+  let bytes b (st : Halves.state) =
+    match ShapedMemory.Map.get_entry (loc b) st.conc with
+    | SL (_, (_, Some bound)) ->
+        let whole = Conc.CheriAuthorise.new_cap b Z.zero bound in
+        List.init (Z.to_int bound) (fun i ->
+            let c = Conc.CapValue.set_addr (Z.of_int i) whole in
+            ( Both.Layer (Checked Checked_load),
+              [ VCap c; VString "int8unsigned" ] ))
+    | _ -> []
+
+  let run name calls =
+    let calls =
+      List.map
+        (fun (a, args) -> (a, List.map (Both.on_blocks number) args))
+        calls
+    in
+    let all what st = List.fold_left (on_both (name ^ what)) st in
+    let st = all ", a call" Halves.empty calls in
+    ignore
+      (List.fold_left
+         (fun st b -> all (", a byte of " ^ b) st (bytes b st))
+         st [ "1"; "2"; "3" ])
+end
+
+module With_level = Symbolic (Both.With_level)
+module No_level = Symbolic (Both.No_level)
+
+let lowers_level = List.exists (fun (a, _) -> a = Both.Below Drop)
 
 (* {1 The comparison} *)
 
@@ -228,7 +251,7 @@ let () =
     Fmt.pr "FAIL %d sequences, %d expected results@." (List.length sequences)
       (List.length expected);
     exit 1);
-  let steps = ref 0 and failures = ref 0 in
+  let steps = ref 0 and failures = ref 0 and without = ref 0 in
   List.iteri
     (fun i (sequence, expected) ->
       let calls = calls sequence in
@@ -238,9 +261,16 @@ let () =
         incr failures;
         Fmt.pr "FAIL sequence %d@.  %s@.  rocq:  %s@.  ocaml: %s@." (i + 1)
           sequence expected actual);
-      run_symbolic (Fmt.str "sequence %d" (i + 1)) calls)
+      let name = Fmt.str "sequence %d" (i + 1) in
+      With_level.run (name ^ ", with the level") calls;
+      if not (lowers_level calls) then (
+        incr without;
+        No_level.run (name ^ ", without the level") calls))
     (List.combine sequences expected);
   Fmt.pr "%d sequences, %d steps, %d differences from Rocq@."
     (List.length sequences) !steps !failures;
+  Fmt.pr "%d of them run without the level too@." !without;
+  Both.check "a third of the sample runs without the level"
+    (3 * !without >= List.length sequences);
   Both.finish "both halves";
   if !failures > 0 then exit 1

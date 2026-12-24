@@ -1,0 +1,15 @@
+#begin_init_data
+[{"loc": "$loc_n", "kind": "var", "name": "n"}]
+#end_init_data
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+(* int n = 5; free(&n); *)
+proc main() {
+      n := "i__global_make"($loc_n, {{ "uint64", 4i }});
+      u := "i__store"(n, {{ "int32", 5i }});
+      u := "i__global_finish"($loc_n);
+      n := "i__global"($loc_n, {{ "uint64", 4i }}, false);
+      u := "i__free"(n);
+      ret := {{ "int32", 0i }};
+      return
+};

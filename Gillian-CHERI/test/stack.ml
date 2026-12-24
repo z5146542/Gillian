@@ -3,19 +3,22 @@
    both halves. A block is named by the order of its allocation, and a call after
    an error runs from the memory that the error left.
 
+   Each script runs on both symbolic stacks, the one with the blocks' permission
+   level and the one without it, and has the same answers. One that lowers a
+   level runs on the first alone.
+
    Left out, with the reason:
-   - [global_variable], [global_constant]: they lower the level of a block, and
-     the memory here has no level that a program can lower;
    - [bit_out_of_place]: in tags.ml, with the block's own checks;
    - [a_run_of_the_stack], [one_function], [kept_is_held], [forged_is_not_held],
      [shifted_in_cleared], [global_let_in], [fifteen_let_in], [not_let_in],
      [two_broken_unheld], [one_over_alone], [half_moved_unheld],
      [freed_unheld]: they are about the relation, or say of a state what no
      answer tells. Their scripts run here as far as answers go;
-   - CheriStackChecks.v [no_level_no_step], [no_level_gives_up], [modes], and
-     CheriSymbolicBlockChecks.v [exact_gives_up]: the action that lowers a level
-     is no action of this instance, and the others say which modes a stack of
-     the Rocq has, or what the block does in one that is both. *)
+   - CheriStackChecks.v [no_level_no_step]: the concrete half always has the
+     level;
+   - CheriStackChecks.v [modes], and CheriSymbolicBlockChecks.v
+     [exact_gives_up]: they say which modes a stack of the Rocq has, and what
+     the block does in one that is both. *)
 
 open Cse_concrete.Val
 open Both
@@ -53,7 +56,13 @@ let un c = VCap (untag c)
 let lacks = clear_perm
 let two32 = [ alloc 32 (is (VCap c1)); alloc 32 (is (VCap c2)) ]
 let three32 = two32 @ [ alloc 32 (is (VCap c3)) ]
-let plays name script = ignore (play name empty script : state)
+
+let plays_level name script =
+  ignore (Level.play (name ^ ", with the level") Level.empty script)
+
+let plays name script =
+  ignore (play name empty script : state);
+  plays_level name script
 
 (* [c2] is kept at the start of the first block *)
 let kept = three32 @ [ store (VCap c1) (VCap c2) "cap16" done_ ]
@@ -484,21 +493,185 @@ let () =
       alloc 32 (is (VCap c1));
       free (ca 1 c1) (error "logical");
       free (ca 0 c1) (is (un c1));
-    ];
-  plays "heap_variable"
-    [
-      alloc 32 (is (VCap c1));
-      store (ca 4 c1) (int 7) "int32" done_;
-      store (ca 8 c1) (int 8) "int32" done_;
-      free (VCap c1) (is (un c1));
-      load (ca 4 c1) "int32" (after_free "1");
     ]
+
+(* {1 A global object} *)
+
+(* what the code before main does, but for the level *)
+let variable =
+  [ alloc 32 (is (VCap c1)); store (ca 4 c1) (int 7) "int32" done_ ]
+
+let lower b level r = (Below Drop, [ VPtr (b, Z.zero); VNat (z level) ], r)
+let below_level b why = at_block b [ VString why ]
+
+let () =
+  plays_level "global_variable"
+    (variable
+    @ [
+        lower "1" 2 done_;
+        store (ca 8 c1) (int 8) "int32" done_;
+        load (ca 4 c1) "int32" (is (int 7));
+        load (ca 8 c1) "int32" (is (int 8));
+        free (VCap c1) (below_level "1" "free err: perm");
+        load (ca 4 c1) "int32" (is (int 7));
+      ]);
+  (* with its level left as it is, the block is freed *)
+  plays "heap_variable"
+    (variable
+    @ [
+        store (ca 8 c1) (int 8) "int32" done_;
+        free (VCap c1) (is (un c1));
+        load (ca 4 c1) "int32" (after_free "1");
+      ]);
+  let constant = lacks CPStore c1 in
+  plays_level "global_constant"
+    (variable
+    @ [
+        lower "1" 2 done_;
+        load (ca 4 constant) "int32" (is (int 7));
+        store (ca 4 constant) (int 8) "int32" (error "PermitStoreViolation");
+        free (VCap constant) (below_level "1" "free err: perm");
+        load (ca 4 constant) "int32" (is (int 7));
+      ]);
+  (* a level is lowered once, and a capability in the object goes through *)
+  plays_level "global_twice"
+    (variable
+    @ [
+        store (ca 16 c1) (VCap c1) "cap16" done_;
+        lower "1" 2 done_;
+        lower "1" 2
+          (at_block "1" [ VString "free sub: err"; VString "perm: too low" ]);
+        load (ca 16 c1) "cap16" (is (VCap c1));
+      ]);
+  (* the level answers before the refusal of a move's destination does *)
+  let into_level level r =
+    plays_level
+      (Fmt.str "a refused move into a block at level %d" level)
+      (two32
+      @ [
+          store (VCap c1) (VCap c2) "cap16" done_;
+          lower "2" level done_;
+          move (VCap (lacks CPCapStore c2)) (VCap c1) 16 r;
+        ])
+  in
+  into_level 2 (refused "2" 0 16 "PermitStoreCapViolation");
+  into_level 1
+    (Failed_below [ VString "move: store"; VLoc "2"; VNat Z.zero; VNat (z 16) ])
+
+(* The two actions that set a global up, called as the runtime calls them. A
+   block of zeros at a named location answers as one from [alloc] with a zero
+   stored in each byte. *)
+let () =
+  let open Gil_syntax in
+  let module S = Symb.CheriStack in
+  let loc = Expr.Lit (Loc (key "1")) in
+  let concrete mem name args =
+    Cheri_gil_lib.CMemory.execute_action name mem args
+  in
+  let symbolic pc symb name args =
+    let a = Option.get (Level.Symb_stack.action_from_str name) in
+    Monadic.Delayed.resolve ~curr_pc:pc
+      (Level.Symb_stack.execute_action a symb args)
+  in
+  let made n =
+    let conc =
+      match
+        concrete Level.empty.conc "allocglobal" [ Loc (key "1"); Int (z n) ]
+      with
+      | Ok (mem, []) -> mem
+      | _ -> Fmt.failwith "allocglobal, concrete"
+    in
+    match
+      symbolic Level.empty.pc Level.empty.symb "allocglobal" [ loc; Expr.int n ]
+    with
+    | [ b ] -> (
+        match Monadic.Branch.value b with
+        | Ok (symb, []) ->
+            { Level.conc; symb; pc = Monadic.Branch.pc b; locs = [ loc ] }
+        | _ -> Fmt.failwith "allocglobal, symbolic")
+    | _ -> Fmt.failwith "allocglobal: more than one path"
+  in
+  let reads =
+    let zero = is (int 0) in
+    List.concat_map
+      (fun (ch, width) ->
+        List.init (33 - width) (fun o -> load (ca o c1) ch zero))
+      [ (u8, 1); (i8, 1); ("int16signed", 2); ("int32", 4); ("int64", 8) ]
+    @ [ load (ca 0 c1) "cap16" zero; load (ca 16 c1) "cap16" zero ]
+  in
+  let global = made 32 in
+  ignore (Level.play "zeros, of a global" global reads);
+  plays "zeros, stored"
+    (alloc 32 (is (VCap c1))
+     :: List.init 32 (fun o -> store (ca o c1) (int 0) u8 done_)
+    @ reads);
+  let none = VCap (new_cap "1" 0) in
+  let uses =
+    [
+      load none u8 (error "LengthViolation");
+      load none "cap16" (error "LengthViolation");
+      move none none 0 done_;
+      lower "1" 2 done_;
+      free none (below_level "1" "free err: perm");
+    ]
+  in
+  ignore (Level.play "no bytes, of a global" (made 0) uses);
+  plays_level "no bytes, allocated" (alloc 0 (is none) :: uses);
+  (* and it is the block that [alloc] makes ([cmm_init_int_zero],
+     [BlockTree.v]) *)
+  let entry conc = Conc.CheriMemory.ShapedMemory.Map.get_entry (key "1") conc in
+  let allocated, _ =
+    Level.conc_step Level.empty (Layer (Checked Checked_alloc)) [ VInt Z.zero ]
+  in
+  check "no bytes, the same block" (entry (made 0).conc = entry allocated);
+  let fails r = r <> [] && List.for_all Result.is_error r in
+  let values bs = List.map Monadic.Branch.value bs in
+  check "a held location, concrete"
+    (Result.is_error
+       (concrete global.conc "allocglobal" [ Loc (key "1"); Int (z 8) ]));
+  check "a held location, symbolic"
+    (fails
+       (values
+          (symbolic global.pc global.symb "allocglobal" [ loc; Expr.int 8 ])));
+  check "the level by the runtime's call, concrete"
+    (match concrete global.conc "dropperm" [ Loc (key "1"); Int (z 2) ] with
+    | Ok (mem, []) ->
+        fst
+          (Level.conc_step global (Below Drop)
+             [ VPtr ("1", Z.zero); VNat (z 2) ])
+        = mem
+    | _ -> false);
+  check "the level by the runtime's call, symbolic"
+    (match
+       values (symbolic global.pc global.symb "dropperm" [ loc; Expr.int 2 ])
+     with
+    | [ Ok (symb, []) ] ->
+        fails (values (symbolic global.pc symb "dropperm" [ loc; Expr.int 2 ]))
+    | _ -> false);
+  (* [no_level_gives_up], and for a block at a location the same *)
+  List.iter
+    (fun (name, args) ->
+      let a = Option.get (S.No_level.action_from_str name) in
+      check
+        (name ^ ", without the level")
+        (match
+           values
+             (Monadic.Delayed.resolve ~curr_pc:(pc_of [])
+                (S.No_level.execute_action a (S.No_level.empty ()) args))
+         with
+        | [ Error (Abort why) ] ->
+            why = "a global object, and the init data names none"
+        | _ -> false))
+    [ ("allocglobal", [ loc; Expr.int 8 ]); ("dropperm", [ loc; Expr.int 2 ]) ]
 
 (* {1 A block held in part} *)
 
 let () =
-  let from name st script = ignore (play name st script : state) in
-  from "held_in_part" half
+  let from name script =
+    ignore (play name half script : state);
+    ignore (Level.play (name ^ ", with the level") Level.half script)
+  in
+  from "held_in_part"
     [
       load (ca 8 c1) "int32" undef;
       load (ca 16 c1) "int32" Missed;
@@ -541,9 +714,9 @@ let () =
       VNat (z 16);
       VNat (z 32);
     ];
-  from "held_whole"
-    (play "held_whole 0" empty [ alloc 32 (is (VCap c1)) ])
+  plays "held_whole"
     [
+      alloc 32 (is (VCap c1));
       load (ca 8 c1) "int32" undef;
       load (ca 16 c1) "int32" undef;
       load (ca 16 c1) "cap16" undef;

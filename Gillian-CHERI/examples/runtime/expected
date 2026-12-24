@@ -14,6 +14,11 @@ divide_narrow          both  operator
 division_errors        wpst  undefined_behaviour
 division_forks         wpst  ok, with a path dropped
 division_signs         wpst  ok
+global_constant_stored both  PermitStoreViolation
+global_freed           both  level
+global_input           wpst  ok
+global_unnamed         wpst  unnamed_global
+globals                both  ok
 integers               both  ok
 mask_address           both  operator
 mask_address_high      both  operator

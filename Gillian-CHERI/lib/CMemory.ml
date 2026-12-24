@@ -42,6 +42,17 @@ let number chunk : Cse_concrete.Val.t -> Literal.t = function
         [ String (if String.equal chunk "int64" then "long" else "int"); Int i ]
   | v -> Operations.of_memory v
 
+(** What sets up a global is given a location and a bare integer, and answers
+    nothing. *)
+let set_up name mem action args : action_ret =
+  let value : Literal.t -> Cse_concrete.Val.t = function
+    | Loc l -> VLoc l
+    | l -> Operations.size_to_memory l
+  in
+  Stack.set_up mem action (List.map value args)
+  |> Answer.of_step ~cap name
+  |> Result.map (fun (mem, _) -> (mem, []))
+
 let execute_action name mem (args : vt list) : action_ret =
   let run = run name mem in
   match (Actions.(named freeing) name, args) with
@@ -49,9 +60,10 @@ let execute_action name mem (args : vt list) : action_ret =
     when not (String.equal chunk "cap") -> run a args ~answer:(number chunk)
   | Some a, _ -> run a args ~answer:Operations.of_memory
   | None, _ -> (
-      match Actions.(named operations) name with
-      | None -> Fmt.failwith "Action not found: %s" name
-      | Some op -> (
+      match Actions.(named set_up name, named operations name) with
+      | Some a, _ -> set_up name mem a args
+      | None, None -> Fmt.failwith "Action not found: %s" name
+      | None, Some op -> (
           match Operations.execute op args with
           | Ok outs -> Ok (mem, outs)
           | Error err ->

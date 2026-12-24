@@ -1,14 +1,14 @@
-(** The capability layers as a state model ([CheriStack.v], [Cheri_Layers]): the
-    checks ([CheriAuthorise], [CheriFree]) over the tags ([CheriTags]), in the
-    place of the actions of the memory below, whose names they take. The state
-    and the resources are the memory's. *)
+(** The capability stacks ([CheriStack.v]), as state models. *)
 
 open Gil_syntax
 open Monadic
 module DR = Delayed_result
 module Recovery_tactic = Gillian.General.Recovery_tactic
 
-module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
+(** [Cheri_Layers]: the checks ([CheriAuthorise], [CheriFree]) over the tags
+    ([CheriTags]), in the place of the actions of the memory below, whose names
+    they take. The state and the resources are the memory's. *)
+module Make (M : Stacks.Choice.MEMORY) = struct
   include M
 
   (** The memory's actions, found by name *)
@@ -44,6 +44,7 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
           let tags = Expr.string Actions.(name_in moves tags) in
           act "move" s
             (block_and_offset dst @ block_and_offset src @ [ n; tags ])
+      | Drop, [ ptr; level ] -> act "dropperm" s [ Expr.list_nth ptr 0; level ]
       | _ -> Fmt.failwith "CheriStack: a wrong call to the memory below"
   end
 
@@ -55,6 +56,7 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
       validity by [free] alone. *)
   type action =
     | Layer of Actions.freeing_action
+    | Set_up of Actions.set_up_action
     | No_validity
     | Operation of Actions.operation
 
@@ -75,6 +77,8 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
       (Layer (Checked Checked_store), [ "address"; "value"; "chunk" ], []);
       (Layer (Checked Checked_move), [ "destination"; "source"; "size" ], []);
       (Layer Checked_free, [ "address" ], [ "capability" ]);
+      (Set_up Alloc_global, [ "location"; "size" ], []);
+      (Set_up Lower_level, [ "location"; "level" ], []);
     ]
 
   let action_from_str = function
@@ -82,13 +86,17 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
     | name -> (
         match Actions.(named freeing) name with
         | Some a -> Some (Layer a)
-        | None ->
-            Option.map
-              (fun op -> Operation op)
-              (Actions.(named operations) name))
+        | None -> (
+            match Actions.(named set_up) name with
+            | Some a -> Some (Set_up a)
+            | None ->
+                Option.map
+                  (fun op -> Operation op)
+                  (Actions.(named operations) name)))
 
   let action_to_str = function
     | Layer a -> Actions.(name_in freeing) a
+    | Set_up a -> Actions.(name_in set_up) a
     | No_validity -> "validpointer"
     | Operation op -> Actions.(name_in operations) op
 
@@ -126,9 +134,19 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
         let* args = crossed args in
         step a s args
 
+  (** Past the layers *)
+  let set_up (a : Actions.set_up_action) s args =
+    CheriActions.lift_below
+      (match (a, args) with
+      | Alloc_global, [ _; _ ] -> Below.act "allocglobal" s args
+      | Lower_level, [ loc; level ] ->
+          Below.run Drop s [ Expr.EList [ loc; Expr.zero_i ]; level ]
+      | _ -> Fmt.failwith "CheriStack: a wrong call to set up a global")
+
   let execute_action (a : action) s args =
     match a with
     | Layer a -> step_crossed a s args
+    | Set_up a -> set_up a s args
     | No_validity -> DR.error (CheriActions.Abort "no validity query")
     | Operation op ->
         DR.map (CheriOperations.execute op args) (fun outs -> (s, outs))
@@ -147,4 +165,21 @@ module Make (M : Gillian.Combinators.MyMonadicSMemory.S) = struct
   let get_recovery_tactic s : err_t -> Expr.t Recovery_tactic.t = function
     | Below e -> M.get_recovery_tactic s e
     | Refused _ | Abort _ -> Recovery_tactic.none
+end
+
+(** [Cheri_Level_Stack_F]: the stack of a program with a global object *)
+module Level = Make (CheriMemory.Level.Memory)
+
+(** [Cheri_Stack_F]: the stack of a program without one. An action that sets one
+    up has no step here, and the path is given up ([no_level_gives_up],
+    [CheriStackChecks.v]). *)
+module No_level = struct
+  include Make (CheriMemory.No_level.Memory)
+
+  let execute_action (a : action) s args =
+    match a with
+    | Set_up _ ->
+        DR.error
+          (CheriActions.Abort "a global object, and the init data names none")
+    | _ -> execute_action a s args
 end

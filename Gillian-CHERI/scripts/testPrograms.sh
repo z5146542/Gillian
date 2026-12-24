@@ -43,7 +43,10 @@ errors() {
       grep -oE '(CheriMove\.Refused|"move: store";[^]]*) "PermitStore(Local)?CapViolation"' |
       sed -E 's/.*"(.*)"$/\1/'
     grep -qE 'use after free|Use_after_free' <<<"$1" && echo use_after_free
-    grep -qE 'not covered|Not_covered' <<<"$1" && echo not_covered
+    grep -qE 'free err: perm|Free_too_low' <<<"$1" && echo level
+    grep -q 'the init data names none' <<<"$1" && echo unnamed_global
+    grep -v 'the init data names none' <<<"$1" |
+      grep -qE 'not covered|Not_covered' && echo not_covered
     grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
   } | sort -u | paste -sd ' ' -
 }

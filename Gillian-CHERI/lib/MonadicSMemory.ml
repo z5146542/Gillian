@@ -1,18 +1,29 @@
-(** The instance's symbolic memory: the capability layers ([CheriStack]) over
-    the memory of the capability's block ([CheriMemory]), as a Gillian state
+(** The instance's symbolic memory: the capability stack with the blocks'
+    permission level, or the one without it ([CheriStack]), as a Gillian state
     model. *)
 
-module Memory = Cheri_states.CheriMemory.Memory
+module Memory =
+  Stacks.Choice.Make
+    (Cheri_states.CheriStack.Level)
+    (Cheri_states.CheriStack.No_level)
 
 module Init_data = struct
   type t = Global_env.t [@@deriving yojson]
 
-  let init = CGEnv.set_init_data
+  let names_global =
+    String_map.exists (fun _ -> function
+      | Global_env.GlobVar _ -> true
+      | Global_env.FunDef _ -> false)
+
+  (** The level is kept, in every mode, for a program whose init data names a
+      global object, a string literal among them. In any other no level is ever
+      lowered. *)
+  let init genv =
+    CGEnv.set_init_data genv;
+    Stacks.Choice.current := if names_global genv then Level else No_level
 end
 
-include
-  Gillian.Combinators.MyMonadicSMemory.Make
-    (Cheri_states.CheriStack.Make (Memory)) (Init_data)
+include Gillian.Combinators.MyMonadicSMemory.Make (Memory) (Init_data)
 
 (** The engine asks for the constraint that made a memory error, only to print a
     model of it when an [assert] or an invariant fails. The memory names none.

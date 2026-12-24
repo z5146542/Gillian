@@ -82,3 +82,30 @@ proc i__trap() {
 proc abort() {
        fail[abort]("the program called abort")
 };
+
+(* A global object is a block at a location of its own, and the init data of the
+   file names it. Before main the compiler makes the block, which holds zeros,
+   stores the initial value through the answer, and finishes it. *)
+proc i__global_make(loc, size) {
+       size := "i__operand"(size);
+       u := [allocglobal](loc, l-nth(size, 1i));
+       ret := "i__global"(loc, size, false);
+       return
+};
+
+(* The block's permission level, 3 for one from i__malloc, is lowered to 2 here
+   and nowhere else, a constant's too: i__free of the object is an error. *)
+proc i__global_finish(loc) {
+       u := [dropperm](loc, 2i);
+       ret := undefined;
+       return
+};
+
+(* The capability by which the program has the object: tagged, of the whole
+   block, and with every permission, but a constant's has none to store. It is
+   written here as CheriOperations.ml has it, and asks nothing of the memory, so
+   it may be stored before its block is made. *)
+proc i__global(loc, size, constant) {
+       ret := {{ loc, 0i, 0i, l-nth(size, 1i), true, true, not constant, not constant, not constant, true, true, 1i }};
+       return
+};

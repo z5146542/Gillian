@@ -23,7 +23,8 @@ memory   {{ tag, {{ block, offset }}, base, length,
 
     Each action computes the rule of one operator of the Rocq's expressions
     ([theories/Basics.v]): [Op1CapField], [Op1CapUntag], [Op1CapClearPerm],
-    [Op2CapSetAddr], [Op2CapSetBounds]. No GIL text builds a capability. *)
+    [Op2CapSetAddr], [Op2CapSetBounds]. No GIL text builds a capability but
+    [i__global] ([runtime/stdlib_cap256.gil]), a global object's. *)
 
 open Gil_syntax
 open Monadic

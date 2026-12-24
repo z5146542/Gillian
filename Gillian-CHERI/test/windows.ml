@@ -490,7 +490,7 @@ let () =
   in
   let refused = function
     | Error e ->
-        violation_in (Block.show_err_t e) = Some "PermitStoreCapViolation"
+        mentions (Block.show_err_t e) "PermitStoreCapViolation"
         && Block.classify e = Cse_states.Sigs.Error
     | Ok _ -> false
   in

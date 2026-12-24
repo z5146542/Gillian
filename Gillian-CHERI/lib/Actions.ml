@@ -31,6 +31,7 @@ type block_action =
   | Free  (** [[pointer]] *)
   | Valid  (** [[pointer; weak]] *)
   | Move of move_tags  (** [[destination; source; size]] *)
+  | Drop  (** [[pointer; level]], where a block has a permission level *)
 
 (** {1 The checked actions}
 
@@ -55,6 +56,20 @@ let freeing =
     ("move", Checked Checked_move);
     ("free", Checked_free);
   ]
+
+(** {1 Global objects} *)
+
+(** What the code that sets up a program's globals calls. It has no capability
+    and passes the checks and the tags as it is. *)
+type set_up_action =
+  | Alloc_global
+      (** [[location; size]]: a block of zeros at the location. The Rocq has no
+          such action: its [alloc] may take any place that is not held
+          ([ShapedStack.v], [step_at_spec]), and zeros are stores after it. *)
+  | Lower_level
+      (** [[location; level]]: [memact_drop_perm], the block's level *)
+
+let set_up = [ ("allocglobal", Alloc_global); ("dropperm", Lower_level) ]
 
 (** {1 The actions on a capability alone} *)
 
