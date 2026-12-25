@@ -1,0 +1,12 @@
+import "logic_cap.gil";
+
+(* A cell that is stated to hold p as the program holds it, a list of 12 elements.
+   The memory's form of it is #m. *)
+spec holds_itself(p)
+  [[ (p == #p) * i__whole(#p, #m, #l, 16i) * <single>(#l, 0i, "cap16"; #p) ]]
+  [[ (ret == 0i) ]]
+  normal
+proc holds_itself(p) {
+  ret := 0i;
+  return
+};

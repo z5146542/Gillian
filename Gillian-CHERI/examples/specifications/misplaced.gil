@@ -1,0 +1,38 @@
+import "logic_cap.gil";
+
+(* Preconditions that hold nowhere, with postconditions that no run meets. Nothing
+   is checked, and that the engine answers that all succeeded says nothing of the
+   procedures. *)
+
+(* A tag that is on, at 4 *)
+spec whole(x)
+  [[ (x == #l) * types(#l: Obj) * <single>(#l, 4i, "cap16"; #c) * i__held(#c, #a, 4i) ]]
+  [[ (ret == 1i) ]]
+  normal
+proc whole(x) {
+  ret := 0i;
+  return
+};
+
+(* One in an array, after an integer *)
+spec array(x)
+  [[ (x == #l) * types(#l: Obj) * i__held(#c, #a, 4i) *
+     <array>(#l, 4i, 2i, "cap16"; {{ 0i, #c }}) ]]
+  [[ (ret == 1i) ]]
+  normal
+proc array(x) {
+  ret := 0i;
+  return
+};
+
+(* An array element that is no capability: the list of a byte's index and its
+   capability *)
+spec byte(x)
+  [[ (x == #l) * types(#l: Obj) * i__held(#c, #a, 4i) *
+     <array>(#l, 0i, 1i, "cap16"; {{ {{ 0i, #c }} }}) ]]
+  [[ (ret == 1i) ]]
+  normal
+proc byte(x) {
+  ret := 0i;
+  return
+};

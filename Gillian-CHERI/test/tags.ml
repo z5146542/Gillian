@@ -384,6 +384,193 @@ let () =
   check "capability_condition, at 4, on" (Bool.equal (at 4 tag) false);
   check "capability_condition, at 4, off" (at 4 (not tag))
 
+(* A capability in memory with another value for its field [k], and with its last
+   field gone *)
+let with_field k v = function
+  | Expr.EList fields ->
+      Expr.EList (List.mapi (fun j f -> if j = k then v else f) fields)
+  | e -> e
+
+let without_last = function
+  | Expr.EList fields -> Expr.EList (List.filteri (fun j _ -> j < 9) fields)
+  | e -> e
+
+(* An array of capabilities in a precondition. The Rocq has no closed run of one,
+   so the parts are read off two definitions: [elem_srel] (FragmentSingle.v) says
+   what an element at the capability's chunk is, a capability, an integer or
+   undefined, and [value_placed] (CheriPlaced.v) where it may be. *)
+let () =
+  let open Expr.Infix in
+  let loc = Expr.Lit (Loc (key "9")) in
+  let produce p args st =
+    Symb_stack.produce (Option.get (Symb_stack.pred_from_str p)) st (loc :: args)
+  in
+  let under types facts d =
+    Delayed.resolve ~curr_pc:(typed types facts fresh).pc d
+  in
+  let produced o count xs =
+    produce "array" [ o; count; name "cap16"; xs ] empty.symb
+  in
+  let array ?(types = []) ?(facts = []) o count xs =
+    under types facts (produced o count xs)
+  in
+  let elements o es = array (i o) (i (List.length es)) (Expr.EList es) in
+  let held name o es expected =
+    check name (Bool.equal (some (elements o es) (fun _ -> true)) expected)
+  in
+  let tagged = in_first (VCap c1) and bare = in_first u1 in
+  let undefined = Expr.Lit Undefined in
+  (* the elements, at a place where every tag may be on *)
+  held "elem_srel, a capability" 32 [ tagged ] true;
+  held "elem_srel, an integer" 32 [ i 5 ] true;
+  held "elem_srel, undefined" 32 [ undefined ] true;
+  held "elem_srel, one of each" 32 [ tagged; i 5; undefined; bare ] true;
+  List.iter
+    (fun (what, e) ->
+      held ("elem_srel, no element: " ^ what) 32 [ e ] false;
+      held ("elem_srel, no second element: " ^ what) 32 [ tagged; e ] false;
+      match e with
+      | Expr.EList _ ->
+          let x = lv "#x" in
+          let by_a_fact = array ~facts:[ x == e ] (i 32) (i 1) (EList [ x ]) in
+          check
+            ("elem_srel, no element, by a fact: " ^ what)
+            (List.compare_length_with by_a_fact 0 = 0)
+      | _ -> ())
+    [
+      ("a fragment", in_first (frag 0 c1));
+      ("nine fields", without_last tagged);
+      ("a tag that is a number", with_field 0 (i 1) tagged);
+      ("a cursor that is a number", with_field 1 (i 1) tagged);
+      ("an integer as a single holds it", EList [ name "int"; i 5 ]);
+      ("a string", name "int");
+      ("the empty list", EList []);
+    ];
+  (* the places *)
+  held "value_placed, two tags on, at 32" 32 [ tagged; tagged ] true;
+  held "value_placed, two tags on, at 4" 4 [ tagged; tagged ] false;
+  held "value_placed, the second on, at 4" 4 [ bare; tagged ] false;
+  held "value_placed, the last on, at 4" 4 [ i 5; undefined; tagged ] false;
+  held "value_placed, no tag on, at 4" 4 [ bare; i 5; undefined; bare ] true;
+  let t = lv "#t" and o = lv "#o" in
+  let unknown_tag = with_field 0 t tagged in
+  let says bs fact = some bs (fun b -> entails (Branch.pc b) [ fact ]) in
+  let allows bs fact =
+    List.exists (fun b -> FOSolver.sat ~pc:(Branch.pc b) fact) bs
+  in
+  let types = [ ("#t", Type.BooleanType); ("#o", Type.IntType) ] in
+  let of_tag o = array ~types ~facts:[ i 0 <= o ] o (i 2) in
+  check "value_placed, an unknown tag at 4 is off"
+    (says (of_tag (i 4) (EList [ bare; unknown_tag ])) (not t));
+  let at_32 = of_tag (i 32) (EList [ bare; unknown_tag ]) in
+  check "value_placed, an unknown tag at 32 is on or off"
+    (both_hold (allows at_32 t) (allows at_32 (not t)));
+  let somewhere = of_tag o (EList [ bare; tagged ]) in
+  check "value_placed, a tag on says of the offset"
+    (both_hold
+       (allows somewhere (o == i 48))
+       (Stdlib.not (allows somewhere (o == i 40))));
+  (* What a resource says of an unknown tag has a place in the plan by which the
+     engine matches a specification that names the tag. *)
+  let planned what p args =
+    let bs =
+      under
+        (("#i", Type.IntType) :: types)
+        [ i 0 <= o ]
+        (produce p args empty.symb)
+    in
+    let of_the_tag fact =
+      Gillian.Utils.Containers.SS.mem "#t" (Expr.lvars fact)
+    in
+    let in_a_plan facts =
+      let known = Expr.Set.of_list [ o; t; lv "#i" ] in
+      List.map (fun fact -> Asrt.Pure fact) facts
+      |> Engine.MP.s_init_atoms known
+      |> Result.is_ok
+    in
+    check
+      ("an open tag in a matching plan, " ^ what)
+      (some bs (fun b ->
+           let said = Expr.Set.elements (Branch.pc b).learned in
+           both_hold (List.exists of_the_tag said) (in_a_plan said)))
+  in
+  let byte k = Expr.EList [ k; unknown_tag ] in
+  List.iter
+    (fun (place, o) ->
+      planned ("a cell " ^ place) "single" [ o; name "cap16"; unknown_tag ];
+      planned ("an element " ^ place) "array"
+        [ o; i 2; name "cap16"; EList [ i 5; unknown_tag ] ];
+      planned ("a byte " ^ place) "single" [ o; name u8; byte (i 3) ];
+      planned
+        ("a byte of an unknown index " ^ place)
+        "single"
+        [ o; name u8; byte (lv "#i") ])
+    [ ("at 4", i 4); ("anywhere", o) ];
+  (* An element that the path knows to be a list is asked, whether it is written
+     as one or a fact says so. *)
+  let c = lv "#c" and xs = lv "#xs" in
+  let first = Expr.list_nth xs 0 in
+  let tag = Symb.CapValue.tag in
+  let types = [ ("#t", Type.BooleanType) ] in
+  let known name count xs fact expected =
+    check ("shows_outer, " ^ name)
+      (says (array ~types ~facts:[ fact ] (i 4) (i count) xs) expected)
+  in
+  known "an element equal to a list" 1 (EList [ c ]) (c == unknown_tag) (not t);
+  known "an array equal to a list" 2 xs
+    (xs == EList [ i 5; unknown_tag ])
+    (not t);
+  known "an element of an unknown array" 2 xs (first == unknown_tag) (not t);
+  known "a capability of unknown fields" 2 xs
+    (Symb.CapValue.is_cap first)
+    (not (tag first));
+  check "shows_outer, a list of ten elements is a capability"
+    (says
+       (array ~types
+          ~facts:
+            [
+              Symb.CapValue.has_type first ListType;
+              Expr.list_length first == i 10;
+            ]
+          (i 32) (i 2) xs)
+       (Symb.CapValue.is_cap first));
+  (* One that may be an integer or undefined is not, and it has a path for each
+     kind still. It is told when it is read: a load of its first byte has no path
+     on which a tag is on, and a load of the whole is refused at 4 as
+     misaligned. *)
+  let array = produced (i 4) (i 2) xs in
+  let types = [ ("#xs", Type.ListType) ] in
+  let left = under types [] array in
+  List.iter
+    (fun (kind, fact) ->
+      check ("shows_outer, left to the read: " ^ kind) (allows left fact))
+    [
+      ("undefined", first == undefined);
+      ("an integer", first == i 5);
+      ("a tag that is off", first == bare);
+      ("a tag that is on", first == tagged);
+    ];
+  let read ch =
+    let load st =
+      Symb_stack.Below.run Load st [ EList [ loc; i 4 ]; name ch ]
+    in
+    under types [] (Delayed.bind array load)
+  in
+  let answered b = Result.is_ok (Branch.value b) in
+  let byte = read u8 in
+  let of_kind fact = allows byte fact in
+  check "saction_found, its first byte"
+    (List.for_all Fun.id
+       [
+         List.for_all answered byte;
+         of_kind (first == undefined);
+         of_kind (first == i 5);
+         of_kind (first == bare);
+         Stdlib.not (of_kind (first == tagged));
+       ]);
+  check "capability_misaligned, the whole of it"
+    (some (read "cap16") (fun b -> Stdlib.not (answered b)))
+
 (* What is loaded and what is not told: a byte of unknown value, loaded through
    the layer, has its bit cleared, and is in its place below. *)
 let () =
@@ -510,5 +697,193 @@ let () =
   let ends = ends load_placed pc in
   check "saction_found, a loaded byte"
     (some ends (fun pc -> entails pc [ Symb.CheriPlaced.in_place o x ]))
+
+(* What the memory answers at the capability's chunk is a capability there, so a
+   specification that states it again in an array says nothing false. *)
+let () =
+  let loc = Expr.Lit (Loc (key "9")) in
+  let array v st =
+    Symb_stack.produce
+      (Option.get (Symb_stack.pred_from_str "array"))
+      st
+      [ loc; i 32; i 1; name "cap16"; EList [ v ] ]
+  in
+  let again label ?(o = 0) ?(facts = fun _ -> []) st =
+    let ptr = Expr.EList [ loc_in st.locs "1"; i o ] in
+    let ok b =
+      match Branch.value b with
+      | Ok (_, [ v ]) ->
+          let pc = Branch.pc b in
+          let states =
+            Delayed.resolve ~curr_pc:pc (array v (empty : state).symb)
+          in
+          List.for_all Fun.id
+            [
+              entails pc (Symb.CapValue.is_cap v :: facts v);
+              states <> [];
+              List.for_all
+                (fun b -> FOSolver.sat ~pc:(Branch.pc b) Expr.true_)
+                states;
+            ]
+      | _ -> false
+    in
+    List.iter
+      (fun (layer, act) ->
+        let answers = symb_run st act [ ptr; name "cap16" ] in
+        check
+          (Fmt.str "answered and stated again, %s, %s" label layer)
+          (answers <> [] && List.for_all ok answers))
+      [ ("below", Below Load); ("tagged", Tagged Load) ]
+  in
+  let tag_is on v =
+    [
+      (if on then Symb.CapValue.tag v else Expr.Infix.not (Symb.CapValue.tag v));
+    ]
+  in
+  again "a tag on" ~facts:(tag_is true) holds;
+  again "a tag off" ~facts:(tag_is false)
+    (play "a tag off" fresh [ set 0 u1 "cap16" ]);
+  again "without a permission" (play "less" fresh [ set 0 (VCap c) "cap16" ]);
+  let x = lv "#x" in
+  let ptr = Expr.EList [ loc_in fresh.locs "1"; i 0 ] in
+  let unknown =
+    symb_run
+      (typed [ ("#x", Type.ListType) ] [ Symb.CapValue.is_cap x ] fresh)
+      (Tagged Store)
+      [ ptr; x; name "cap16" ]
+  in
+  check "answered and stated again, any capability" (unknown <> []);
+  List.iter
+    (fun b ->
+      match Branch.value b with
+      | Ok (symb, _) ->
+          again "any capability" { fresh with symb; pc = Branch.pc b }
+      | Error _ -> check "answered and stated again, any capability" false)
+    unknown
+
+(* A capability in the program's form is refused by name in a cell of the
+   memory's, and every other value that does not fit is held as undefined
+   ([UndefinedSingle.v] [encode], [CheriNode.v] [store_undefined]). *)
+let () =
+  let loc = Expr.Lit (Loc (key "9")) in
+  let tagged = in_first (VCap c1) in
+  let program = Symb.CheriOperations.to_program ~size:Expr.one_i tagged in
+  let x = lv "#x" and xs = lv "#xs" and n = lv "#n" in
+  let state ?(types = []) ?(facts = []) pred args =
+    match
+      Delayed.resolve ~curr_pc:(typed types facts fresh).pc
+        (Symb_stack.produce
+           (Option.get (Symb_stack.pred_from_str pred))
+           (empty : state).symb (loc :: args))
+    with
+    | exception Failure why -> Error why
+    | bs ->
+        Ok (List.filter (fun b -> FOSolver.sat ~pc:(Branch.pc b) Expr.true_) bs)
+  in
+  let single ?types ?facts ch v =
+    state ?types ?facts "single" [ i 0; name ch; v ]
+  in
+  let array ?types ?facts ?(count = i 2) ch xs =
+    state ?types ?facts "array" [ i 0; count; name ch; xs ]
+  in
+  let refused label r =
+    check
+      ("the program's form, refused: " ^ label)
+      (match r with
+      | Error why ->
+          mentions why "the program's form" && mentions why "i__whole"
+      | Ok _ -> false)
+  in
+  refused "a cell" (single "cap16" program);
+  refused "NULL" (single "cap16" Symb.CheriOperations.null_program);
+  refused "a cell, by a fact"
+    (single "cap16" x ~facts:Expr.Infix.[ x == program ]);
+  refused "a cell, by its length"
+    (single "cap16" x
+       ~types:[ ("#x", Type.ListType) ]
+       ~facts:Expr.Infix.[ Expr.list_length x == i 12 ]);
+  List.iter
+    (fun (label, xs) -> refused label (array "cap16" (Expr.EList xs)))
+    [
+      ("the first element", [ program; i 0 ]);
+      ("the second element", [ tagged; program ]);
+    ];
+  refused "an element, by a fact"
+    (array "cap16" (EList [ i 0; x ]) ~facts:Expr.Infix.[ x == program ]);
+  refused "an array, by a fact"
+    (array "cap16" xs ~facts:Expr.Infix.[ xs == Expr.EList [ i 0; program ] ]);
+  refused "an array whose count is no literal"
+    (array "cap16"
+       (EList [ i 0; program ])
+       ~count:n
+       ~types:[ ("#n", Type.IntType) ]);
+  let undefined label ch v =
+    let single = Option.get (Symb_stack.pred_from_str "single") in
+    let value b =
+      Delayed.resolve ~curr_pc:(Branch.pc b)
+        (Symb_stack.consume single (Branch.value b) [ loc; i 0; name ch ])
+    in
+    let is_undefined b =
+      match Branch.value b with
+      | Ok (_, [ v ]) -> entails (Branch.pc b) [ Symb.CheriActions.is_undef v ]
+      | _ -> false
+    in
+    check
+      ("held as undefined: " ^ label)
+      (match state "single" [ i 0; name ch; v ] with
+      | Ok bs -> some (List.concat_map value bs) is_undefined
+      | Error _ -> false)
+  in
+  List.iter
+    (fun ch -> undefined ("the program's form at " ^ ch) ch program)
+    [ "int32"; "int64"; u8 ];
+  List.iter
+    (fun (label, ch, v) -> undefined label ch v)
+    [
+      ("the memory's form at int64", "int64", tagged);
+      ( "a C integer at the capability's chunk",
+        "cap16",
+        EList [ name "int32"; i 7 ] );
+      ("a C integer at int32", "int32", EList [ name "int32"; i 7 ]);
+      ("eleven elements", "cap16", EList (List.init 11 (fun _ -> i 0)));
+      ("nine fields", "cap16", without_last tagged);
+      ("a tag that is a number", "cap16", with_field 0 (i 1) tagged);
+      ("a string", "cap16", name "x");
+    ];
+  let accepted label r =
+    check ("not refused: " ^ label)
+      (match r with
+      | Ok (_ :: _) -> true
+      | _ -> false)
+  in
+  accepted "an unknown value" (single "cap16" x);
+  accepted "an unknown list" (single "cap16" x ~types:[ ("#x", Type.ListType) ]);
+  accepted "an unknown element" (array "cap16" (EList [ i 0; x ]));
+  accepted "an unknown array" (array "cap16" xs);
+  accepted "an element that may be the program's form or undefined"
+    (array "cap16"
+       (EList [ i 0; x ])
+       ~facts:Expr.Infix.[ x == Expr.Lit Undefined || x == program ]);
+  List.iter
+    (fun (label, v) ->
+      let facts = Expr.Infix.[ x == v ] in
+      accepted (label ^ ", by a fact") (single "cap16" x ~facts);
+      accepted
+        ("an element that is " ^ label ^ ", by a fact")
+        (array "cap16" (EList [ i 0; x ]) ~facts))
+    [
+      ("an integer", i 5);
+      ("undefined", Expr.Lit Undefined);
+      ("a string", name "x");
+      ("a capability", tagged);
+    ];
+  List.iter
+    (fun (label, ty) ->
+      accepted ("an unknown " ^ label) (single "cap16" x ~types:[ ("#x", ty) ]))
+    [
+      ("integer", Type.IntType);
+      ("undefined value", UndefinedType);
+      ("string", StringType);
+    ]
 
 let () = finish "tags"

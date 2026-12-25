@@ -12,10 +12,11 @@
       has none is the one that keeps tags;
     - a load at the byte chunk learns that the fragment it found is in its place
       ([saction_found]);
-    - a resource [single] learns the same of its value, as a state of the Rocq
-      that holds a tag elsewhere stands for no memory. An array's elements are
-      told when they are read: at the byte chunk by the load above, and at the
-      capability's by the alignment.
+    - a resource learns the same of its value, as a state of the Rocq that holds
+      a tag elsewhere stands for no memory: [single] of its one value, [array]
+      at the capability's chunk of the elements known to be capabilities
+      ([known_elements]). The others are told when they are read: at the byte
+      chunk by the load above, and at the capability's by the alignment.
 
     It is the Rocq's layer in the modes without publication: there the condition
     of the leaves that a store replaces is empty ([overwritten_ox]). *)
@@ -24,6 +25,11 @@ open Gil_syntax
 open Monadic
 open CheriActions
 
+(** That the tag of [c] is off. A specification may give the tag as a variable,
+    and the engine finds no place for the negation of one in the plan by which
+    it matches a specification, so this is an equality. *)
+let untagged c = Expr.Infix.(CapValue.tag c == Expr.false_)
+
 (** What a program over the layer sees of the place of the byte [f] at [ofs]
     ([sfragment_pc]) *)
 let in_place ofs f =
@@ -31,14 +37,41 @@ let in_place ofs f =
   let w = CheriConfig.cap_width and i = CapValue.index f in
   let here =
     Cse_states.ByteArith.fmod_nonneg ofs (Z.of_int w) == i
-    || not (CapValue.tag (CapValue.fragment_cap f))
+    || untagged (CapValue.fragment_cap f)
   in
   Expr.zero_i <= i && i < Expr.int w && here
 
 (** The same of a capability at [ofs] ([scap_pc]) *)
 let cap_in_place ofs c =
   let open Expr.Infix in
-  Cse_states.ByteArith.aligned ofs CheriConfig.cap_chunk || not (CapValue.tag c)
+  Cse_states.ByteArith.aligned ofs CheriConfig.cap_chunk || untagged c
+
+(** What a resource [array] of [count] elements [xs], at [ofs] and the
+    capability's chunk, says of the elements that it states
+    ([CheriNode.stated_elements]) and the path knows to be lists ([known],
+    [shows_outer]). Each is a capability, since no other list is an element
+    there ([FragmentSingle.v] [elem_srel]), and its tag is in its place
+    ([value_placed]). The elements are as many bytes apart as a capability is
+    wide, so [ofs] stands for the place of each ([elem_address]).
+
+    That the path allows a capability is asked before it is learned: under a
+    fact that says otherwise the engine stops with an error of its own at a
+    field that the list does not have.
+
+    Of any other element nothing is said. An integer and undefined have no tag,
+    and one that may be either or a capability would need a path for each. *)
+let known_elements ofs xs count =
+  let open Delayed.Syntax in
+  let of_element e =
+    let* known = CheriNode.known (CapValue.has_type e ListType) in
+    if not known then Delayed.return []
+    else
+      let is_cap = CapValue.is_cap e in
+      let+ allowed = CheriNode.possible is_cap in
+      if allowed then [ is_cap; cap_in_place ofs e ] else [ Expr.false_ ]
+  in
+  let* es = CheriNode.stated_elements count xs in
+  Delayed.map (Delayed.all (List.map of_element es)) List.concat
 
 module Make
     (B : Cse_states.Sigs.STACK_BLOCK with type subtree = CheriTree.tree) :
@@ -107,17 +140,26 @@ module Make
   let consume pred blk ins = lift (B.consume pred blk ins)
 
   let produce pred blk args =
+    let open Delayed.Syntax in
     let go () = B.produce pred blk args in
+    let learn facts x =
+      if List.exists (Expr.equal Expr.false_) facts then Delayed.vanish ()
+      else Delayed.return ~learned:facts x
+    in
     let learning fact () =
-      match fact with
-      | Expr.Lit (Bool false) -> Delayed.vanish ()
-      | _ -> Delayed.bind (Delayed.return ~learned:[ fact ] ()) go
+      let* () = learn [ fact ] () in
+      go ()
     in
     match (B.pred_to_str pred, args) with
     | "single", [ ofs; Expr.Lit (String str); v ] when is_cap_chunk str ->
         if_cap v (learning (cap_in_place ofs v)) ~other:go
     | "single", [ ofs; Expr.Lit (String str); v ] when is_byte str ->
         if_fragment v (learning (in_place ofs v)) ~other:go
+    | "array", [ ofs; count; Expr.Lit (String str); xs ] when is_cap_chunk str
+      ->
+        let* blk = go () in
+        let* facts = known_elements ofs xs count in
+        learn facts blk
     | _ -> go ()
 
   let free_test blk =

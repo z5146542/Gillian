@@ -7,12 +7,17 @@
 # so at least 2; through loads from two blocks, so at least 1 for each; release frees,
 # so 3. accesses_global states the same. The procedures of the other files do none of
 # these on a parameter, and state none.
+#
+# The preconditions of misplaced hold nowhere: nothing is checked, which the ending
+# says.
 # program, mode, ending
 bytes                verify  ok
 bytes_bug            verify  postcondition
 bytes_unknown        verify  not_covered
 capabilities         verify  ok
 capabilities_bug     verify  postcondition
+misplaced            verify  ok, with nothing checked
+program_form         verify  program_form
 accesses             verify  ok
 accesses_bug         verify  postcondition
 accesses_global      verify  ok
