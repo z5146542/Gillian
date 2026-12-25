@@ -102,6 +102,36 @@ Refused, each with its reason:
   without any that it calls;
 - a `spec` of a function that is only declared. It needs an `axiomatic spec`.
 
+## Where objects lie
+
+The start of an object is not known, so its address has no number. What is the same
+wherever the objects lie is answered. Another question stops the run with an error by its
+name:
+
+| error | the question |
+| --- | --- |
+| `address_as_number` | what number an address is, as in a comparison with 4096, a product, or a cast to `int` |
+| `address_order` | the order of two addresses in different objects, or in one object where one is outside or they are signed |
+| `address_equality` | whether two addresses in different objects are equal, or two pointers into different objects of which one is not inside; whether an address outside its object is 0 |
+| `comparison` | the order of two pointers into different objects |
+
+An address here is an integer that comes from a pointer. Three things are taken for
+granted, which C does not promise:
+
+- Every object starts at a multiple of 16. So the address of a `char` array has its four
+  low bits 0, and a capability stored at the start of one is aligned.
+- Two objects do not overlap, so pointers into two of them are unequal where both are
+  inside. A pointer at the end of its object is not inside, since the other may start
+  there. The bounds of the pointer decide, so one at the end of narrower bounds is not
+  inside either, nor one without its tag. An object of no bytes has no inside. C says that
+  two of them are unequal, and here the comparison stops, since the start of one may be the
+  end of another object. A pointer to an object that is gone, such as a copy of a freed
+  pointer, still counts as inside. So it is unequal to one into a new object, which may in
+  fact lie at the same place.
+- Pointers into one object are ordered by their offsets, which wrap at 64 bits. The
+  machine's order is another only if one was moved around the end of the address space:
+  `x + (1ul << 63) > x` is false here.
+
 ## Where things are
 
 - `lib/`: the memory, on the shared package `cse-memory`, and the front end,

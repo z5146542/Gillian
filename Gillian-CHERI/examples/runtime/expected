@@ -53,6 +53,7 @@ calloc                    both  ok
 calloc_twin               both  assert
 calloc_way1               both  LengthViolation
 calloc_way2               both  LengthViolation
+calloc_way3               both  address_equality
 divide_by_zero            both  undefined_behaviour
 division_errors           wpst  undefined_behaviour
 division_forks            wpst  ok, with a path dropped
@@ -75,6 +76,17 @@ or_symbolic               wpst  unsupported
 permissions_address       both  address_as_number
 permissions_mask          both  ok
 permissions_symbolic      wpst  unsupported
+pointer_equality          both  ok
+pointer_equality_twin     both  assert
+pointer_equality_twin2    both  assert
+pointer_equality_way1     both  address_equality
+pointer_equality_way2     both  address_equality
+pointer_equality_way3     both  address_equality
+pointer_equality_way4     both  address_equality
+pointer_equality_way5     both  address_equality
+pointer_equality_way6     both  address_equality
+pointer_equality_way7     both  address_equality
+pointer_equality_way8     both  address_equality
 pointers                  both  ok
 quotient_of_minimum       both  undefined_behaviour
 remainder_of_minimum      both  undefined_behaviour

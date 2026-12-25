@@ -47,9 +47,10 @@ void no_bytes(int n)
   assert(cheri_offset_get(p) == 0);
   assert(cheri_length_get(p) == 0);
   assert(cheri_perms_get(p) == 125);
-  assert(p != q);
 #if WAY == 2
   p[0] = 0;
+#elif WAY == 3 // no byte of either is inside, and the two may lie at one place
+  assert(p != q);
 #endif
   free(p);
   free(q);

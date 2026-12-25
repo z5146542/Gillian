@@ -11,7 +11,7 @@ They are not an evaluation on C programs.
 | directory | programs | what they are | source |
 | --- | --- | --- | --- |
 | `permissions` | 9 | one right of a capability each, and its check | written here |
-| `runtime` | 83 | the procedures of `runtime/` | written here |
+| `runtime` | 95 | the procedures of `runtime/` | written here |
 | `specifications` | 12 | specifications, in GIL, for the mode `verify` | written here |
 | `annotated` | 44 | specifications in the comments of C files, for `verify` | written here |
 | `annotated_refused` | 33 | annotations that the instance refuses, one in each | written here |

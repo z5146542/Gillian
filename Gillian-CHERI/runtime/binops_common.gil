@@ -89,24 +89,48 @@ proc i__binops_cmp_geq(v1, v2) {
        return
 };
 
-(* Two pointers into different blocks are not equal, and that is no error.
-   Neither tags nor validity is looked at. Two addresses in different blocks may be
-   equal: one past the end of an object, or in one that is freed, where another
-   starts. *)
+(* Whether the capability is inside its object, before the end. Its bounds tell, so
+   one at the end of narrowed bounds is not, nor one without its tag. *)
+proc i__cap_inside(cap) {
+       a := "i__cheri_address_get"(cap);
+       goto [ (typeOf l-nth(a, 0i)) = Obj ] obj num;
+  obj: ret := (l-nth(a, 3i) i<= l-nth(a, 1i)) and (l-nth(a, 1i) i< l-nth(a, 4i));
+       return;
+  num: ret := false;
+       return
+};
+
+(* Two pointers into different blocks are not equal if both are inside their
+   objects, as objects do not overlap. One at the end of its object may be where the
+   other starts, and one outside it may be anywhere: that is an error. NULL is equal
+   to itself alone. Within one block neither tags nor bounds are looked at. Two
+   addresses in different blocks may always be equal: an address does not tell
+   whether its object is freed, and another may start there. *)
 proc i__binops_cmp_eq(v1, v2) {
        v1 := "i__operand"(v1);
        v2 := "i__operand"(v2);
        c1 := "i__is_cap"(v1);
        c2 := "i__is_cap"(v2);
        goto [ c1 and c2 ] cap oth;
-  cap: v1 := [get_address](v1);
-       v2 := [get_address](v2);
-       v1 := l-nth(v1, 0i);
-       v2 := l-nth(v2, 0i);
-       goto adr;
-  oth: goto [ c1 or c2 ] bad num;
-  adr: ret := "i__value_of_bool"(v1 = v2);
+  cap: a1 := [get_address](v1);
+       a2 := [get_address](v2);
+       z := [NULL]();
+       z := [get_address](z);
+       a1 := l-nth(a1, 0i);
+       a2 := l-nth(a2, 0i);
+       z := l-nth(z, 0i);
+       goto [ a2 = z ] adr c3;
+  c3:  goto [ l-nth(a1, 0i) = l-nth(a2, 0i) ] adr c4;
+  c4:  goto [ a1 = z ] adr far;
+  adr: ret := "i__value_of_bool"(a1 = a2);
        return;
+  far: b1 := "i__cap_inside"(v1);
+       b2 := "i__cap_inside"(v2);
+       goto [ b1 and b2 ] neq end;
+  neq: ret := "i__value_of_bool"(false);
+       return;
+  end: fail[address_equality]("whether two pointers into different objects are equal, one of them not inside", v1, v2);
+  oth: goto [ c1 or c2 ] bad num;
   num: goto [ (typeOf l-nth(v1, 0i)) = Obj ] fst n1;
   fst: goto [ (typeOf l-nth(v2, 0i)) = Obj ] two zer;
   n1:  goto [ (typeOf l-nth(v2, 0i)) = Obj ] snd nms;
