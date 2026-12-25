@@ -1,8 +1,0 @@
-import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
-
-(* A shift by the width of the left operand's type, which is undefined in C *)
-proc main() {
-      v := "i__binops_leftshift"({{ "int32", 1i }}, {{ "int64", 32i }});
-      ret := {{ "int32", 0i }};
-      return
-};

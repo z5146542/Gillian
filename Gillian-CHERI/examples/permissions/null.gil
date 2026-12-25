@@ -1,9 +1,0 @@
-import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
-
-(* A load from NULL, written as the compiler prints it. *)
-proc main() {
-      x := [NULL]();
-      v := "i__load"(x, "int32");
-      ret := {{ "int32", 0i }};
-      return
-};

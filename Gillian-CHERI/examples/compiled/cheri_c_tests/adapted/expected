@@ -1,7 +1,0 @@
-# Programs of cheri-c-tests with the changes that NAME.reasons explains.
-# program, mode, ending
-null         both  ok
-input        both  PermitStoreViolation
-output       both  ok
-output-load  both  PermitLoadViolation
-array        both  LengthViolation

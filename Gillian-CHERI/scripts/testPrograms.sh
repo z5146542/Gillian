@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# Runs the suites of examples/, one directory each: the instance's own checks, and
-# the programs that a compiler printed, in compiled/. The table "expected" of a
-# directory gives each program's ending: "ok", or the name of the one error that it
-# stops with. A program with no symbolic input runs under exec and under wpst
-# ("both"), and must end alike; one with an input under wpst. A file of
-# specifications runs under verify, and its ending counts only if the run says that
-# it checked each: one whose precondition holds nowhere is not checked, nor is any
-# in a file marked #internal, and the engine still answers that all succeeded. An
-# ending but "ok" is the one of every specification in the file. One that the memory
-# refuses stops the run before any is checked, so it stands in a file of its own.
+# Runs the suites of examples/, one directory each: the instance's own checks, which
+# "OWN" lists below, and the other programs. The table "expected" of a directory gives each
+# program's ending: "ok", or the name of the one error that it stops with. A
+# program with no symbolic input runs under exec and under wpst ("both"), and must
+# end alike; one with an input under wpst.
+#
+# A program is a C file, NAME.c. NAME_twin, NAME_twin2 and NAME_wayN, where they
+# have no file of their own, are NAME.c with -DTWIN, -DTWIN2 and -DWAY=N. A line
+# "options:" of the table gives the compiler's options for its directory: -I, with a
+# path from there, -D and -W. A C file that no program comes from is an error, and so
+# is one that does not compile. Before the runs of a directory, the calls that the
+# compiler printed are compared with the procedures of runtime/.
+#
+# A file of specifications is GIL, NAME.gil. It runs under verify, and its ending
+# counts only if the run says that it checked each: one whose precondition holds
+# nowhere is not checked, nor is any in a file marked #internal, and the engine still
+# answers that all succeeded. An ending but "ok" is the one of every specification in
+# the file. One that the memory refuses stops the run before any is checked, so it
+# stands in a file of its own.
 #
 # A run whose log has the engine's warning that a path was dropped at the
 # branching limit does not count, whatever it answers. Only a program with an
@@ -16,12 +25,11 @@
 # every command, which is gigabytes for a loop over a block. So a table that has
 # a program with an input under "both" is refused.
 #
-# A compiled file is a snapshot, and its calls are compared with the procedures of
-# runtime/ before it runs.
-#
 # usage: Gillian-CHERI/scripts/testPrograms.sh [DIRECTORY...]
-#        A directory with a table is run as a suite of compiled programs, in
-#        place of those of examples/.
+#        A directory with a table is run in place of those of examples/. Nothing is
+#        written to it.
+#        C2GIL=<command> names the compiler, for the script and for the instance; the
+#        default is c2gil, on the PATH.
 #        GILLIAN_CHERI=<command> overrides "dune exec -- gillian-cheri"; it is
 #        run in a directory of its own, where the engine writes its log.
 set -u
@@ -29,6 +37,8 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 CMD=${GILLIAN_CHERI:-dune exec --root $ROOT -- gillian-cheri}
+export C2GIL=${C2GIL:-c2gil}
+command -v "$C2GIL" >/dev/null || { echo "no compiler from C to GIL: $C2GIL"; exit 1; }
 EX="$HERE/examples"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -75,19 +85,20 @@ unchecked() {
   fi
 }
 
-# Runs $1 under the mode $2 and compares its ending with $3. The level of the log
-# is $4.
+# Runs the program $1 of the directory $2 under the mode $3 and compares its ending
+# with $4. The level of the log is $5, and what follows is the file and its options.
 run() {
-  local file=$1 mode=$2 expected=$3 log=$4 out code got debug=()
+  local program=$1 name=${2#"$EX"/}/$1 mode=$3 expected=$4 log=$5 out code got debug=()
+  shift 5
   [ "$mode" = exec ] && debug=(--debug)
   rm -f "$WORK/file.log"
-  out=$(cd "$WORK" && $CMD "$mode" "${debug[@]}" -l "$log" -a "$file" 2>&1)
+  out=$(cd "$WORK" && $CMD "$mode" "${debug[@]}" -l "$log" "$@" 2>&1)
   code=$?
   got=$(errors "$out")
   if [ "$code" = 0 ] && [ -z "$got" ]; then got=ok; fi
   [ "$code" != 0 ] && [ -z "$got" ] && got="exit $code"
   if [ "$mode" = verify ] && { [ "$code" = 0 ] || grep -q '^Verifying ' <<<"$out"; }; then
-    got="$got$(unchecked "$file" "$out")"
+    got="$got$(unchecked "${!#}" "$out")"
     if [ "$code" != 0 ] && grep -q '^Verifying .* Success' <<<"$out"; then
       got="$got, and some hold"
     fi
@@ -95,43 +106,88 @@ run() {
   if grep -qs 'MAX BRANCHING STOP' "$WORK/file.log"; then got="$got, with a path dropped"; fi
   runs=$((runs + 1))
   if [ "$got" = "$expected" ]; then
-    printf '%-44s %-5s %s\n' "${file#"$EX"/}" "$mode" "$got"
+    printf '%-44s %-6s %s\n' "$name" "$mode" "$got"
   else
-    printf '%-44s %-5s %s   EXPECTED %s\n' "${file#"$EX"/}" "$mode" "$got" "$expected"
+    printf '%-44s %-6s %s   EXPECTED %s\n' "$name" "$mode" "$got" "$expected"
     status=1
   fi
 }
 
-# Runs the programs that the table of the directory $1 lists, and refuses a
-# program of the directory that it does not list.
+# Sets "source" to the C file of the program $2 of the directory $1, and "macro" to
+# what it is compiled with.
+source_of() {
+  source=$1/$2.c macro=()
+  [ -f "$source" ] && return
+  case $2 in
+  *_twin) source=$1/${2%_twin}.c macro=(-DTWIN) ;;
+  *_twin2) source=$1/${2%_twin2}.c macro=(-DTWIN2) ;;
+  *_way[0-9]) source=$1/${2%_way?}.c macro=(-DWAY="${2##*_way}") ;;
+  esac
+}
+
+# Runs the programs that the table of the directory $1 lists, and refuses a file of
+# the directory that it does not list.
 suite() {
-  local program mode expected before=$runs
+  local program mode expected file source macro text given used=" " before=$runs
+  local gil=$WORK/gil options=() word last=
   if [ ! -f "$1/expected" ]; then
     echo "${1#"$EX"/}: no table"
     status=1
     return
   fi
+  for word in $(sed -n 's/^options://p' "$1/expected"); do
+    [ "$last" = -I ] && word=$1/$word
+    options+=("$word") last=$word
+  done
+
+  rm -rf "$gil"
+  mkdir "$gil"
   while read -r program mode expected; do
-    case $program in '' | '#'*) continue ;; esac
+    case $program in '' | '#'* | options:) continue ;; esac
+    if [ -f "$1/$program.gil" ]; then
+      used+="$program.gil "
+      continue
+    fi
+    source_of "$1" "$program"
+    used+="$(basename "$source") "
+    if ! "$C2GIL" "$source" "${options[@]}" "${macro[@]}" \
+      >"$gil/$program.gil" 2>"$WORK/errors"; then
+      echo "${1#"$EX"/}/$program: not compiled"
+      cat "$WORK/errors"
+      rm "$gil/$program.gil"
+      status=1
+    fi
+  done <"$1/expected"
+  for file in "$1"/*.c "$1"/*.gil; do
+    [[ ! -f $file || $used == *" $(basename "$file") "* ]] ||
+      { echo "${file#"$EX"/}: not in the table"; status=1; }
+  done
+  calls "$gil"
+
+  while read -r program mode expected; do
+    case $program in '' | '#'* | options:) continue ;; esac
+    if [ -f "$1/$program.gil" ]; then
+      text=$1/$program.gil given=(-a "$1/$program.gil")
+    else
+      text=$gil/$program.gil
+      [ -f "$text" ] || continue
+      source_of "$1" "$program"
+      given=("${options[@]}" "${macro[@]}" "$source")
+    fi
     case $mode in
     both)
-      if grep -q fresh_svar "$1/$program.gil"; then
+      if grep -q fresh_svar "$text"; then
         echo "${1#"$EX"/}/expected: $program has an input, and is for wpst alone"
         status=1
         continue
       fi
-      run "$1/$program.gil" exec "$expected" disabled
-      run "$1/$program.gil" wpst "$expected" disabled
+      run "$program" "$1" exec "$expected" disabled "${given[@]}"
+      run "$program" "$1" wpst "$expected" disabled "${given[@]}"
       ;;
-    wpst | verify) run "$1/$program.gil" "$mode" "$expected" normal ;;
+    wpst | verify) run "$program" "$1" "$mode" "$expected" normal "${given[@]}" ;;
     *) echo "${1#"$EX"/}/expected: no mode $mode"; status=1 ;;
     esac
   done <"$1/expected"
-  for program in "$1"/*.gil; do
-    program=$(basename "$program" .gil)
-    awk -v p="$program" '$1 == p { found = 1 } END { exit !found }' "$1/expected" ||
-      { echo "${1#"$EX"/}/$program: not in the table"; status=1; }
-  done
   echo "${1#"$EX"/}: $((runs - before)) runs"
 }
 
@@ -141,6 +197,7 @@ suite() {
 # too many is dropped, and a procedure that does not exist stops a path only where
 # it is called. A compiler prints a call on one line; one that goes on is refused.
 calls() {
+  compgen -G "$1/*.gil" >/dev/null || return
   LC_ALL=C awk '
     # the number of arguments in s, the text after the opening bracket
     function arguments(s,   i, c, n, depth, quoted, some) {
@@ -183,14 +240,14 @@ calls() {
 if [ $# -gt 0 ]; then
   for directory in "$@"; do
     directory=$(cd "$directory" && pwd) || { status=1; continue; }
-    calls "$directory"
     suite "$directory"
   done
   echo "$runs runs"
   exit $status
 fi
 
-for directory in permissions runtime symbolic specifications; do
+OWN='permissions runtime specifications'
+for directory in $OWN; do
   suite "$EX/$directory"
 done
 checks=$runs
@@ -198,9 +255,8 @@ checks=$runs
 for directory in paper paper_twins inputs earlier_instance \
   cheri_c_tests/as_written cheri_c_tests/adapted \
   undefined_stored undefined_copied; do
-  calls "$EX/compiled/$directory"
-  suite "$EX/compiled/$directory"
+  suite "$EX/$directory"
 done
 
-echo "$checks runs of the instance's checks, $((runs - checks)) of compiled programs"
+echo "$checks runs of the instance's checks, $((runs - checks)) of the other programs"
 exit $status

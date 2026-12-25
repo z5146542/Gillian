@@ -1,30 +1,134 @@
-(** The instance's front end. It reads GIL: a program is given as a [.gil] file,
-    with [-a], and may import the runtime ([runtime/*.gil]). *)
+(** The instance's front end. It reads C: a program is given as a [.c] file, and
+    the compiler [c2gil] translates it to GIL, which calls the procedures of
+    [runtime/*.gil]. The compiler is a program of its own, found on the [PATH];
+    the environment variable [C2GIL] names another. *)
 
 module Exec_mode = Gillian.Utils.Exec_mode
+module Gillian_result = Gillian.Utils.Gillian_result
 module Base = Gillian.Command_line.ParserAndCompiler
-
-module TargetLangOptions = struct
-  type t = unit
-
-  let term = Cmdliner.Term.const ()
-  let apply () = ()
-end
+module Annot = Gillian.Gil_syntax.Annot.Basic
 
 type init_data = Global_env.t
 type tl_ast = unit
 type err = unit
 
-module Annot = Gillian.Gil_syntax.Annot.Basic
-
 let pp_err _ () = ()
 
-let parse_and_compile_files files =
-  Error
-    (Gillian.Utils.Gillian_result.Error.OperationError
-       (Fmt.str "%a: this instance reads GIL. Give a .gil file, with -a"
-          Fmt.(list ~sep:comma string)
-          files))
+module TargetLangOptions = struct
+  open Cmdliner
+
+  type t = {
+    include_dirs : string list;
+    macros : string list;
+    warnings : string list;
+  }
+
+  let term =
+    let docs = Manpage.s_common_options in
+    let docv = "DIR" in
+    let doc =
+      "Add $(docv) to the list of directories used to search for included .h \
+       files."
+    in
+    let include_dirs =
+      Arg.(value & opt_all dir [] & info [ "I" ] ~docs ~doc ~docv)
+    in
+    let docv = "MACRO" in
+    let doc =
+      "Define $(docv), a name or NAME=VALUE, before the program is read."
+    in
+    let macros =
+      Arg.(value & opt_all string [] & info [ "D" ] ~docs ~doc ~docv)
+    in
+    let docv = "WARNING" in
+    let doc =
+      "Pass a warning option on to the compiler, as in -W no-unused-value."
+    in
+    let warnings =
+      Arg.(value & opt_all string [] & info [ "W" ] ~docs ~doc ~docv)
+    in
+    let options include_dirs macros warnings =
+      { include_dirs; macros; warnings }
+    in
+    Term.(const options $ include_dirs $ macros $ warnings)
+
+  (* The compiler's arguments, in the order of its own help. *)
+  let arguments = ref []
+
+  let apply { include_dirs; macros; warnings } =
+    let all name = List.concat_map (fun value -> [ name; value ]) in
+    arguments := all "-I" include_dirs @ all "-D" macros @ all "-W" warnings
+end
+
+let compiler = Option.value (Sys.getenv_opt "C2GIL") ~default:"c2gil"
+
+module Parsing = Gillian.Gil_parsing.Make (Annot)
+module Source_files = Gillian.IncrementalAnalysis.SourceFiles
+
+(** The program that the compiler printed to [gil] for the C file [path]. The
+    source file on record is [gil], which is new at each run: an incremental run
+    analyses the program again, since a header, a macro or the compiler may have
+    changed where [path] has not. *)
+let parse path gil =
+  let open Gillian.Utils.Syntaxes.Result in
+  let* { labeled_prog; init_data } = Parsing.parse_eprog_from_file gil in
+  let+ init_data =
+    Result.map_error
+      (fun msg -> Gillian_result.Error.OperationError msg)
+      (Global_env.of_yojson init_data)
+  in
+  let source_files = Source_files.make () in
+  Source_files.add_source_file source_files ~path:gil;
+  Base.
+    {
+      gil_progs = [ (Filename.chop_extension path ^ ".gil", labeled_prog) ];
+      source_files;
+      tl_ast = ();
+      init_data;
+    }
+
+(** Compiles the C file [path] and parses the result. What the compiler says of
+    a program that it translates goes to standard error, and what it says of one
+    that it does not is the error. *)
+let compile path =
+  let gil = Filename.temp_file "gillian-cheri" ".gil" in
+  let err = Filename.temp_file "gillian-cheri" ".txt" in
+  Fun.protect ~finally:(fun () -> List.iter Sys.remove [ gil; err ])
+  @@ fun () ->
+  let status =
+    Sys.command
+      (Filename.quote_command compiler ~stdout:gil ~stderr:err
+         (!TargetLangOptions.arguments @ [ path ]))
+  in
+  let messages =
+    String.trim (In_channel.with_open_bin err In_channel.input_all)
+  in
+  match status with
+  | 0 ->
+      if messages <> "" then Fmt.epr "%s@." messages;
+      parse path gil
+  | 1 ->
+      Gillian_result.compilation_error
+        (Fmt.str "%s does not translate %s:\n%s" compiler path messages)
+  | 126 | 127 ->
+      Gillian_result.operation_error
+        (Fmt.str
+           "The compiler from C to GIL, %s, cannot be run:\n\
+            %s\n\
+            Install c2gil on the PATH, or name it in the environment variable \
+            C2GIL."
+           compiler messages)
+  | status ->
+      Gillian_result.operation_error
+        (Fmt.str "%s failed on %s, with status %d:\n%s" compiler path status
+           messages)
+
+let parse_and_compile_files = function
+  | [ path ] when Filename.extension path = ".c" -> compile path
+  | [ path ] ->
+      Gillian_result.operation_error
+        (Fmt.str "%s: this instance reads a program in C, a .c file" path)
+  | _ -> Gillian_result.operation_error "This instance reads one C file"
 
 let other_imports = []
 

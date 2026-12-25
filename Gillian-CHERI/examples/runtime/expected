@@ -1,54 +1,42 @@
-# The runtime's own procedures, written for this instance. undefined_stored asserts that
-# a value is undefined, as no C program can; what an operation on such a value does is in
-# compiled/undefined_stored.
+# The runtime's own procedures. The twin of memory_set reads a capability that memset has
+# written over in part, which leaves no value. What an operation on an undefined value
+# does is in undefined_stored.
 # program, mode, ending
-abort                    both  abort
-address_and_one          both  comparison
-allocation               both  ok
-bits                     both  ok
-bits_symbolic            wpst  ok
-byte_compared            both  unsupported
-byte_converted           both  unsupported
-byte_in_string           both  unsupported
-bytes_copied             both  ok
-divide_by_zero           both  undefined_behaviour
-divide_narrow            both  operator
-division_errors          wpst  undefined_behaviour
-division_forks           wpst  ok, with a path dropped
-division_signs           wpst  ok
-global_constant_stored   both  PermitStoreViolation
-global_freed             both  level
-global_input             wpst  ok
-global_unnamed           wpst  unnamed_global
-globals                  both  ok
-integers                 both  ok
-mask_address             both  operator
-mask_address_high        both  operator
-memory_set               both  ok
-narrow_address           both  cast
-operators                both  ok
-operators_symbolic       wpst  ok
-or_address               both  operator
-or_symbolic              wpst  unsupported
-permissions_address      both  operator
-permissions_mask         both  ok
-permissions_symbolic     wpst  unsupported
-pointers                 both  ok
-quotient_of_minimum      both  undefined_behaviour
-remainder_of_minimum     both  undefined_behaviour
-shift_amount             both  undefined_behaviour
-shift_amount_negative    both  undefined_behaviour
-shift_symbolic           wpst  unsupported
-store_address            both  unsupported
-store_address_as_pointer both  type
-store_byte_wider         both  type
-store_integer_as_pointer both  type
-store_pointer_as_integer both  type
-store_wider              both  type
-store_without_type       both  type
-strings                  both  ok
-trap                     both  trap
-undefined_moved          both  ok
-undefined_operand        both  undefined_behaviour
-undefined_size           both  undefined_behaviour
-undefined_stored         both  ok
+abort                  both  abort
+address_and_one        both  comparison
+allocation             both  ok
+bits                   both  ok
+bits_symbolic          wpst  ok
+byte_converted         both  unsupported
+byte_in_string         both  unsupported
+bytes_copied           both  ok
+divide_by_zero         both  undefined_behaviour
+division_errors        wpst  undefined_behaviour
+division_forks         wpst  ok, with a path dropped
+division_signs         wpst  ok
+global_freed           both  level
+global_input           wpst  ok
+globals                both  ok
+integers               both  ok
+mask_address           both  operator
+mask_address_high      both  operator
+memory_set             both  ok
+memory_set_twin        both  undefined_behaviour
+narrow_address         both  cast
+operators              both  ok
+operators_symbolic     wpst  ok
+or_address             both  operator
+or_symbolic            wpst  unsupported
+permissions_address    both  operator
+permissions_mask       both  ok
+permissions_symbolic   wpst  unsupported
+pointers               both  ok
+quotient_of_minimum    both  undefined_behaviour
+remainder_of_minimum   both  undefined_behaviour
+shift_amount           both  undefined_behaviour
+shift_amount_negative  both  undefined_behaviour
+shift_symbolic         wpst  unsupported
+strings                both  ok
+trap                   both  trap
+undefined_moved        both  ok
+undefined_size         both  undefined_behaviour

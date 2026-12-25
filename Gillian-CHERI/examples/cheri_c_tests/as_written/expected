@@ -1,0 +1,9 @@
+# Programs of cheri-c-tests, unchanged. union loads a capability from bytes that
+# hold none.
+# program, mode, ending
+options: -DTEST_CUSTOM_FRAMEWORK -I ../framework -I ../header -I . -W no-#warnings
+capcmp      both  ok
+int64math   both  ok
+uint64math  both  ok
+union       both  Type
+byval_args  both  ok

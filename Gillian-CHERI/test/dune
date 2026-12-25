@@ -13,11 +13,29 @@
   (pps ppx_deriving.std)))
 
 (executables
- (names layers operations payload tags moves windows stack differential)
- (modules layers operations payload tags moves windows stack differential)
+ (names
+  layers
+  operations
+  payload
+  tags
+  moves
+  windows
+  stack
+  differential
+  contract)
+ (modules
+  layers
+  operations
+  payload
+  tags
+  moves
+  windows
+  stack
+  differential
+  contract)
  (flags
   (:standard -open Cse_memory))
- (libraries both cheri_gil_lib cse-memory gillian fmt))
+ (libraries both cheri_gil_lib cse-memory gillian gillian.engine fmt))
 
 (rule
  (alias runtest)
@@ -62,3 +80,8 @@
    %{exe:differential.exe}
    differential/sequences.txt
    differential/expected.txt)))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:contract.exe})))

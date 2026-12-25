@@ -1,0 +1,8 @@
+# Programs of cheri-c-tests with the changes that NAME.reasons explains.
+# program, mode, ending
+options: -DTEST_CUSTOM_FRAMEWORK -I ../framework -I ../header -I . -W no-#warnings
+null         both  ok
+input        both  PermitStoreViolation
+output       both  ok
+output-load  both  PermitLoadViolation
+array        both  LengthViolation

@@ -1,8 +1,0 @@
-import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
-
-(* A divisor of zero. *)
-proc main() {
-      v := "i__binops_div"({{ "uint64", 5i }}, {{ "uint64", 0i }});
-      ret := {{ "int32", 0i }};
-      return
-};

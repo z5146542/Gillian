@@ -1,8 +1,0 @@
-import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
-
-(* The program calls abort. *)
-proc main() {
-      v := "abort"();
-      ret := {{ "int32", 0i }};
-      return
-};

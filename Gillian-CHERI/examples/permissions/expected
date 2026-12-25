@@ -2,8 +2,6 @@
 # program, mode, ending
 permitted               both  ok
 copies                  both  ok
-load                    both  PermitLoadViolation
-store                   both  PermitStoreViolation
 move_source             both  PermitLoadViolation
 move_destination        both  PermitStoreViolation
 store_capability        both  PermitStoreCapViolation
@@ -11,6 +9,3 @@ store_local_capability  both  PermitStoreLocalCapViolation
 copy_capability         both  PermitStoreCapViolation
 copy_local_capability   both  PermitStoreLocalCapViolation
 null                    both  TagViolation
-untagged                both  TagViolation
-narrowed                both  LengthViolation
-misaligned              both  BadAddressViolation

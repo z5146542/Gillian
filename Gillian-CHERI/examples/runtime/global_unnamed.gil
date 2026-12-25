@@ -1,9 +1,0 @@
-import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
-
-(* The file has no init data, so the stack has no permission level. *)
-proc main() {
-      n := "i__global_make"($loc_n, {{ "uint64", 4i }});
-      u := "i__global_finish"($loc_n);
-      ret := {{ "int32", 0i }};
-      return
-};

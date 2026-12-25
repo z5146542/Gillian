@@ -1,9 +1,0 @@
-import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
-
-(* A pointer at a place for an integer. *)
-proc main() {
-      p := "i__malloc"({{ "uint64", 16i }});
-      u := "i__store"(p, p, "uint64");
-      ret := {{ "int32", 0i }};
-      return
-};

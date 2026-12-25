@@ -1,5 +1,0 @@
-# A program with an input, and its twin that has the fault. The input bounds the loop,
-# as in none of the compiled programs; those are in compiled/inputs.
-# program, mode, ending
-buffer_overflow       wpst  ok
-buffer_overflow_bug   wpst  LengthViolation
