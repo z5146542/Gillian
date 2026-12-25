@@ -85,6 +85,8 @@
    (= :version))
   (cse-memory
    (= :version))
+  (cse-annotations
+   (= :version))
   compcert
   printbox-text))
 
@@ -102,6 +104,15 @@
  (synopsis "The CSE block-tree memory, for Gillian instances")
  (depends
   (gillian
+   (= :version))))
+
+(package
+ (name cse-annotations)
+ (synopsis "The language of annotations in C, for Gillian instances")
+ (depends
+  (gillian
+   (= :version))
+  (cse-memory
    (= :version))))
 
 (package

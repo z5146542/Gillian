@@ -1,0 +1,23 @@
+; The language of annotations in a C file, /*@ .. */ and __builtin_annot(".."): its
+; lexer, its grammar and its syntax. An instance says what NULL is and makes the GIL.
+
+(menhir
+ (modules annot_tokens)
+ (flags --only-tokens))
+
+(menhir
+ (modules annot_tokens annot_parser)
+ (merge_into annot_parser)
+ (flags --explain --external-tokens Annot_tokens))
+
+(ocamllex
+ (modules annot_lexer))
+
+(library
+ (name cse_annotations)
+ (public_name cse-annotations)
+ (flags
+  (:standard -open Cse_memory))
+ (libraries gillian cse-memory fmt zarith)
+ (instrumentation
+  (backend landmarks --auto)))

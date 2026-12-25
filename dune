@@ -7,6 +7,7 @@
  Gillian-C3
  Gillian-CHERI
  cse-memory
+ cse-annotations
  transformers
  ppx_sat)
 

@@ -1,6 +1,6 @@
 {
 open Lexing
-open Annot_parser
+open Annot_tokens
 
 exception SyntaxError of string
 

@@ -1,20 +1,14 @@
 (include_subdirs qualified)
 
-(menhir
- (modules annot_parser)
- (flags --explain))
-
-(ocamllex
- (modules annot_lexer))
-
 (library
  (name c3gil_lib)
  (public_name gillian-c3.c3gil_lib)
  (flags
-  (:standard -open Cse_memory))
+  (:standard -open Cse_memory -open Cse_annotations))
  (libraries
   gillian
   cse-memory
+  cse-annotations
   compcert
   printbox-text
   gillian.ppx_sat.runtime

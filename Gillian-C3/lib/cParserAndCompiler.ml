@@ -282,27 +282,7 @@ let get_or_print_and_die = function
       Format.printf "%a\n@?" Driveraux.print_error e;
       exit 1
 
-let parse_annots file =
-  let parse_with_error token lexbuf =
-    try token Annot_lexer.read lexbuf with
-    | Annot_lexer.SyntaxError message ->
-        Fmt.failwith "SYNTAX ERROR in %s, line %i: %s" file
-          lexbuf.Lexing.lex_curr_p.pos_lnum message
-    | Annot_parser.Error ->
-        let curr = lexbuf.Lexing.lex_curr_p in
-        let message =
-          Printf.sprintf "unexpected token : %s at loc (%i, %i)"
-            (Lexing.lexeme lexbuf) curr.pos_lnum
-            (curr.pos_cnum - curr.pos_bol + 1)
-        in
-        failwith ("PARSER ERROR in " ^ file ^ " : " ^ message)
-  in
-  let inx = open_in file in
-  let lexbuf = Lexing.from_channel inx in
-  let () = lexbuf.lex_curr_p <- { lexbuf.lex_curr_p with pos_fname = file } in
-  let wprog = parse_with_error Annot_parser.prog lexbuf in
-  let () = close_in inx in
-  wprog
+module Reader = Annot_reader.Make (Annot_parser)
 
 let mangling_visitor mangled_syms =
   let reserved_names = SS.of_list [ "pred"; "pure" ] in
@@ -396,7 +376,7 @@ let parse_and_compile_file path exec_mode =
       close_out oc
   in
   let mangled_syms = Hashtbl.create small_tbl_size in
-  let annots = parse_annots path in
+  let annots = Reader.of_file path in
   let prog, compilation_data =
     Gilgen.trans_program_with_annots ~exec_mode ~clight_prog:last_clight
       ~filepath:path ~mangled_syms csm annots
