@@ -60,10 +60,13 @@ done
 run "sll_a + sll_b" . sll_a.c sll_b.c
 for c in char_field_range global_points_to float_points_to array_window \
   one_past_end empty_window_ptr null_test null_test_malloced byte_is_a_byte \
-  first_byte store_300_is_44 global_address branch_outs address_moved_twice; do
+  first_byte store_300_is_44 global_address branch_outs address_moved_twice \
+  loop_rounds; do
   run "checks/$c" checks "$c.c"
 done
-refused "checks/address_moved_twice_false" checks address_moved_twice_false.c
+for c in address_moved_twice_false loop_rounds_false; do
+  refused "checks/$c" checks "$c.c"
+done
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
 
 exit $status

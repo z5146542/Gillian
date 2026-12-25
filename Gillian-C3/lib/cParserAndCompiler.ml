@@ -582,7 +582,11 @@ let initialize exec_mode =
   | Gillian.Utils.Exec_mode.BiAbduction ->
       Gillian.Utils.Config.bi_unfold_depth := 2;
       Gillian.Utils.Config.delay_entailment := true
-  | Verification -> Gillian.Utils.Config.delay_entailment := true
+  | Verification ->
+      Gillian.Utils.Config.delay_entailment := true;
+      (* The engine ends a path after this many branches, and [verify] then
+         reports the specification as proved. *)
+      Gillian.Utils.Config.max_branching := max_int
   | _ -> ()
 
 let fail_message _ ~code:_ _ = None

@@ -2,14 +2,14 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds sixteen
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds eighteen
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
 
 runs all of them. It fails if a run fails, or if a run obtains no symbolic test, which is how a
-specification with a false precondition passes vacuously. One program states a false
-specification, and the script fails if it is proved.
+specification with a false precondition passes vacuously. Two programs state a false
+specification, and the script fails if one is proved.
 
 ## How the logic differs from Gillian-C's
 
@@ -53,6 +53,9 @@ specification, and the script fails if it is proved.
 - **`ARRAY`, `ZEROS` and `UNDEFS` of size 0 own nothing.**
 - **Integers wrap**, as in CompCert, so a specification whose arithmetic can overflow states
   the bound under which it holds.
+- **A loop without an invariant is followed to its last round.** Gillian-C ends a path after 100
+  branches and reports the specification as proved. Here `verify` sets no such limit, so it does
+  not end on a loop whose rounds the precondition does not bound: such a loop needs an invariant.
 
 ## Byte order
 
@@ -122,3 +125,5 @@ byte-order conversions defined as the identity.
 | `checks/branch_outs.c` | a predicate folded over an `int16` the specification does not state defined: reading its two bytes as `char`s gives two branches, two undefined bytes and the integer's two bytes, and each branch folds the predicate with its own |
 | `checks/address_moved_twice.c` | a pointer moved by `2^63` twice is where it was: C's pointer arithmetic is modulo `2^64` (`../../FINDINGS.md` §2.28) |
 | `checks/address_moved_twice_false.c` | the same function, stated to find the two pointers different: refused at its postcondition |
+| `checks/loop_rounds.c` | a loop without an invariant, of up to 110 rounds, followed to its last round |
+| `checks/loop_rounds_false.c` | the same function, with a claim that only the rounds after the 105th refute: refused at its postcondition |
