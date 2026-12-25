@@ -185,8 +185,12 @@ proc i__store(cap, v, t) {
   bad: fail[type]("a store of a value that does not have the type of its place", v, t)
 };
 
+(* The tag of a capability, a right of it, and any other Boolean may be a variable, so a
+   branch on one is written as an equation. The engine asks its solver a question with the
+   types of the question's own variables. A fact of the path that is a lone variable
+   reaches the solver without a type, and is an error there. *)
 proc i__value_of_bool(b) {
-       goto [ b ] tru fal;
+       goto [ b = true ] tru fal;
   tru: ret := {{ "int32", 1i }};
        return;
   fal: ret := {{ "int32", 0i }};

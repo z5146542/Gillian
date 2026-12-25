@@ -634,6 +634,30 @@ let () =
   paths "store of an unknown capability, no local store" one ~types:bools store
     (through (clear_perm CPCapStoreLocal c1))
     [ ("ok", not (t && not g)); ("PermitStoreLocalCapViolation", t && not g) ];
+  (* Two unknown permissions that a fact of the path ties to each other. The move
+     asks for the second under what it learned of the first, which goes to the
+     solver with it: see [CheriActions.Fast]. *)
+  let q = lv "#q" and l = lv "#l" in
+  let with_perms c given =
+    match expr_of (loc_in two.locs) (VCap c) with
+    | EList fields ->
+        Expr.EList
+          (List.mapi
+             (fun k e -> Option.value (List.assoc_opt k given) ~default:e)
+             fields)
+    | _ -> assert false
+  in
+  let position f = Symb.CapValue.(position (Perm f)) in
+  paths "move, two unknown permissions in one list" two
+    ~facts:[ l == Expr.EList [ p; q ] ]
+    ~types:[ ("#p", BooleanType); ("#q", BooleanType); ("#l", ListType) ]
+    move
+    [
+      with_perms c2 [ (position CPCapStore, q) ];
+      with_perms c1 [ (position CPLoad, p) ];
+      i 16;
+    ]
+    [ ("ok", p); ("PermitLoadViolation", not p) ];
   paths "load at an unknown chunk" one
     ~types:[ ("#c", StringType) ]
     load

@@ -14,7 +14,7 @@ proc i__cheri_place(cap, n) {
   nul: ret := "i__number"("uint64", n);
        return;
   blk: t := [get_tag](cap);
-       goto [ l-nth(t, 0i) ] tag unt;
+       goto [ l-nth(t, 0i) = true ] tag unt; (* an equation: see i__value_of_bool *)
   tag: b := [get_base](cap);
        b := l-nth(b, 0i);
        l := [get_length](cap);
@@ -116,7 +116,7 @@ proc i__cheri_perms_get(cap) {
   bit: p := l-nth(ps, k);
        k := k i+ 1i;
        r := [get_perms](cap, l-nth(p, 0i));
-       goto [ l-nth(r, 0i) ] has lop;
+       goto [ l-nth(r, 0i) = true ] has lop; (* an equation: see i__value_of_bool *)
   has: m := m i+ l-nth(p, 1i);
        goto lop;
   fin: ret := {{ "uint64", m }};

@@ -4,7 +4,25 @@
 open Gil_syntax
 open Monadic
 module DR = Delayed_result
-module Fast = Cse_states.Fast.Delayed
+
+(** Every branch of this memory. A test may be a field of a capability, its tag
+    or a permission, and that may be a variable. *)
+module Fast = struct
+  (** [test], with an equation for each value in it that stands as a test by
+      itself. The engine asks its solver a question with the types of the
+      question's own variables. A fact of the path that is a lone variable
+      reaches the solver without a type, and is an error there. *)
+  let rec equations (test : Expr.t) : Expr.t =
+    match test with
+    | LVar _ | BinOp (_, LstNth, _) -> Expr.Infix.(test == Expr.true_)
+    | UnOp (Not, e) -> UnOp (Not, equations e)
+    | BinOp (a, ((And | Or | Impl) as op), b) ->
+        BinOp (equations a, op, equations b)
+    | _ -> test
+
+  let branch_on test ~then_ ~else_ =
+    Cse_states.Fast.Delayed.branch_on (equations test) ~then_ ~else_
+end
 
 (** The memory below. *)
 module type BELOW = sig

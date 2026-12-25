@@ -7,7 +7,7 @@ open Monadic
 open CheriTree
 module DR = Delayed_result
 module A = Cse_states.ByteArith
-module Fast = Cse_states.Fast.Delayed
+module Fast = CheriActions.Fast
 open DR.Syntax
 
 let width = CheriConfig.cap_width
