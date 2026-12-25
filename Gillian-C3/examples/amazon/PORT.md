@@ -174,18 +174,18 @@ same edits), predicate definitions included:
 
 ## Measured beside Gillian-C
 
-On 2026-12-23, each run alone on one machine: the `default` target's command, which verifies the
+On 2026-12-25, each run alone on one machine: the `default` target's command, which verifies the
 ten files in one process, with the binary called directly; Gillian-C on its own
 `examples/amazon/`, with its own flags. Wall-clock time of the whole command and peak resident
 memory.
 
 | | `gillian-c` | `gillian-c3` |
 | --- | --- | --- |
-| the whole suite | 231 s, 1.46 GB | 513 s, 2.53 GB |
-| of which compilation, before the first specification | 9.0 s | 11.3 s |
+| the whole suite | 231 s, 1.46 GB | 528 s, 2.52 GB |
+| of which compilation, before the first specification | 8.5 s | 11.3 s |
 
 The pair was run twice that day, each tool right after the other: Gillian-C took 231 s and
-233 s, Gillian-C3 513 s and 515 s, with the same peak memory.
+229 s, Gillian-C3 528 s and 526 s, with the same peak memory.
 
 Per procedure, in the table's two runs: the time from the line that starts each of its
 specifications to the line that ends it, summed over its specifications. So each is the tool's
@@ -194,8 +194,8 @@ many paths on both tools.
 
 | procedure | paths | `gillian-c` | `gillian-c3` |
 | --- | --- | --- | --- |
-| `aws_cryptosdk_hdr_parse` | 214 | 155.5 s | 368.6 s |
-| `aws_cryptosdk_enc_ctx_deserialize` | 22 | 34.4 s | 65.2 s |
-| `parse_edk` | 22 | 19.9 s | 44.0 s |
-| `aws_cryptosdk_hdr_clear` | 18 | 7.1 s | 18.3 s |
-| the other procedures and the lemmas | | 4.7 s | 5.1 s |
+| `aws_cryptosdk_hdr_parse` | 214 | 155.6 s | 370.9 s |
+| `aws_cryptosdk_enc_ctx_deserialize` | 22 | 35.0 s | 65.2 s |
+| `parse_edk` | 22 | 19.5 s | 44.0 s |
+| `aws_cryptosdk_hdr_clear` | 18 | 7.0 s | 30.8 s |
+| the other procedures and the lemmas | | 4.9 s | 5.8 s |
