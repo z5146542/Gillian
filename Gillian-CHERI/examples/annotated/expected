@@ -8,11 +8,22 @@
 # unsigned_negative claims what no unsigned value can be, and the engine stops at the claim.
 #
 # untranslated: the function next has an assembler statement, and an axiomatic specification.
+#
+# calloc asks the same of the body of calloc, under both, and of its specification.
 # program, mode, ending
 arrays             verify  ok
 arrays_twin        verify  postcondition in raw second
 asks               verify  ok
 asks_twin          verify  postcondition in usable
+calloc             both    ok
+calloc             verify  ok
+calloc_twin        both    assert
+calloc_twin        verify  assert in bytes
+calloc_way1        both    LengthViolation
+calloc_way1        verify  LengthViolation in bytes
+calloc_way2        both    LengthViolation
+calloc_way2        verify  LengthViolation in no_bytes
+calloc_unbounded   verify  precondition
 cells              verify  ok
 cells_twin         verify  postcondition in store
 copy               verify  ok
@@ -51,3 +62,5 @@ untranslated       verify  ok, trusting next
 untranslated_twin  verify  postcondition, trusting next
 widths             verify  ok
 widths_twin        verify  postcondition
+zeros              verify  ok
+zeros_twin         verify  postcondition in fields last make one pointers second

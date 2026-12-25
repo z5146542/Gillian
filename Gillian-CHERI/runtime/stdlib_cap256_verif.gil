@@ -1,0 +1,16 @@
+(* What verify takes in the place of a body of stdlib_cap256.gil, on trust. The front end
+   imports this file for verify alone, beside logic_cap.gil.
+
+   calloc gives what malloc does, a block of n * size bytes, and they are zero. Its body
+   writes one byte after the other, a loop that does not end for an unknown size. A
+   product of 2^63 or more is outside the specification. With no byte in the block, no
+   content is owned. *)
+axiomatic spec calloc(n, size)
+  [[ (n == {{ "uint64", #n }}) * (size == {{ "uint64", #size }}) *
+     (0i i<=# #n) * (0i i<=# #size) *
+     ((#n i* #size) i<# 9223372036854775808i) ]]
+  [[ i__pointer(ret, #m) * i__malloced(#m, #l, #len) * (#len == (#n i* #size)) *
+     (#len == 0i);
+     i__pointer(ret, #m) * i__malloced(#m, #l, #len) * (#len == (#n i* #size)) *
+     (0i i<# #len) * <zeros>(#l, 0i, #len;) ]]
+  normal

@@ -32,4 +32,3 @@ unknown_name            verify  refused: the specification of f: y has no meanin
 unknown_structure       verify  refused: the specification of f: the program has no struct s
 unsigned_array          verify  refused: the specification of f: an array of uint32 is not covered: the memory's number for an element may be another than C's
 untranslated            verify  refused: the specification of f: the compiler does not translate the function
-zeros                   verify  refused: the specification of f: ZEROS is not covered: nothing that a function does here gives one; an ARRAY can hold zeros

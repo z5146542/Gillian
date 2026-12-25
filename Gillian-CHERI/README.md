@@ -55,7 +55,8 @@ names of the functions and the globals, and `lib/gil_logic_gen.ml` writes the GI
 | `p -m> T` | `p` is what `malloc` gives for a `T`: the whole block, which can be freed |
 | `x -g> T` | the global variable `x` |
 | `ARRAY(p, T, n, xs)` | the rights of `p -> T`, for `n` elements, whose content is the list of numbers `xs`. `ints_in(xs, low, high)` beside it says that no element is undefined |
-| `UNDEFS(p, n)`, `MALLOCED(p, n)` | the same rights for `n` bytes that are undefined; and that `p` is what `malloc` gives for `n` bytes |
+| `UNDEFS(p, n)`, `ZEROS(p, n)` | the same rights for `n` bytes that are undefined, or zero as `calloc` gives them |
+| `MALLOCED(p, n)` | `p` is what `malloc` gives for `n` bytes |
 | `PERM(p, k)` | the permission level of the whole block of `p`, which no capability carries: at least 1 to load, 2 to store, 3 to free |
 | `p p+ n` | `p`, with its address moved by `n` bytes and all else as it is |
 | `NULL`, `ptr(0, 0)` | the null pointer |
@@ -70,8 +71,24 @@ Some of it needs care:
 - An `ensures` does not name a parameter, whose value may have changed. A logical variable
   names the one before the call: `x == #x`.
 - `verify` follows a loop without an invariant round by round, to the last one. It does not
-  end if the `requires` sets no limit on the rounds. `calloc` and `memset` write byte by
-  byte, so a function that calls one with an unknown length cannot be proved.
+  end if the `requires` sets no limit on the rounds. `memset` writes byte by byte, so a
+  function that calls it with an unknown length cannot be proved.
+- `verify` takes `calloc(n, size)` on trust, for any size: it gives a new block of
+  `n * size` bytes, and they are zero. Its code, which `exec` and `wpst` run, is tested
+  against that and not proved. The caller must know that `n * size` is below 2^63, or the
+  call is refused.
+- `calloc` makes the padding of a structure zero, and `p -> T` and `p -m> T` say that it is
+  undefined. So a structure with padding that comes from `calloc` is neither, nor can a
+  function that asks for one take it. What can be claimed is
+  `MALLOCED(p, n) * ZEROS(p, n)`, with `n` the size of `T`: its fields then read as 0 and
+  `NULL`.
+- An `ensures` that contradicts itself stops the run with "Postcondition of f seems
+  invalid". Often one variable stands for two things, as in
+  `(#p -> struct s { #x }) * (ret == int(#x))`: there `#x` is the whole value of the field,
+  `int(..)` included, and then the number in it.
+- The range in `ints_in` is known of an element that a function reads only if the list is
+  written out, as `[#a, #b]`. Otherwise a claim on that number can fail, and in an array of
+  unknown length `ret == int(#r)` does, since it states the range of the type.
 - As in Gillian-C, `verify` does not tell a leak. Nor does it always tell that a `requires`
   can never hold, one with `p -> int(#n)` twice for example: the function is then not
   checked, and all that shows it is that no line "Verifying" names it.
@@ -82,8 +99,6 @@ Refused, each with its reason:
 - a structure that is passed or returned by value; unions, bit-fields, and structures whose
   layout the compiler does not give;
 - arrays of pointers, of structures, and of unsigned integers of 4 or 8 bytes;
-- `ZEROS`, which nothing that a function does here gives, `calloc` included. An `ARRAY` can
-  hold zeros;
 - a string literal and an annotation in a body: that of a function with a `spec`, or of one
   without any that it calls;
 - a `spec` of a function that is only declared. It needs an `axiomatic spec`.
