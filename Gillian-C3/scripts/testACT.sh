@@ -16,7 +16,7 @@
 #
 # usage: Gillian-C3/scripts/testACT.sh [--all] [--cuts | --full-stack]
 #        --all also runs bst.c at --bi-unroll 2, which takes about 4 s and
-#        54 MB; the other runs take about 21 s together.
+#        54 MB; the other runs take about 26 s together.
 #        --cuts runs with the three flags that cut cases in bi-abduction and
 #        checks examples/act/expected-cuts.txt.
 #        --full-stack runs every program on the stack with permission levels,
@@ -104,7 +104,7 @@ run() {
 
 for unroll in 1 2; do
   for prog in table/g.c table/l.c table/s.c table/ll.c table/h.c table/f.c \
-    table/m.c table/d2.c stacks/no_global.c stacks/global.c \
+    table/m.c table/d2.c table/link.c stacks/no_global.c stacks/global.c \
     stacks/string_literal.c stacks/frees.c stacks/moves.c sll.c dll.c priQ.c \
     kvmap.c sort.c bst.c; do
     if [ "$prog" = bst.c ] && [ "$unroll" = 2 ] && [ "$all" = 0 ]; then

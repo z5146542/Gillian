@@ -86,6 +86,23 @@ struct
           (wrap state (Val.to_expr s) ~m:(arg m) ~h:(arg h) ~k:(arg k))
     | _ -> failwith "EXTERN_wrap expects four arguments"
 
+  (** [EXTERN_wrap_offset(s)]: a moved pointer's offset, [s] modulo 2^64 in
+      [\[0, 2^64)], for [s + 2^64 >= 0]. With [--assume-no-wrap] in bi-abduction
+      ([Cuts.no_wrap]), a value that can lie in the range is taken to, as where
+      it crosses the memory's boundary ([CseMemory.wrap]). *)
+  let execute_wrap_offset _prog state cs i x v_args _j =
+    match v_args with
+    | [ s ] ->
+        let s = Val.to_expr s and m = pow2 64 in
+        let state =
+          if Cse_states.Cuts.(active no_wrap) then
+            let inside = Expr.Infix.(Expr.zero_i <= s && s < Expr.int_z m) in
+            Option.value (State.assume_a state [ inside ]) ~default:state
+          else state
+        in
+        return_value state cs i x (wrap state s ~m ~h:Z.zero ~k:m)
+    | _ -> failwith "EXTERN_wrap_offset expects one argument"
+
   (** [EXTERN_shift(op, x, n, bits)]: [x] shifted by [n] at a width of [bits],
       for an amount the caller has checked to lie in [\[0, bits)] (CompCert's
       [Int.shl], [Int.shr], [Int.shru] and their [Int64] forms):
@@ -195,6 +212,7 @@ struct
     match pid with
     | "EXTERN_printf" -> execute_printf prog state cs i x v_args j
     | "EXTERN_wrap" -> execute_wrap prog state cs i x v_args j
+    | "EXTERN_wrap_offset" -> execute_wrap_offset prog state cs i x v_args j
     | "EXTERN_shift" -> execute_shift prog state cs i x v_args j
     | "EXTERN_bitwise" -> execute_bitwise prog state cs i x v_args j
     | "EXTERN_ftoi" -> execute_ftoi prog state cs i x v_args j

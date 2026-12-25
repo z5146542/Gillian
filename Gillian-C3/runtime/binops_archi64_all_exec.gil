@@ -12,6 +12,8 @@ proc i__binop_add(v1, v2) {
         return
 };
 
+(* A pointer's offset is in [0, 2^64), as CompCert's Ptrofs.unsigned, and stays
+   there (EXTERN_wrap_offset, External.ml). *)
 proc i__binop_addl(v1, v2) {
         goto [ l-nth(v1, 0i) = "long" ] llon loth;
   llon: goto [ l-nth(v2, 0i) = "long" ] blon llro;
@@ -19,11 +21,13 @@ proc i__binop_addl(v1, v2) {
         ret := {{ "long", v }};
         return;
   llro: goto [ typeOf(l-nth(v2, 0i)) = Obj ] llrp unde;
-  llrp: ret := {{ l-nth(v2, 0i), l-nth(v1, 1i) i+ l-nth(v2, 1i) }};
+  llrp: v := extern EXTERN_wrap_offset(l-nth(v1, 1i) i+ l-nth(v2, 1i));
+        ret := {{ l-nth(v2, 0i), v }};
         return;
   loth: goto [ typeOf(l-nth(v1, 0i)) = Obj ] lptr unde;
   lptr: goto [ l-nth(v2, 0i) = "long" ] lprl unde;
-  lprl: ret := {{ l-nth(v1, 0i), l-nth(v1, 1i) i+ l-nth(v2, 1i) }};
+  lprl: v := extern EXTERN_wrap_offset(l-nth(v1, 1i) i+ l-nth(v2, 1i));
+        ret := {{ l-nth(v1, 0i), v }};
         return;
   unde: ret := undefined;
         return
@@ -37,7 +41,8 @@ proc i__binop_subl(v1, v2) {
         return;
   loth: goto [ typeOf(l-nth(v1, 0i)) = Obj ] lptr unde;
   lptr: goto [ l-nth(v2, 0i) = "long" ] lprl lpro;
-  lprl: ret := {{ l-nth(v1, 0i), l-nth(v1, 1i) i- l-nth(v2, 1i) }};
+  lprl: v := extern EXTERN_wrap_offset(l-nth(v1, 1i) i- l-nth(v2, 1i));
+        ret := {{ l-nth(v1, 0i), v }};
         return;
   lpro: goto [ typeOf(l-nth(v2, 0i)) = Obj ] lprp unde;
   lprp: goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] lprs lprd;

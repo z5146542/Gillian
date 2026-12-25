@@ -914,8 +914,8 @@ stops on (1.24).
 Gillian-C's `malloc` allocates `[-8, sz)` and stores the size at `-8`
 (`runtime/stdlib_archi64.gil:12`), so the 8 bytes before the pointer it returns are owned and
 defined. `*(p - 1)` reads the size's top byte: `gillian-c exec` returns 0. This instance's
-`malloc` allocates `[0, sz)`, and the offset `-1` is `2^64 - 1` at the memory's boundary, so the
-read is out of bounds.
+`malloc` allocates `[0, sz)`, and the offset `-1` is `2^64 - 1` (2.28), so the read is out of
+bounds.
 
 ### 2.21 A `float` crosses into its concrete memory as a `double`
 
@@ -992,6 +992,8 @@ defines (about `1.4e-45`), stops at the multiplication after the read: `wpst` fa
 | `pass/globals.c`, `memory_functions.c`, `strlen.c`, `global_addresses.c` | stops: `set_zeros` (§2.16) |
 | `pass/function_pointers.c` | stops: `int_of_string` (§2.16) |
 | `pass/float_from_calloc.c`, `float_zeroed.c` | returns 0, as this instance (§2.24) |
+| `pass/address_wraps.c` (run on 2026-12-25) | internal error: `Z.Overflow` |
+| `pass/strcmp.c` (run on 2026-12-25) | stops: `set_zeros` (§2.16) |
 | `differs/float_single.c` | returns 1, as this instance (§2.23) |
 | `differs/float_from_int_bytes.c` | returns 0, where this instance stops (§2.24) |
 
@@ -1028,7 +1030,7 @@ modes load `binops_archi64_non_bi.gil`, whose `i__binop_cmplu_eq` returns.
 This instance's bi-abduction runtime returns the comparison: `same()` has `ret == 1`,
 `ne_same()` `ret == 0`, and the arguments' specification with the two equal `ret == 1`. Two pointers into one block
 at different offsets, into two blocks, and a pointer against `NULL` give 0 on both instances.
-No program of `examples/act` compares two pointers, so none of their counts moves.
+One program of `examples/act` compares two pointers, `table/link.c`.
 
 The bi-abduction file answers other comparisons differently from the non-bi file, and is left
 as Gillian-C has it:
@@ -1040,6 +1042,58 @@ as Gillian-C has it:
 - `<`, `<=`, `>` and `>=` of two pointers into one block compare their offsets, where the
   non-bi file first fails unless both are weakly valid; the file's first comment gives the
   reason, to give meaning to comparing freed pointers. Into two blocks, both files fail.
+
+### 2.28 A moved pointer keeps an offset outside `[0, 2^64)`
+
+**Reproduced:** `examples/act/table/link.c` and `examples/verification/checks/address_moved_twice.c`,
+on this instance with Gillian-C's three lines; on Gillian-C, **read**.
+
+Gillian-C's runtime moves a pointer by adding to its offset or subtracting from it
+(`i__binop_addl` and `i__binop_subl`, `runtime/binops_archi64_all_exec.gil:18`, `:22` and `:35`)
+and leaves the result as it is. CompCert's `Val.addl` and `Val.subl` reduce it modulo `2^64`
+(`Ptrofs`). So a pointer moved by `2^63` twice is not equal to itself, and the two ways to a
+pointer, computed again or stored and read back, need not agree, since this instance's memory
+reduces the offset it stores.
+
+With the three lines this instance proved false specifications: `address_moved_twice.c`'s
+function with `ret == int(2)`, where C returns 1. In bi-abduction, 29 of `link.c`'s 31 bug
+specifications at `--bi-unroll 2` had it read through `NULL` from an argument that is not null,
+which it never does; none does now. Gillian-C asks its memory whether the two pointers are valid
+before it compares them, and fails on an offset past the block; its bi-abduction answers 0
+whatever the offsets are (2.27).
+
+This instance's runtime reduces the offset (`EXTERN_wrap_offset`, `cse-memory/lib/External.ml`),
+and `--assume-no-wrap` applies to it as to an offset at the memory's boundary.
+
+Its 32-bit files, which a 64-bit build does not load, are not repaired. As far as reading tells, a
+32-bit build would have the fault, since no arithmetic in those files wraps, of integers or of
+pointers: a pointer moved by `2^31` twice would compare unequal to itself under `act`, and the
+comparison would fail in the other modes. It would need a 32-bit memory as well, since this
+instance's holds a pointer in 8 bytes and reduces an offset modulo `2^64`.
+
+### 2.29 A `switch` on a value that is no number takes the default
+
+**Reproduced:** `examples/concrete/switch_on_address.c`, `switch_on_address_no_default.c` and
+`switch_on_undefined.c`, on Gillian-C.
+
+The compiler tests the value of a `switch` for equality with each label (`Sswitch`,
+`lib/gilgen.ml:577`). An address cast to an integer, or an undefined value, equals no label, so
+the run goes on at the default, or after the `switch`. C leaves an undefined value there
+undefined, and the number of an address is not known to the memory; CompCert's
+`switch_argument` has no answer for either. `gillian-c exec` and `wpst` pass the three programs.
+
+This instance asks first that the value is a number of the labels' kind (`i__switch_argument`,
+`runtime/internals.gil`), and stops with `undefined_behaviour` where it is not.
+
+### 2.30 `strcmp` compares signed characters
+
+**Reproduced:** `examples/concrete/pass/strcmp.c`, on this instance with Gillian-C's line; on
+Gillian-C, a comparison of two local arrays (**measured**).
+
+`i__strcmp` gives the difference of two characters read at `int8signed`
+(`runtime/internal_string.gil:14`), so `"\xff"` comes before `"a"`. C compares the characters as
+`unsigned char`, whatever `char` is. This instance's `i__strcmp` casts the two to `unsigned char`
+before it subtracts.
 
 ## 3. Not explained
 

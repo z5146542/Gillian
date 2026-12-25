@@ -663,6 +663,14 @@ let rec trans_stmt ~clight_prog ~fname ~fid ~context stmt :
       (cmds, callee)
   | Sswitch (is_long, guard, lab_stmts) ->
       let leading_guard, guard_expr = trans_expr guard in
+      let check_guard =
+        Cmd.call (gen_str Prefix.gvar)
+          (Expr.Lit (Literal.String Internal_Functions.switch_argument))
+          [
+            guard_expr;
+            Expr.Lit (Literal.String (if is_long then "long" else "int"));
+          ]
+      in
       let num =
         if is_long then fun x ->
           Expr.Lit (ValueTranslation.gil_of_compcert (Compcert.Values.Vlong x))
@@ -736,7 +744,9 @@ let rec trans_stmt ~clight_prog ~fname ~fid ~context stmt :
       in
       let cmds =
         add_annots ~ctx:context leading_guard
-        @ ((annot_ctx context, None, goto_default) :: switches)
+        @ (annot_ctx context, None, check_guard)
+          :: (annot_ctx context, None, goto_default)
+          :: switches
         @ cases
       in
       (cmds, callees)

@@ -151,5 +151,10 @@ fails 1 '"perm: too low"' store_to_string_literal
 fails 1 '"misaligned"' misaligned_access
 fails 125 'Expected list, got undefined' undefined_load
 fails 1 '"outofbounds"' wrapped_offset
+fails 1 '"outofbounds"' wrapped_address_store
+no_number='a switch on a value that is no number'
+fails 1 "$no_number" switch_on_address
+fails 1 "$no_number" switch_on_address_no_default
+fails 1 "$no_number" switch_on_undefined
 
 exit $status

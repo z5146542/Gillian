@@ -5,7 +5,8 @@
 #
 # A run fails if gillian-c3 exits non-zero, or if it obtains no symbolic test:
 # a specification whose precondition is false passes vacuously, with "Obtained 0
-# symbolic tests".
+# symbolic tests". The run of a false specification (refused below) must end
+# with its postcondition not satisfied.
 #
 # usage: Gillian-C3/scripts/testVerif.sh
 #        GILLIAN_C3=<command> overrides "dune exec -- gillian-c3".
@@ -35,15 +36,34 @@ run() {
   fi
 }
 
+# A false specification: verify must refuse it at its postcondition.
+refused() {
+  local label=$1 dir=$2
+  shift 2
+  local out rc
+  out=$(cd "$WORK/$dir" && $CMD verify "$@" -l disabled 2>&1)
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL $label (exit $rc, expected 1)"
+    status=1
+  elif ! grep -q "Couldn't satisfy postcondition" <<<"$out"; then
+    echo "FAIL $label (not refused at its postcondition)"
+    status=1
+  else
+    echo "ok   $label (refused)"
+  fi
+}
+
 for p in sll dll priQ sort vector array batch; do
   run "$p" . "$p.c"
 done
 run "sll_a + sll_b" . sll_a.c sll_b.c
 for c in char_field_range global_points_to float_points_to array_window \
   one_past_end empty_window_ptr null_test null_test_malloced byte_is_a_byte \
-  first_byte store_300_is_44 global_address branch_outs; do
+  first_byte store_300_is_44 global_address branch_outs address_moved_twice; do
   run "checks/$c" checks "$c.c"
 done
+refused "checks/address_moved_twice_false" checks address_moved_twice_false.c
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
 
 exit $status

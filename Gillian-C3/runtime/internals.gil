@@ -42,6 +42,16 @@ proc i__value_of_bool(v) {
           return
 };
 
+(* The value of a switch: a number of the kind that its labels have, "int" or
+   "long" (CompCert's switch_argument). *)
+proc i__switch_argument(v, kind) {
+            goto [ typeOf(v) = List ] lst unde;
+      lst:  goto [ l-nth(v, 0i) = kind ] num unde;
+      num:  ret := v;
+            return;
+      unde: fail[undefined_behaviour]("a switch on a value that is no number")
+};
+
 proc i__bool_of_value(v) {
             goto [ l-nth(v, 0i) = "int" ] int unde;
       int:  goto [ l-nth(v, 1i) = 0i ] fl tr;

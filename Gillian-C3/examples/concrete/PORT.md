@@ -117,9 +117,11 @@ Gillian-C's concrete memory is CompCert's `Mem` behind Gillian-C's runtime
   (`frame_fuel`, as in the Rocq). So `calloc(n)` followed by a read of each byte is quadratic
   in `n`. Undefined and zero runs stay compact.
 
-The runtime is Gillian-C's but in three places, each a fault of Gillian-C's: a global
+The runtime is Gillian-C's but in six places, each a fault of Gillian-C's: a global
 initialised with an address is set up (`FINDINGS.md` §2.17), `strlen` counts with an integer
-and `rand` gives one (§2.22). `ASSERT` and `ASSUME` link in a concrete run, where Gillian-C's
+and `rand` gives one (§2.22), a moved pointer's offset is reduced modulo `2^64` (§2.28), a
+`switch` stops on a value that is no number (§2.29), and `strcmp` compares unsigned characters
+(§2.30). `ASSERT` and `ASSUME` link in a concrete run, where Gillian-C's
 compiler resolves them only in symbolic testing and verification (§2.19).
 
 Three things fail the same way on both, and are Gillian's: `exec --debug` cannot print a failed
@@ -130,7 +132,7 @@ leaves the run with no result, stops it with an internal error of Gillian's cons
 
 ## Programs that must fail
 
-Each was run on 2026-12-02 with `exec --debug`.
+Each was run with `exec --debug`, on 2026-12-02, the last four on 2026-12-25.
 
 | program | CSE's rule | Gillian-C | Gillian-C3 |
 | --- | --- | --- | --- |
@@ -143,6 +145,9 @@ Each was run on 2026-12-02 with `exec --debug`.
 | `misaligned_access.c` | "misaligned" (`mutate_step`) | exit 1 | exit 1, "misaligned" |
 | `undefined_load.c` | the load reads `undefined`, and succeeds (`node_load`) | exit 125: the comparison after it raises (`FINDINGS.md` §1.23) | exit 125, the same |
 | `wrapped_offset.c` (`*(p - 1)`) | the offset is `2^64 - 1`: "outofbounds" (`ptrofs_nat`, `lookup_step`) | exit 0: reads its own header | exit 1, "outofbounds" |
+| `wrapped_address_store.c` (a store past the end, under a test that an address moved by `2^63` twice is the address) | the bound: "outofbounds" (`lookup_step`) | exit 125: `Z.Overflow` | exit 1, "outofbounds" |
+| `switch_on_address.c`, `switch_on_address_no_default.c` | none: CompCert's `switch_argument` has no value for an address | exit 0: takes the default (`FINDINGS.md` §2.29) | exit 1, "a switch on a value that is no number" |
+| `switch_on_undefined.c` | none: nor for an undefined value | exit 0, the same | exit 1, the same |
 
 ## Programs that check themselves
 
@@ -163,6 +168,8 @@ Each returns 0 in C (checked with gcc 16.2 at `-O0 -fwrapv`), and under `bulk-ex
 | `pass/function_pointers.c` | a function called through a pointer held in a variable, passed as an argument, stored in an array (no `--allocated-functions` needed: nothing compares a function's address) |
 | `pass/global_addresses.c` | globals initialised with addresses: of a global, of an array's element, of a string literal, of a function, of a `static` in a `static`; a struct with pointer fields, an array of pointers, a pointer to a pointer; each read, followed, compared, written through |
 | `pass/strlen.c` | `strlen` of a string literal, of a `char` array and of a suffix of it, of the empty string |
+| `pass/strcmp.c` | `strcmp`, with a character above 127, which comes after the others |
+| `pass/address_wraps.c` | an address moved by `2^63` twice, up and down, as an `unsigned long` and as a pointer: it is where it was |
 | `pass/float_from_calloc.c` | a `float` and a `double` read from `calloc`'d memory |
 | `pass/float_zeroed.c` | a `float` and a `double` read over zero bytes: set by `memset`, copied in by `memcpy` from an `int` 0, a `long` 0 and `calloc`'d bytes, stored a byte at a time |
 

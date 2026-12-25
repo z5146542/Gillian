@@ -5,8 +5,9 @@ precondition, answers each miss of the memory with a fix that the inferred preco
 on, and retries the action. This directory holds:
 - Gillian-C's six `examples/act` programs, copied unedited;
 - in `table/`, the bi-abduction example CSE works through (`g.c`), one program for each miss of
-  CSE's fix table that C reaches from no precondition, and `d2.c`, two fields of one structure
-  read through the argument;
+  CSE's fix table that C reaches from no precondition, `d2.c`, two fields of one structure read
+  through the argument, and `link.c`, a pointer to the next structure stored, read back and
+  compared with the one computed again;
 - in `stacks/`, one program for each case of the stack `act` chooses (§"The stack `act` runs
   on").
 
@@ -25,7 +26,8 @@ The engine is this branch's, which differs from upstream's in two places.
 The bi-abduction runtime compares pointers as Gillian-C's does but in one place: `==` between
 two pointers answers whether they are the same block and offset, where Gillian-C's answers false
 (`runtime/binops_archi64_bi_exec.gil`, `i__binop_cmplu_eq`; `../../FINDINGS.md` §2.27). The
-programs here compare pointers only with `NULL`, so no count below depends on it.
+programs here but `table/link.c` compare pointers only with `NULL`, so no count below depends on
+it.
 
 ## Running it
 
@@ -38,7 +40,7 @@ every program on the full stack and compares with `expected-full.txt`; with `--c
 with the three flags that cut cases and compares with `expected-cuts.txt` (§"Flags that cut
 cases in bi-abduction"). `--all` combines with either; the two do not combine. A run that exits
 non-zero, gives no result within its limit, or reports other counts or another stack fails. The
-runs without `bst.c` at 2 take about 21 s.
+runs without `bst.c` at 2 take about 26 s.
 
 `act`'s `--bi-unroll` bounds two things: how far a recursive call is run inline, and how many
 times a path may fork. A path that forks past the bound is dropped with no specification
@@ -483,7 +485,7 @@ without levels has no level to test, so `--assume-level` changes nothing there, 
 | --- | --- | --- |
 | `--assume-aligned` | an access's offset is a multiple of its chunk's size | the load's and the store's alignment test (`access_window`, `cse-memory/lib/cse_states/BlockTree.ml`), the only alignment test with a failing side |
 | `--assume-level` | a block's level reaches what the action needs | the load (1), the store (2), the move's source (1) and destination (2) (`with_level`, `cse-memory/lib/cse_states/PermLayer.ml`), `drop_perm` (3), `free` (3, `free_test`, `cse-memory/lib/cse_states/PermLayer.ml`) |
-| `--assume-no-wrap` | an offset or a size crossing the pointer boundary lies in `[0, 2^64)` | `wrap` (`cse-memory/lib/cse_states/CseMemory.ml`): every access's offset, a stored pointer's offset, the move's offsets and size, an allocation's size, and a window resource's start in a consume or a produce |
+| `--assume-no-wrap` | an offset or a size crossing the pointer boundary lies in `[0, 2^64)` | `wrap` (`cse-memory/lib/cse_states/CseMemory.ml`): every access's offset, a stored pointer's offset, the move's offsets and size, an allocation's size, and a window resource's start in a consume or a produce; and `EXTERN_wrap_offset` (`cse-memory/lib/External.ml`): the offset of a pointer the program moves |
 
 - **What a cut does** (`cse-memory/lib/cse_states/Cuts.ml`). At a test it takes the passing side
   wherever that side is satisfiable, and adds it to the path. It takes the failing side only where

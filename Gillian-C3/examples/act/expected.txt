@@ -131,6 +131,10 @@ table/l.c 1 l 2 1 2
 table/l.c 1 STACK: CompCertNoGlobals
 table/l.c 2 l 2 1 2
 table/l.c 2 STACK: CompCertNoGlobals
+table/link.c 1 link 2 22 2
+table/link.c 1 STACK: CompCertNoGlobals
+table/link.c 2 link 2 35 2
+table/link.c 2 STACK: CompCertNoGlobals
 table/ll.c 1 ll 2 1 2
 table/ll.c 1 STACK: CompCertNoGlobals
 table/ll.c 2 ll 2 2 2

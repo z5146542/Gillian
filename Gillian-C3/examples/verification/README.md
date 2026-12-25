@@ -2,13 +2,14 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds fourteen
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds sixteen
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
 
 runs all of them. It fails if a run fails, or if a run obtains no symbolic test, which is how a
-specification with a false precondition passes vacuously.
+specification with a false precondition passes vacuously. One program states a false
+specification, and the script fails if it is proved.
 
 ## How the logic differs from Gillian-C's
 
@@ -119,3 +120,5 @@ byte-order conversions defined as the identity.
 | `checks/array_window.c` | an element of an `ARRAY` of `int` at a symbolic offset and a symbolic index is written and read back: the array's alignment and fit keep the access from being misaligned or wrapping |
 | `checks/global_address.c` | a global initialised with another's address: `main`, whose body sets the globals up from their initialisers, reads through it with no resource in its precondition |
 | `checks/branch_outs.c` | a predicate folded over an `int16` the specification does not state defined: reading its two bytes as `char`s gives two branches, two undefined bytes and the integer's two bytes, and each branch folds the predicate with its own |
+| `checks/address_moved_twice.c` | a pointer moved by `2^63` twice is where it was: C's pointer arithmetic is modulo `2^64` (`../../FINDINGS.md` §2.28) |
+| `checks/address_moved_twice_false.c` | the same function, stated to find the two pointers different: refused at its postcondition |

@@ -11,7 +11,9 @@ proc i__strcmp(str1, str2) {
           char2 := l-nth(char2_ar, 0i);
           goto [ (char1 = {{ "int", 0i }}) and (char2 = {{ "int", 0i }}) ] end ctnl;
     ctnl: goto [ l-nth(char1, 1i) = l-nth(char2, 1i) ] eq neq;
-    neq:  ret := {{ "int", l-nth(char1, 1i) i- l-nth(char2, 1i) }};
+    neq:  char1 := "i__unop_cast8unsigned"(char1); (* C compares unsigned bytes *)
+          char2 := "i__unop_cast8unsigned"(char2);
+          ret := {{ "int", l-nth(char1, 1i) i- l-nth(char2, 1i) }};
           return;
     eq:   i := i i+ 1i;
           goto loop;
