@@ -32,7 +32,7 @@ it.
 ## Running it
 
     Gillian-C3/scripts/testACT.sh          # every program at --bi-unroll 1 and 2, but bst.c at 2
-    Gillian-C3/scripts/testACT.sh --all    # and bst.c at 2 (about 4 s, 54 MB)
+    Gillian-C3/scripts/testACT.sh --all    # and bst.c at 2 (about 3 s, 47 MB)
 
 The script compares each procedure's numbers of tests, success specifications and bug
 specifications, and the stack the run took, with `expected.txt`. With `--full-stack` it runs
@@ -106,15 +106,15 @@ compiled, and the run names it after the counts:
   stack's.
 
 The six programs, each run alone, the median of three: success/bug, the time of the six
-together and the largest peak memory among them, and the solver's queries. Run on 2026-12-23.
+together and the largest peak memory among them, and the solver's queries. Run on 2026-12-25.
 
 | configuration | 1 | 2 | 3 | queries at 1, 2, 3 |
 | --- | --- | --- | --- | --- |
-| `--full-stack` | 29S 71B, 2.0 s, 37 MB | 90S 151B, 14.6 s, 71 MB | 220S 426B, 56.9 s, 160 MB | 518, 3185, 11080 |
-| `--full-stack --assume-level` | 29S 43B, 2.0 s, 36 MB | 90S 88B, 14.4 s, 71 MB | 220S 219B, 55.5 s, 151 MB | 491, 3128, 10907 |
-| no flag (the stack without levels) | 29S 43B, 1.9 s, 36 MB | 90S 88B, 13.8 s, 69 MB | 220S 219B, 52.7 s, 141 MB | 490, 3091, 10673 |
-| `--assume-aligned --assume-no-wrap` | 29S 15B, 1.5 s, 35 MB | 69S 26B, 2.9 s, 39 MB | 113S 42B, 4.8 s, 42 MB | 304, 720, 1273 |
-| `--full-stack` and all three flags | 29S 15B, 1.8 s, 36 MB | 69S 26B, 3.3 s, 39 MB | 113S 42B, 5.5 s, 43 MB | 373, 817, 1413 |
+| `--full-stack` | 29S 71B, 2.2 s, 35 MB | 90S 151B, 13.3 s, 62 MB | 220S 426B, 51.1 s, 127 MB | 497, 2965, 10452 |
+| `--full-stack --assume-level` | 29S 43B, 2.1 s, 35 MB | 90S 88B, 12.9 s, 61 MB | 220S 219B, 46.0 s, 123 MB | 470, 2908, 10279 |
+| no flag (the stack without levels) | 29S 43B, 1.8 s, 36 MB | 90S 88B, 11.5 s, 60 MB | 220S 219B, 43.2 s, 114 MB | 469, 2871, 10029 |
+| `--assume-aligned --assume-no-wrap` | 29S 15B, 1.6 s, 35 MB | 69S 26B, 3.2 s, 38 MB | 113S 42B, 5.3 s, 40 MB | 304, 728, 1289 |
+| `--full-stack` and all three flags | 29S 15B, 1.9 s, 35 MB | 69S 26B, 3.5 s, 38 MB | 113S 42B, 5.5 s, 42 MB | 373, 825, 1429 |
 
 The last two give the same specifications, up to the full stack's permission resource and a
 renaming.
@@ -146,7 +146,8 @@ condition.
   unsatisfiable. Their outputs are unchanged. So are this directory's 76 runs at 1 and 2 (its 19
   programs, on both stacks): the same counts, and the same `.gillian/specs.json` byte for byte.
 - **What it saves**, on the six programs, each run without these skips and then with them,
-  cell by cell, on 2026-12-23: the solver's queries, and the largest peak memory at 3. With
+  cell by cell: the solver's queries, and the largest peak memory at 3. Run on 2026-12-23, when a
+  pointer's move did not yet wrap its offset, so its counts are not those of the table above. With
   `--assume-aligned --assume-no-wrap`, with or without the other flags, it saves none at 1 and
   about 1% at 2 and 3.
 
@@ -285,8 +286,9 @@ One column is counted on its own: **paths ended at a call**, a callee's precondi
 at a call, which this instance answers with no fix, so the path ends (F7).
 
 Below each table, per program: the specifications, the wall-clock time of the whole `act`
-command (compilation included) and its peak resident memory, from one run. Gillian reports
-memory per run, not per procedure. Run on 2026-12-23.
+command (compilation included) and its peak resident memory, the median of three runs.
+Gillian reports memory per run, not per procedure. The counts are of 2026-12-23, the times and
+memory of 2026-12-25.
 
 ### `--bi-unroll 1`
 
@@ -329,12 +331,12 @@ memory per run, not per procedure. Run on 2026-12-23.
 
 | program | Gillian-C | Gillian-C3 |
 | --- | --- | --- |
-| `sll.c` | 15S 2B, 0.11 s, 34 MB | 10S 18B, 0.58 s, 37 MB |
-| `dll.c` | 6S 5B, 0.13 s, 34 MB | 6S 15B, 0.41 s, 35 MB |
-| `priQ.c` | 5S 2B, 0.12 s, 34 MB | 5S 10B, 0.29 s, 35 MB |
-| `kvmap.c` | 2S 0B, 0.1 s, 34 MB | 2S 4B, 0.17 s, 35 MB |
-| `sort.c` | 2S 0B, 0.1 s, 34 MB | 2S 4B, 0.19 s, 35 MB |
-| `bst.c` | 5S 6B, 0.15 s, 34 MB | 4S 20B, 0.43 s, 36 MB |
+| `sll.c` | 15S 2B, 0.12 s, 33 MB | 10S 18B, 0.6 s, 35 MB |
+| `dll.c` | 6S 5B, 0.14 s, 34 MB | 6S 15B, 0.43 s, 34 MB |
+| `priQ.c` | 5S 2B, 0.13 s, 34 MB | 5S 10B, 0.31 s, 34 MB |
+| `kvmap.c` | 2S 0B, 0.11 s, 33 MB | 2S 4B, 0.18 s, 34 MB |
+| `sort.c` | 2S 0B, 0.11 s, 33 MB | 2S 4B, 0.2 s, 34 MB |
+| `bst.c` | 5S 6B, 0.16 s, 34 MB | 4S 20B, 0.46 s, 34 MB |
 
 ### `--bi-unroll 2`
 
@@ -377,12 +379,12 @@ memory per run, not per procedure. Run on 2026-12-23.
 
 | program | Gillian-C | Gillian-C3 |
 | --- | --- | --- |
-| `sll.c` | 22S 3B, 0.19 s, 35 MB | 19S 39B, 1.34 s, 41 MB |
-| `dll.c` | 12S 5B, 0.16 s, 34 MB | 13S 30B, 0.99 s, 39 MB |
-| `priQ.c` | 8S 3B, 0.21 s, 34 MB | 28S 21B, 5.74 s, 70 MB |
-| `kvmap.c` | 6S 0B, 0.1 s, 34 MB | 13S 19B, 2.26 s, 47 MB |
-| `sort.c` | 7S 0B, 0.13 s, 34 MB | 6S 7B, 0.48 s, 36 MB |
-| `bst.c` | 10S 6B, 0.19 s, 34 MB | 11S 35B, 3.73 s, 56 MB |
+| `sll.c` | 22S 3B, 0.2 s, 34 MB | 19S 39B, 1.37 s, 38 MB |
+| `dll.c` | 12S 5B, 0.18 s, 33 MB | 13S 30B, 0.98 s, 37 MB |
+| `priQ.c` | 8S 3B, 0.23 s, 34 MB | 28S 21B, 5.01 s, 62 MB |
+| `kvmap.c` | 6S 0B, 0.11 s, 34 MB | 13S 19B, 2.07 s, 42 MB |
+| `sort.c` | 7S 0B, 0.14 s, 33 MB | 6S 7B, 0.5 s, 36 MB |
+| `bst.c` | 10S 6B, 0.2 s, 34 MB | 11S 35B, 3.35 s, 49 MB |
 
 ## Where the differences come from
 
@@ -434,7 +436,7 @@ Gillian's engine, or this instance's own choice. None is this instance's alone.
 - **F7. A callee's precondition missing at a call.**
   - CSE's rule: no fix.
   - Paths ended there at 2: `d_listAppend` 1, `c_enqueue` 4, `e_remove` 15. `e_remove`
-    takes 2.2 of `bst.c`'s 3.7 s.
+    takes 1.9 of `bst.c`'s 3.4 s.
   - Gillian-C fixes such misses: 16 at 2.
 - **F8. The fork count of an action's results.**
   - Gillian's engine counts only an action's first result towards `--bi-unroll`
@@ -504,16 +506,16 @@ without levels has no level to test, so `--assume-level` changes nothing there, 
   access already stand in its postcondition; a cut removes the failing case beside it.
 
 **What they buy** on the full stack, the six programs, each run alone, the median of three,
-success/bug, time, peak memory, and the solver's queries at 2. Run on 2026-12-23.
+success/bug, time, peak memory, and the solver's queries at 2. Run on 2026-12-25.
 
 | configuration | 1 | 2 | 3 | queries at 2 |
 | --- | --- | --- | --- | --- |
-| no flag | 29S 71B, 2.05 s, 37 MB | 90S 151B, 14.63 s, 71 MB | 220S 426B, 56.90 s, 160 MB | 3185 |
-| `--assume-aligned` | 29S 43B, 1.98 s, 36 MB | 90S 89B, 14.22 s, 70 MB | 220S 274B, 56.36 s, 156 MB | 3089 |
-| `--assume-level` | 29S 43B, 1.99 s, 36 MB | 90S 88B, 14.38 s, 71 MB | 220S 219B, 55.54 s, 151 MB | 3128 |
-| `--assume-no-wrap` | 29S 71B, 2.04 s, 36 MB | 69S 127B, 3.80 s, 39 MB | 113S 191B, 6.21 s, 46 MB | 963 |
-| all three | 29S 15B, 1.76 s, 36 MB | 69S 26B, 3.32 s, 39 MB | 113S 42B, 5.51 s, 43 MB | 817 |
-| Gillian-C | 35S 15B, 0.72 s, 34 MB | 65S 17B, 0.99 s, 34 MB | 86S 22B, 1.57 s, 35 MB | 173 |
+| no flag | 29S 71B, 2.18 s, 35 MB | 90S 151B, 13.28 s, 62 MB | 220S 426B, 51.08 s, 127 MB | 2965 |
+| `--assume-aligned` | 29S 43B, 1.84 s, 36 MB | 90S 89B, 11.77 s, 62 MB | 220S 274B, 46.79 s, 128 MB | 2887 |
+| `--assume-level` | 29S 43B, 2.06 s, 35 MB | 90S 88B, 12.94 s, 61 MB | 220S 219B, 45.98 s, 123 MB | 2908 |
+| `--assume-no-wrap` | 29S 71B, 2.19 s, 35 MB | 69S 127B, 4.19 s, 38 MB | 113S 191B, 6.85 s, 44 MB | 971 |
+| all three | 29S 15B, 1.90 s, 35 MB | 69S 26B, 3.48 s, 38 MB | 113S 42B, 5.54 s, 42 MB | 825 |
+| Gillian-C | 35S 15B, 0.77 s, 34 MB | 65S 17B, 1.06 s, 34 MB | 86S 22B, 1.72 s, 35 MB | 173 |
 
 **What they cost** on the full stack, specification by specification, against the run without
 flags: the fourteen programs at 1 and 2, the six at 3 and `g` at 4, 35 runs to a
