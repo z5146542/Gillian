@@ -3,9 +3,12 @@
 An instance of Gillian for C on a CHERI machine, where every pointer is a capability: it
 has a tag, bounds and permissions beside its address, and each access is checked against
 them. It runs a program with known values (`exec`), or with symbolic inputs (`wpst`), and
-it checks specifications (`verify`), which are written in GIL today. `act` is not offered.
-With `-a` it takes a GIL file in place of a C one; what it says of capabilities is claimed
-for compiled C alone, since a GIL file can write out any capability.
+it checks the specifications in the comments of the C file (`verify`). `act` is not
+offered.
+With `-a` it takes a GIL file in place of a C one; what it says of capabilities is
+claimed for compiled C alone, since a GIL file can write out any capability. Such a file
+writes a branch on a Boolean that may be unknown as an equation, `goto [ b = true ]`:
+under a lone variable the engine can stop with "term is not Boolean".
 
 ## The compiler
 
@@ -26,15 +29,73 @@ The options `-I`, `-D` and `-W` are passed on to it:
 | there is no compiler | `The compiler from C to GIL, c2gil, cannot be run`, and the two ways to name one | 124 |
 | the compiler refuses the program, or it is no C program | `c2gil does not translate program.c`, with the compiler's message | 2 |
 | the compiler itself fails | `c2gil failed on program.c`, with its status and its message | 124 |
+| an annotation is refused | `Refused annotation in program.c`, with the reason | 2 |
 
-A warning of the compiler goes to standard error, and the run goes on.
+A warning of the compiler goes to standard error, and the run goes on. So does its message
+for a function that it does not translate, under `verify`: the other functions are checked. A
+`spec` of that one is refused. An `axiomatic spec` is not, and the run says that it is taken
+on trust, with the compiler's reason.
+
+## Specifications
+
+They are written as for Gillian-C, and the package `cse-annotations` reads them:
+
+    /*@ spec get(x) {
+      requires: (x == #x) * (x -> struct ln { #d; #n }) * PERM(x, #k) * (1 <=# #k)
+      ensures: (ret == #d) * (#x -> struct ln { #d; #n }) * PERM(#x, #k)
+    } */
+    int get(struct ln *x) { return x->data; }
+
+The compiler does not read them. It hands over the layout of the structures and the types and
+names of the functions and the globals, and `lib/gil_logic_gen.ml` writes the GIL.
+
+| annotation | what it says here |
+| --- | --- |
+| `p -> T` | `p` has enough rights for a `T`: the tag, bounds that contain a `T` at its address, and the rights to load and to store. For a `T` with a pointer in it, also the rights to load and to store capabilities, those that are not global too |
+| `p -m> T` | `p` is what `malloc` gives for a `T`: the whole block, which can be freed |
+| `x -g> T` | the global variable `x` |
+| `ARRAY(p, T, n, xs)` | the rights of `p -> T`, for `n` elements, whose content is the list of numbers `xs`. `ints_in(xs, low, high)` beside it says that no element is undefined |
+| `UNDEFS(p, n)`, `MALLOCED(p, n)` | the same rights for `n` bytes that are undefined; and that `p` is what `malloc` gives for `n` bytes |
+| `PERM(p, k)` | the permission level of the whole block of `p`, which no capability carries: at least 1 to load, 2 to store, 3 to free |
+| `p p+ n` | `p`, with its address moved by `n` bytes and all else as it is |
+| `NULL`, `ptr(0, 0)` | the null pointer |
+| `int(n)`, `long(n)` | the integer `n`, as C sees it: 4000000000 in an `unsigned`. The two are one value; after an arrow they also name a cell of 4 and of 8 bytes |
+
+Some of it needs care:
+
+- `p -> T` asks for the right to store, of a function that only reads too.
+- A pointer that C finds equal to `NULL` has the address 0, and its bounds or rights may be
+  others than those of `NULL`. So `not (p == NULL)` in an annotation does not say that the
+  test `p != NULL` holds. `p -> T` does.
+- An `ensures` does not name a parameter, whose value may have changed. A logical variable
+  names the one before the call: `x == #x`.
+- `verify` follows a loop without an invariant round by round, to the last one. It does not
+  end if the `requires` sets no limit on the rounds. `calloc` and `memset` write byte by
+  byte, so a function that calls one with an unknown length cannot be proved.
+- As in Gillian-C, `verify` does not tell a leak. Nor does it always tell that a `requires`
+  can never hold, one with `p -> int(#n)` twice for example: the function is then not
+  checked, and all that shows it is that no line "Verifying" names it.
+
+Refused, each with its reason:
+
+- `float`, `single`, `funptr`, and `ptr` with other fields than 0;
+- a structure that is passed or returned by value; unions, bit-fields, and structures whose
+  layout the compiler does not give;
+- arrays of pointers, of structures, and of unsigned integers of 4 or 8 bytes;
+- `ZEROS`, which nothing that a function does here gives, `calloc` included. An `ARRAY` can
+  hold zeros;
+- a string literal and an annotation in a body: that of a function with a `spec`, or of one
+  without any that it calls;
+- a `spec` of a function that is only declared. It needs an `axiomatic spec`.
 
 ## Where things are
 
 - `lib/`: the memory, on the shared package `cse-memory`, and the front end,
-  `ParserAndCompiler.ml`.
+  `ParserAndCompiler.ml`, with `gil_logic_gen.ml` for the annotations and `Facts.ml` for
+  what the compiler says of the program.
 - `runtime/`: the procedures in GIL that a compiled program calls, for C's operators, for
-  `malloc`, `memcpy` and the like, and for the functions of `cheriintrin.h`.
+  `malloc`, `memcpy` and the like, and for the functions of `cheriintrin.h`. The
+  predicates that specifications use are in `logic_cap.gil`.
 - `examples/`: programs with their expected endings. `scripts/testPrograms.sh` runs them,
   and needs the compiler.
 - `test/`: unit checks in OCaml, run by `dune runtest`. They need no compiler.

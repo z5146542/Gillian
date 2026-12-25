@@ -97,6 +97,8 @@
   (gillian
    (= :version))
   (cse-memory
+   (= :version))
+  (cse-annotations
    (= :version))))
 
 (package

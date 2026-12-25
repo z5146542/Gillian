@@ -10,6 +10,7 @@ depends: [
   "dune" {>= "3.16"}
   "gillian" {= version}
   "cse-memory" {= version}
+  "cse-annotations" {= version}
   "odoc" {with-doc}
   "menhir" {>= "20180523"}
 ]

@@ -19,3 +19,115 @@ pred i__whole(p: List; m: List, l: Obj, n: Int):
   (p == {{ l, 0i, 0i, n, true, true, true, true, true, true, true, #size }}) *
   (m == {{ true, {{ l, 0i }}, 0i, n, true, true, true, true, true, true }}) *
   types(l: Obj, n: Int, #size: Int);
+
+(* What the generator writes for the annotations of a C file (gil_logic_gen.ml). In a
+   specification a C value has one form. A pointer is the memory's: a capability, or
+   {{ "int", 0i }} for NULL. An integer is {{ "int", n }} with n its value in C,
+   whatever its type. *)
+
+(* A pointer, NULL or a capability *)
+pred i__a_pointer(m: List):
+  (m == {{ "int", 0i }}),
+  (m == {{ #t, {{ #l, #o }}, #b, #n, #p1, #p2, #p3, #p4, #p5, #p6 }}) *
+  types(#t: Bool, #l: Obj, #o: Int, #b: Int, #n: Int,
+        #p1: Bool, #p2: Bool, #p3: Bool, #p4: Bool, #p5: Bool, #p6: Bool) *
+  (not (m == {{ false, {{ $lnull, 0i }}, 0i, 0i, false, false, false, false, false, false }}));
+
+(* A program's pointer p, as m. The size of what it points to is not in m: a load
+   answers 1 there, and equal pointers differ in it. *)
+pred i__pointer(p: List; m: List):
+  (p == {{ $lnull, 0i, 0i, 0i, false, false, false, false, false, false, false, #size }}) *
+  (m == {{ "int", 0i }}) * types(#size: Int),
+  (p == {{ #l, #o, #b, #n, #p1, #p2, #p3, #p4, #p5, #p6, #t, #size }}) *
+  (m == {{ #t, {{ #l, #o }}, #b, #n, #p1, #p2, #p3, #p4, #p5, #p6 }}) *
+  types(#t: Bool, #l: Obj, #o: Int, #b: Int, #n: Int, #size: Int,
+        #p1: Bool, #p2: Bool, #p3: Bool, #p4: Bool, #p5: Bool, #p6: Bool) *
+  (not (m == {{ false, {{ $lnull, 0i }}, 0i, 0i, false, false, false, false, false, false }}));
+
+(* A program's integer v of the type t, whose values are from low to high *)
+pred i__integer_of(v: List, t: Str, low: Int, high: Int; s: List):
+  (v == {{ t, #n }}) * (s == {{ "int", #n }}) * types(#n: Int) *
+  (low i<= #n) * (#n i<= high);
+
+(* The pointer m with its cursor moved by n bytes. NULL moved by none is NULL, and by
+   others a capability without a block, a tag or a right, which moves back to NULL. *)
+pred i__moved(m: List, n: Int; r: List):
+  (m == {{ "int", 0i }}) * (n == 0i) * (r == {{ "int", 0i }}),
+  (m == {{ "int", 0i }}) * (not (n == 0i)) *
+  (r == {{ false, {{ $lnull, n }}, 0i, 0i, false, false, false, false, false, false }}),
+  (m == {{ #t, {{ #l, #o }}, #b, #len, #p1, #p2, #p3, #p4, #p5, #p6 }}) *
+  (r == {{ #t, {{ #l, #o i+ n }}, #b, #len, #p1, #p2, #p3, #p4, #p5, #p6 }}) *
+  types(#t: Bool, #l: Obj, #o: Int, #b: Int, #len: Int,
+        #p1: Bool, #p2: Bool, #p3: Bool, #p4: Bool, #p5: Bool, #p6: Bool) *
+  (not (r == {{ false, {{ $lnull, 0i }}, 0i, 0i, false, false, false, false, false, false }})),
+  (m == {{ false, {{ $lnull, #o }}, 0i, 0i, false, false, false, false, false, false }}) *
+  types(#o: Int) * (not (#o == 0i)) * ((#o i+ n) == 0i) * (r == {{ "int", 0i }});
+
+(* The block and the cursor of a capability *)
+pred i__place(m: List; l: Obj, o: Int):
+  (m == {{ #t, {{ l, o }}, #b, #n, #p1, #p2, #p3, #p4, #p5, #p6 }}) *
+  types(l: Obj, o: Int);
+
+(* Enough rights for the n bytes at the cursor: the tag, bounds around them, and the
+   permissions to load and to store. An object ends below 2^63, and NULL's block has
+   none. *)
+pred i__rights(m: List, n: Int; l: Obj, o: Int):
+  (m == {{ true, {{ l, o }}, #b, #len, true, #cl, true, #cs, #csl, #g }}) *
+  types(l: Obj, o: Int, #b: Int, #len: Int, #cl: Bool, #cs: Bool, #csl: Bool, #g: Bool) *
+  (0i i<= #b) * (#b i<= o) * ((o i+ n) i<= (#b i+ #len)) *
+  ((o i+ n) i<# 9223372036854775808i) * (not (l == $lnull));
+
+(* The same for bytes with a pointer among them: the permissions to load and to store
+   any capability too, and a place where one can be *)
+pred i__rights_cap(m: List, n: Int; l: Obj, o: Int):
+  (m == {{ true, {{ l, o }}, #b, #len, true, true, true, true, true, #g }}) *
+  types(l: Obj, o: Int, #b: Int, #len: Int, #g: Bool) *
+  (0i i<= #b) * (#b i<= o) * ((o i+ n) i<= (#b i+ #len)) *
+  ((o i+ n) i<# 9223372036854775808i) * (not (l == $lnull)) *
+  ((o i% 16i) == 0i);
+
+(* What malloc gives for n bytes, and free takes *)
+pred i__malloced(m: List; l: Obj, n: Int):
+  i__held(m, l, n) * (n i<# 9223372036854775808i) * (not (l == $lnull)) *
+  <bounds>(l; n) * <perm>(l; 3i);
+
+(* The permission level of the block a pointer points into *)
+pred i__perm(m: List; level: Int):
+  i__place(m, #l, #o) * <perm>(#l; level) * types(level: Int);
+
+(* A cell of an integer that the memory holds as it is, at the chunk ch. The word w is
+   the memory's for a number at that chunk: "long" at 8 bytes, or else "int". *)
+pred i__cell(l: Obj, o: Int, ch: Str, w: Str, low: Int, high: Int; v: List):
+  <single>(l, o, ch; {{ w, #n }}) * (v == {{ "int", #n }}) * types(#n: Int) *
+  (low i<= #n) * (#n i<= high);
+
+(* A cell of an unsigned integer of 4 or 8 bytes. The memory's chunk is the signed
+   one, and it holds the number that was stored, by an int as by an unsigned: #n is
+   from low, the least int, to high, the greatest unsigned. Its value v is #n modulo m,
+   as the runtime computes it at a load (i__number). *)
+pred i__cell_unsigned(l: Obj, o: Int, ch: Str, w: Str, low: Int, high: Int, m: Int; v: List):
+  <single>(l, o, ch; {{ w, #n }}) * types(#n: Int) *
+  (low i<= #n) * (#n i<= high) *
+  (v == {{ "int", (#n i+ 340282366920938463463374607431768211456i) i% m }});
+
+(* A cell of a pointer *)
+pred i__cell_pointer(l: Obj, o: Int; v: List):
+  <single>(l, o, "cap16"; v) * i__a_pointer(v);
+
+(* The n elements of w bytes that m points to, as the numbers xs. With no element
+   nothing is owned. The second has only integers in it, none undefined and, at one
+   byte, none a part of a capability. *)
+pred i__array(m: List, n: Int, ch: Str, w: Int; xs: List):
+  (n == 0i) * (xs == {{ }}) * i__place(m, #l, #o),
+  (0i i<# n) * (n == l-len xs) * i__rights(m, n i* w, #l, #o) *
+  <array>(#l, #o, n, ch; xs);
+
+pred i__array_defined(m: List, n: Int, ch: Str, w: Int; xs: List):
+  (n == 0i) * (xs == {{ }}) * i__place(m, #l, #o),
+  (0i i<# n) * (n == l-len xs) * i__rights(m, n i* w, #l, #o) *
+  <array>(#l, #o, n, ch, {{ "int" }}; xs);
+
+(* n bytes that are undefined *)
+pred i__undefined(m: List, n: Int):
+  (n == 0i) * i__place(m, #l, #o),
+  (0i i<# n) * i__rights(m, n, #l, #o) * <hole>(#l, #o, #o i+ n;);

@@ -1,0 +1,53 @@
+# Specifications in the comments of C files, for this instance. After "in" stand the functions
+# whose specifications fail; where there is no "in", every specification of the file fails.
+#
+# rights: ways 0 to 5 take one right from the caller's capability, which the call then asks
+# for: the bounds, the tag, the right to store, to load a capability, to store one, and to
+# store one that is not global. Ways 6 to 9 leave enough.
+#
+# unsigned_negative claims what no unsigned value can be, and the engine stops at the claim.
+#
+# untranslated: the function next has an assembler statement, and an axiomatic specification.
+# program, mode, ending
+arrays             verify  ok
+arrays_twin        verify  postcondition in raw second
+asks               verify  ok
+asks_twin          verify  postcondition in usable
+cells              verify  ok
+cells_twin         verify  postcondition in store
+copy               verify  ok
+copy_twin          verify  postcondition
+declared           verify  ok
+declared_twin      verify  postcondition
+globals            verify  ok
+globals_twin       verify  postcondition
+layout             verify  ok
+layout_twin        verify  postcondition
+list               verify  ok
+list_twin          verify  postcondition in length
+list_twin2         verify  TagViolation in release
+loops              verify  ok
+loops_twin         verify  postcondition in up_to
+null               verify  ok
+null_twin          verify  postcondition in by_nothing is_null not_null second
+rights_way0        verify  precondition in element
+rights_way1        verify  precondition in element
+rights_way2        verify  precondition in element
+rights_way3        verify  precondition in element
+rights_way4        verify  precondition in element
+rights_way5        verify  precondition in element
+rights_way6        verify  ok
+rights_way7        verify  ok
+rights_way8        verify  ok
+rights_way9        verify  ok
+segments           verify  ok
+segments_twin      verify  postcondition
+types              verify  ok
+types_twin         verify  postcondition in all
+unsigned           verify  ok
+unsigned_twin      verify  postcondition in large last successor
+unsigned_negative  verify  impossible_postcondition
+untranslated       verify  ok, trusting next
+untranslated_twin  verify  postcondition, trusting next
+widths             verify  ok
+widths_twin        verify  postcondition

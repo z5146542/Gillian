@@ -12,12 +12,15 @@
 # is one that does not compile. Before the runs of a directory, the calls that the
 # compiler printed are compared with the procedures of runtime/.
 #
-# A file of specifications is GIL, NAME.gil. It runs under verify, and its ending
-# counts only if the run says that it checked each: one whose precondition holds
-# nowhere is not checked, nor is any in a file marked #internal, and the engine still
-# answers that all succeeded. An ending but "ok" is the one of every specification in
-# the file. One that the memory refuses stops the run before any is checked, so it
-# stands in a file of its own.
+# Specifications are the annotations of a C file, or in GIL, NAME.gil. The file runs
+# under verify, and its ending counts only if the run says that it checked each: one
+# whose precondition holds nowhere is not checked, nor is any in a file marked
+# #internal, and the engine still answers that all succeeded. An ending but "ok" is
+# the one of every specification in the file, or of those named after "in". One that
+# the memory refuses stops the run before any is checked, so it stands in a file of its
+# own. So does an annotation that the front end refuses, whose ending is "refused:" and
+# the reason. "trusting" and the names of functions follow where the run says that it
+# takes their specifications on trust, since the compiler does not translate them.
 #
 # A run whose log has the engine's warning that a path was dropped at the
 # branching limit does not count, whatever it answers. Only a program with an
@@ -53,8 +56,13 @@ NAMES='TagViolation|PermitLoadViolation|PermitStoreViolation|PermitStoreCapViola
 
 # The errors in a run's output, by name, each once.
 errors() {
+  if grep -q '^Refused annotation' <<<"$1"; then
+    sed -nE 's/^Refused annotation in [^:]*: /refused: /p' <<<"$1"
+    return
+  fi
   {
     sed -nE "s/.*Errors: ($NAMES)\$/\1/p" <<<"$1"
+    sed -nE "s/^[0-9]+\. ($NAMES) \[.*/\1/p" <<<"$1"
     sed -nE "s/.*Errors: [a-z_]+: error \[\"($NAMES)\"\]\$/\1/p" <<<"$1"
     sed -nE 's/.*EFailReached\(([a-z_]+),.*/\1/p' <<<"$1"
     tr -s ' \n' ' ' <<<"$1" |
@@ -68,6 +76,8 @@ errors() {
       grep -qE 'not covered|Not_covered' && echo not_covered
     grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
     grep -q 'Pure assertion failed' <<<"$1" && echo assert
+    grep -q "Couldn't assert" <<<"$1" && echo precondition
+    grep -q 'Postcondition of .* seems invalid' <<<"$1" && echo impossible_postcondition
   } | sort -u | paste -sd ' ' -
 }
 
@@ -75,8 +85,8 @@ errors() {
 # specification whose precondition holds nowhere has no line there.
 unchecked() {
   local checked left
-  checked=$(sed -nE 's/^Verifying .* procedure (.*)\.\.\. .*/\1/p' <<<"$2" | sort -u)
-  left=$(sed -nE 's/^spec ([A-Za-z0-9_]+).*/\1/p' "$1" | sort -u |
+  checked=$(sed -nE 's/^Verifying .*(procedure|lemma) (.*)\.\.\. .*/\2/p' <<<"$2" | sort -u)
+  left=$(sed -nE 's/^(\/\*@ *)?spec ([A-Za-z0-9_]+).*/\2/p' "$1" | sort -u |
     comm -23 - <(echo "$checked") | paste -sd ' ' -)
   if [ -z "$checked" ]; then
     echo ", with nothing checked"
@@ -100,7 +110,12 @@ run() {
   if [ "$mode" = verify ] && { [ "$code" = 0 ] || grep -q '^Verifying ' <<<"$out"; }; then
     got="$got$(unchecked "${!#}" "$out")"
     if [ "$code" != 0 ] && grep -q '^Verifying .* Success' <<<"$out"; then
-      got="$got, and some hold"
+      got="$got in $(sed -nE 's/^Verifying .* (.*)\.\.\. .*Failure$/\1/p' <<<"$out" |
+        sort -u | paste -sd ' ' -)"
+    fi
+    if grep -q 'taken on trust' <<<"$out"; then
+      got="$got, trusting $(sed -nE 's/^The specification of (.*) is taken on trust.*/\1/p' <<<"$out" |
+        sort -u | paste -sd ' ' -)"
     fi
   fi
   if grep -qs 'MAX BRANCHING STOP' "$WORK/file.log"; then got="$got, with a path dropped"; fi
@@ -128,7 +143,8 @@ source_of() {
 # Runs the programs that the table of the directory $1 lists, and refuses a file of
 # the directory that it does not list.
 suite() {
-  local program mode expected file source macro text given used=" " before=$runs
+  local program mode expected file source macro text given all fine code
+  local used=" " before=$runs
   local gil=$WORK/gil options=() word last=
   if [ ! -f "$1/expected" ]; then
     echo "${1#"$EX"/}: no table"
@@ -142,6 +158,7 @@ suite() {
 
   rm -rf "$gil"
   mkdir "$gil"
+  echo __builtin_annot >"$gil/declared"
   while read -r program mode expected; do
     case $program in '' | '#'* | options:) continue ;; esac
     if [ -f "$1/$program.gil" ]; then
@@ -150,8 +167,16 @@ suite() {
     fi
     source_of "$1" "$program"
     used+="$(basename "$source") "
-    if ! "$C2GIL" "$source" "${options[@]}" "${macro[@]}" \
-      >"$gil/$program.gil" 2>"$WORK/errors"; then
+    # under verify the instance has every function translated, and 2 says that some are
+    # refused
+    all=() fine=0
+    [ "$mode" = verify ] && all=(--all-functions --facts "$WORK/facts") fine=2
+    "$C2GIL" "$source" "${options[@]}" "${macro[@]}" "${all[@]}" \
+      >"$gil/$program.gil" 2>"$WORK/errors"
+    code=$?
+    [ "$mode" = verify ] &&
+      sed -nE 's/.*"procedure":"([^"]*)".*"declared":true.*/\1/p' "$WORK/facts" >>"$gil/declared"
+    if [ $code != 0 ] && [ $code != $fine ]; then
       echo "${1#"$EX"/}/$program: not compiled"
       cat "$WORK/errors"
       rm "$gil/$program.gil"
@@ -196,6 +221,9 @@ suite() {
 # says nothing of a call that does not fit: a missing argument is undefined, one
 # too many is dropped, and a procedure that does not exist stops a path only where
 # it is called. A compiler prints a call on one line; one that goes on is refused.
+# "$1/declared" lists what has no procedure and is looked at by the front end: a
+# function that is only declared, and an annotation in a body, which is printed as a
+# call.
 calls() {
   compgen -G "$1/*.gil" >/dev/null || return
   LC_ALL=C awk '
@@ -212,6 +240,7 @@ calls() {
       }
       return "an unknown number of"
     }
+    pass == 0 { declared[$0]; next }
     { gsub(/\(\*[^*]*\*\)/, "") }
     pass == 1 && /^ *proc / {
       name = $0; sub(/^ *proc +"?/, "", name); sub(/[^A-Za-z0-9_].*/, "", name)
@@ -226,6 +255,7 @@ calls() {
         n = arguments(rest)
         if ((FILENAME, name) in has) want = has[FILENAME, name]
         else if (("", name) in has) want = has["", name]
+        else if (name in declared) continue
         else { print FILENAME ":" FNR ": no procedure " name; bad = 1; continue }
         if (n != want) {
           print FILENAME ":" FNR ": " name " takes " want ", and is called with " n
@@ -234,7 +264,7 @@ calls() {
       }
     }
     END { exit bad }
-  ' pass=1 "$HERE"/runtime/*.gil own=1 "$1"/*.gil pass=2 "$1"/*.gil || status=1
+  ' "$1/declared" pass=1 "$HERE"/runtime/*.gil own=1 "$1"/*.gil pass=2 "$1"/*.gil || status=1
 }
 
 if [ $# -gt 0 ]; then
@@ -246,7 +276,7 @@ if [ $# -gt 0 ]; then
   exit $status
 fi
 
-OWN='permissions runtime specifications'
+OWN='permissions runtime specifications annotated annotated_refused'
 for directory in $OWN; do
   suite "$EX/$directory"
 done

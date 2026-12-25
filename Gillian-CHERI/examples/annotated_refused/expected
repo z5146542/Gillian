@@ -1,0 +1,35 @@
+# Annotations that the instance refuses, one in each file, and the reason that it gives.
+# program, mode, ending
+address                 verify  refused: the specification of f: the compiler does not translate the function
+array_of_structures     verify  refused: struct s: an array of struct in is not covered
+bit_field               verify  refused: struct s: the bit-field a is not covered
+body                    verify  refused: the function f has an annotation in its body, which is not covered
+body_called             verify  refused: the function g has an annotation in its body, which is not covered
+cell_size               verify  refused: the specification of f: int(#n) names a cell of 4 bytes, and that of p is int16, of 2; its value can be a variable, with an equation beside it
+declared                verify  refused: the specification of g: the function is only declared: a specification to rely on is an axiomatic one
+declared_unspecified    verify  refused: g is called and only declared, and has no axiomatic specification
+field_count             verify  refused: the specification of f: struct s has 2 fields, and 1 are given
+float                   verify  refused: the specification of f: float(#f): this instance has no floating-point numbers
+function_pointer        verify  refused: the specification of f: funptr(g): a pointer to a function is not covered
+global_type             verify  refused: the specification of f: g is a pointer to int32
+layout                  verify  refused: the specification of f: struct s has another layout in the compiler, or a function declares one of the same name
+other_parameters        verify  refused: the specification of f: the function's parameters are (x, y)
+parameter_in_ensures    verify  refused: the specification of f, ensures: the parameter x has no value after the call; a requires names the one before it, as in x == #x
+pointer_array           verify  refused: the specification of f: an array of a pointer to int32 is not covered
+pointer_as_list         verify  refused: the specification of f: p is a pointer, and is not written by its fields
+pointer_by_fields       verify  refused: the specification of f: ptr(#l, #o): a pointer is not written by its fields
+range_in_formula        verify  refused: the specification of f: ints_in(..) stands beside the ARRAY that it is about, and not inside a formula
+single                  verify  refused: the specification of f: single(#f): this instance has no floating-point numbers
+string_literal          verify  refused: the function f uses a string literal, which is not covered
+string_literal_called   verify  refused: the function g uses a string literal, which is not covered
+structure_by_value      verify  refused: the specification of f: x is struct s, which is not covered
+structure_returned      verify  refused: the specification of f: ret is struct s, which is not covered
+two_specifications      verify  refused: two specifications of f
+union                   verify  refused: the specification of f: the program has no struct u
+union_field             verify  refused: struct s: a structure or a union that has no tag, is not defined, or is declared in a function is not covered
+unknown_global          verify  refused: the specification of f: the program has no global h that a function uses
+unknown_name            verify  refused: the specification of f: y has no meaning here
+unknown_structure       verify  refused: the specification of f: the program has no struct s
+unsigned_array          verify  refused: the specification of f: an array of uint32 is not covered: the memory's number for an element may be another than C's
+untranslated            verify  refused: the specification of f: the compiler does not translate the function
+zeros                   verify  refused: the specification of f: ZEROS is not covered: nothing that a function does here gives one; an ARRAY can hold zeros

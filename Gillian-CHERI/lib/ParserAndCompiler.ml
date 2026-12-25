@@ -1,7 +1,11 @@
 (** The instance's front end. It reads C: a program is given as a [.c] file, and
     the compiler [c2gil] translates it to GIL, which calls the procedures of
     [runtime/*.gil]. The compiler is a program of its own, found on the [PATH];
-    the environment variable [C2GIL] names another. *)
+    the environment variable [C2GIL] names another.
+
+    Under [verify] the specifications come from the annotations in the C file,
+    as in Gillian-C3 ({!Gil_logic_gen}). The compiler does not read them: it
+    says what the program's types and names are ({!Facts}). *)
 
 module Exec_mode = Gillian.Utils.Exec_mode
 module Gillian_result = Gillian.Utils.Gillian_result
@@ -69,14 +73,15 @@ module Source_files = Gillian.IncrementalAnalysis.SourceFiles
     source file on record is [gil], which is new at each run: an incremental run
     analyses the program again, since a header, a macro or the compiler may have
     changed where [path] has not. *)
-let parse path gil =
+let parse path ~annotate gil =
   let open Gillian.Utils.Syntaxes.Result in
   let* { labeled_prog; init_data } = Parsing.parse_eprog_from_file gil in
-  let+ init_data =
+  let* init_data =
     Result.map_error
       (fun msg -> Gillian_result.Error.OperationError msg)
       (Global_env.of_yojson init_data)
   in
+  let+ labeled_prog = annotate labeled_prog in
   let source_files = Source_files.make () in
   Source_files.add_source_file source_files ~path:gil;
   Base.
@@ -87,26 +92,54 @@ let parse path gil =
       init_data;
     }
 
+(** The program with the annotations of the C file [path], by the facts that the
+    compiler wrote to [facts] *)
+let annotate path facts prog =
+  let of_result = function
+    | Ok facts -> facts
+    | Error msg -> Fmt.failwith "The facts of %s: %s" compiler msg
+  in
+  match
+    let facts = of_result (Facts.of_yojson (Yojson.Safe.from_file facts)) in
+    Gil_logic_gen.(annotate ~path facts (Reader.of_file path) prog)
+  with
+  | prog -> Ok prog
+  | exception Gil_logic_gen.Refused msg ->
+      Gillian_result.compilation_error
+        (Fmt.str "Refused annotation in %s: %s" path msg)
+  | exception Failure msg -> Gillian_result.compilation_error msg
+
 (** Compiles the C file [path] and parses the result. What the compiler says of
     a program that it translates goes to standard error, and what it says of one
     that it does not is the error. *)
 let compile path =
   let gil = Filename.temp_file "gillian-cheri" ".gil" in
   let err = Filename.temp_file "gillian-cheri" ".txt" in
-  Fun.protect ~finally:(fun () -> List.iter Sys.remove [ gil; err ])
+  let facts = Filename.temp_file "gillian-cheri" ".json" in
+  Fun.protect ~finally:(fun () -> List.iter Sys.remove [ gil; err; facts ])
   @@ fun () ->
+  let verifying =
+    Exec_mode.is_verification_exec !Gillian.Utils.Config.current_exec_mode
+  in
+  (* Every function may have a specification, and not only those that main reaches.
+     One that is not translated then fails, and the status is 2. *)
+  let arguments, annotate =
+    if verifying then
+      ([ "--all-functions"; "--facts"; facts ], annotate path facts)
+    else ([], Result.ok)
+  in
   let status =
     Sys.command
       (Filename.quote_command compiler ~stdout:gil ~stderr:err
-         (!TargetLangOptions.arguments @ [ path ]))
+         (!TargetLangOptions.arguments @ arguments @ [ path ]))
   in
   let messages =
     String.trim (In_channel.with_open_bin err In_channel.input_all)
   in
   match status with
-  | 0 ->
+  | (0 | 2) as status when status = 0 || verifying ->
       if messages <> "" then Fmt.epr "%s@." messages;
-      parse path gil
+      parse path ~annotate gil
   | 1 ->
       Gillian_result.compilation_error
         (Fmt.str "%s does not translate %s:\n%s" compiler path messages)
@@ -147,7 +180,11 @@ let initialize : Exec_mode.t -> unit = function
   | BiAbduction ->
       Fmt.epr "gillian-cheri: act is not offered on this memory@.";
       exit 124
-  | Verification -> Gillian.Utils.Config.delay_entailment := true
+  | Verification ->
+      Gillian.Utils.Config.delay_entailment := true;
+      (* The engine ends a path after this many branches, and [verify] then
+         reports the specification as proved. *)
+      Gillian.Utils.Config.max_branching := max_int
   | _ -> ()
 
 let fail_message _ ~code:_ _ = None

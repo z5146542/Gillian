@@ -8,6 +8,9 @@
  (libraries
   gillian
   cse-memory
+  cse-annotations
+  yojson
+  zarith
   gillian.ppx_sat.runtime
   ppx_deriving_yojson.runtime)
  (preprocess
