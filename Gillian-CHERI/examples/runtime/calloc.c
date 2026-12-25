@@ -95,6 +95,12 @@ int main(void)
   }
   no_bytes(0);
   no_bytes(2);
+  // 4 * n is 2^64 + 4
+  size_t n = ((size_t)1 << 62) + 1;
+  assert(calloc(n, 4) == NULL && calloc(4, n) == NULL && calloc((size_t)-1, 2) == NULL);
+#if WAY == 4
+  *(int *)calloc(n, 4) = 1;
+#endif
   assert(of_int(1) == 0 && of_long(2) == 0 && of_size(2) == 0 && of_others(2, 4) == 0);
   return 0;
 }

@@ -77,8 +77,9 @@ Some of it needs care:
   is known or not. `memset` writes any other byte in a loop, one after the other. With an
   unknown length that loop has no last round, and the function that calls it cannot be
   proved.
-- `calloc(n, size)` stops with the error `Type` if `n * size` is not below 2^64, where C's
-  gives `NULL`.
+- `calloc(n, size)` gives `NULL` if `n * size` is not below 2^64, as C's does, and otherwise a
+  block. So a function that does not test what it gets needs a limit on `n` in its
+  `requires`.
 - `ZEROS(p, n)` is what one store of zeros leaves, or several side by side. A function that
   stores the number 0 in each element can claim them by `->` or `ARRAY`, not by `ZEROS`.
   The other way round it works: with `ZEROS` one can call a function that asks for an

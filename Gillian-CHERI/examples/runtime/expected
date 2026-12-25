@@ -57,6 +57,7 @@ calloc_twin               both  assert
 calloc_way1               both  LengthViolation
 calloc_way2               both  LengthViolation
 calloc_way3               both  address_equality
+calloc_way4               both  TagViolation
 divide_by_zero            both  undefined_behaviour
 division_errors           wpst  undefined_behaviour
 division_forks            wpst  ok, with a path dropped

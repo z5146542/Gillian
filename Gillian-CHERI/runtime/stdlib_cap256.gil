@@ -30,13 +30,17 @@ proc i__memcpy(dst, src, n) {
        return
 };
 
+(* NULL where the product does not fit in a size_t *)
 proc calloc(n, size) {
        n := "i__integer"(n);
        size := "i__integer"(size);
        len := n i* size;
-       r := [alloc](len);
+       goto [ len i< 18446744073709551616i ] fit big;
+  fit: r := [alloc](len);
        u := [store_zeros](l-nth(r, 0i), len);
        ret := l-nth(r, 0i);
+       return;
+  big: ret := [NULL]();
        return
 };
 

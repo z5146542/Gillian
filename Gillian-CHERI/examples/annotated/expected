@@ -25,7 +25,8 @@ bytes              verify  ok
 bytes_twin         verify  postcondition
 calloc             verify  ok
 calloc_twin        verify  postcondition
-calloc_unbounded   verify  Type
+calloc_unbounded   verify  ok
+calloc_unbounded_twin  verify  TagViolation in first
 cells              verify  ok
 cells_twin         verify  postcondition in fresh heap store through
 copy               verify  ok

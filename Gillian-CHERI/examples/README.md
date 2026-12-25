@@ -11,9 +11,9 @@ They are not an evaluation on C programs.
 | directory | programs | what they are | source |
 | --- | --- | --- | --- |
 | `permissions` | 9 | one right of a capability each, and its check | written here |
-| `runtime` | 108 | the procedures of `runtime/` | written here |
+| `runtime` | 109 | the procedures of `runtime/` | written here |
 | `specifications` | 12 | specifications, in GIL, for the mode `verify` | written here |
-| `annotated` | 66 | specifications in the comments of C files, for `verify` | written here |
+| `annotated` | 67 | specifications in the comments of C files, for `verify` | written here |
 | `annotated_refused` | 50 | annotations that the instance refuses, one in each | written here |
 | `on_trust` | 6 | what a proof can take on trust, and the line that the run prints for it | written here |
 | `paper` | 10 | the programs of the paper's evaluation | 1 |
