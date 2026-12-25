@@ -1,0 +1,56 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 35 *)
+        count := undefined;
+        count := {{ "uint64", 8i }};
+        (* line 36 *)
+        array_c_36_vla_size_1 := undefined;
+        array_c_36_vla_size_1 := count;
+        tmp_1 := undefined;
+        tmp_1 := array_c_36_vla_size_1;
+        t0 := "i__binops_cmp_ge"(tmp_1, {{ "uint64", 0i }});
+        t1 := "i__bool_of_value"(t0);
+        assert (t1);
+        t2 := "i__binops_cmp_leq"(tmp_1, {{ "uint64", 18446744073709551615i }});
+        t3 := "i__bool_of_value"(t2);
+        t4 := "i__value_of_bool"((not t3));
+        t5 := "i__bool_of_value"(t4);
+        assert ((not t5));
+        t6 := "i__binops_mul"(tmp_1, {{ "uint64", 1i }});
+        t7 := "i__malloc"(t6);
+        buffer := t7;
+        (* line 37 *)
+        x := undefined;
+        x := buffer;
+        (* line 38 *)
+        return_value____builtin_cheri_length_get_2 := undefined;
+        t8 := "i__cheri_length_get"(x);
+        return_value____builtin_cheri_length_get_2 := t8;
+        t9 := "i__unops_cast"("int64", return_value____builtin_cheri_length_get_2);
+        t10 := "i__unops_cast"("int64", count);
+        t11 := "i__binops_cmp_eq"(t9, t10);
+        t12 := "i__bool_of_value"(t11);
+        assert (t12);
+        (* line 39 *)
+        i := undefined;
+        i := {{ "uint64", 0i }};
+  l0:   t13 := "i__binops_cmp_lt"(i, count);
+        t14 := "i__bool_of_value"(t13);
+        goto [(not t14)] l1 l2;
+        (* line 41 *)
+  l2:   t15 := "i__unops_cast"(4i, x);
+        t16 := "i__unops_cast"("int64", i);
+        t17 := "i__binops_add"(t15, t16);
+        t18 := "i__unops_cast"("int32", i);
+        t19 := "i__store"(t17, t18, "int32");
+        (* line 39 *)
+        t20 := "i__binops_add"(i, {{ "uint64", 1i }});
+        i := t20;
+        goto l0;
+        (* line 43 *)
+  l1:   ret := {{ "int32", 0i }};
+        t21 := "i__free"(buffer);
+        goto l3;
+  l3:   return
+};

@@ -1,0 +1,32 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 7 *)
+        a := undefined;
+        return_value__nondet_int_1 := undefined;
+        t0 := fresh_svar();
+        assume_type (t0, Int);
+        assume (((-2147483648i i<= t0) and (t0 i<= 2147483647i)));
+        return_value__nondet_int_1 := {{ "int32", t0 }};
+        a := return_value__nondet_int_1;
+        b := undefined;
+        return_value__nondet_int_2 := undefined;
+        t1 := fresh_svar();
+        assume_type (t1, Int);
+        assume (((-2147483648i i<= t1) and (t1 i<= 2147483647i)));
+        return_value__nondet_int_2 := {{ "int32", t1 }};
+        b := return_value__nondet_int_2;
+        (* line 9 *)
+        t2 := "i__binops_cmp_eq"(a, b);
+        t3 := "i__bool_of_value"(t2);
+        assume (t3);
+        (* line 13 *)
+        t4 := "i__binops_cmp_lt"(a, b);
+        t5 := "i__bool_of_value"(t4);
+        assert (t5);
+        (* line 14 *)
+        ret := {{ "int32", 0i }};
+        goto l0;
+        (* line 15 *)
+  l0:   return
+};

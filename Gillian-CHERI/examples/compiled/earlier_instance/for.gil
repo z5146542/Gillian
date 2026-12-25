@@ -1,0 +1,309 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 2 *)
+        i := undefined;
+        i := {{ "int32", 0i }};
+  l0:   t0 := "i__binops_cmp_lt"(i, {{ "int32", 10i }});
+        t1 := "i__bool_of_value"(t0);
+        goto [(not t1)] l1 l2;
+  l2:   i := i;
+        t2 := "i__binops_add"(i, {{ "int32", 1i }});
+        i := t2;
+        goto l0;
+        (* line 3 *)
+  l1:   i_2 := undefined;
+        i_2 := {{ "int32", 0i }};
+  l3:   t3 := "i__binops_cmp_lt"(i_2, {{ "int32", 10i }});
+        t4 := "i__bool_of_value"(t3);
+        goto [(not t4)] l4 l5;
+  l5:   i_2 := i_2;
+        t5 := "i__binops_add"(i_2, {{ "int32", 1i }});
+        i_2 := t5;
+        goto l3;
+        (* line 4 *)
+  l4:   i_3 := undefined;
+        i_3 := {{ "int32", 0i }};
+  l6:   t6 := "i__binops_cmp_lt"(i_3, {{ "int32", 10i }});
+        t7 := "i__bool_of_value"(t6);
+        goto [(not t7)] l7 l8;
+  l8:   i_3 := i_3;
+        t8 := "i__binops_add"(i_3, {{ "int32", 1i }});
+        i_3 := t8;
+        goto l6;
+        (* line 5 *)
+  l7:   i_4 := undefined;
+        i_4 := {{ "int32", 0i }};
+  l9:   t9 := "i__binops_cmp_lt"(i_4, {{ "int32", 10i }});
+        t10 := "i__bool_of_value"(t9);
+        goto [(not t10)] l10 l11;
+  l11:  i_4 := i_4;
+        t11 := "i__binops_add"(i_4, {{ "int32", 1i }});
+        i_4 := t11;
+        goto l9;
+        (* line 6 *)
+  l10:  i_5 := undefined;
+        i_5 := {{ "int32", 0i }};
+  l12:  t12 := "i__binops_cmp_lt"(i_5, {{ "int32", 10i }});
+        t13 := "i__bool_of_value"(t12);
+        goto [(not t13)] l13 l14;
+  l14:  i_5 := i_5;
+        t14 := "i__binops_add"(i_5, {{ "int32", 1i }});
+        i_5 := t14;
+        goto l12;
+        (* line 7 *)
+  l13:  i_6 := undefined;
+        i_6 := {{ "int32", 0i }};
+  l15:  t15 := "i__binops_cmp_lt"(i_6, {{ "int32", 10i }});
+        t16 := "i__bool_of_value"(t15);
+        goto [(not t16)] l16 l17;
+  l17:  i_6 := i_6;
+        t17 := "i__binops_add"(i_6, {{ "int32", 1i }});
+        i_6 := t17;
+        goto l15;
+        (* line 8 *)
+  l16:  i_7 := undefined;
+        i_7 := {{ "int32", 0i }};
+  l18:  t18 := "i__binops_cmp_lt"(i_7, {{ "int32", 10i }});
+        t19 := "i__bool_of_value"(t18);
+        goto [(not t19)] l19 l20;
+  l20:  i_7 := i_7;
+        t20 := "i__binops_add"(i_7, {{ "int32", 1i }});
+        i_7 := t20;
+        goto l18;
+        (* line 9 *)
+  l19:  i_8 := undefined;
+        i_8 := {{ "int32", 0i }};
+  l21:  t21 := "i__binops_cmp_lt"(i_8, {{ "int32", 10i }});
+        t22 := "i__bool_of_value"(t21);
+        goto [(not t22)] l22 l23;
+  l23:  i_8 := i_8;
+        t23 := "i__binops_add"(i_8, {{ "int32", 1i }});
+        i_8 := t23;
+        goto l21;
+        (* line 10 *)
+  l22:  i_9 := undefined;
+        i_9 := {{ "int32", 0i }};
+  l24:  t24 := "i__binops_cmp_lt"(i_9, {{ "int32", 10i }});
+        t25 := "i__bool_of_value"(t24);
+        goto [(not t25)] l25 l26;
+  l26:  i_9 := i_9;
+        t26 := "i__binops_add"(i_9, {{ "int32", 1i }});
+        i_9 := t26;
+        goto l24;
+        (* line 11 *)
+  l25:  i_10 := undefined;
+        i_10 := {{ "int32", 0i }};
+  l27:  t27 := "i__binops_cmp_lt"(i_10, {{ "int32", 10i }});
+        t28 := "i__bool_of_value"(t27);
+        goto [(not t28)] l28 l29;
+  l29:  i_10 := i_10;
+        t29 := "i__binops_add"(i_10, {{ "int32", 1i }});
+        i_10 := t29;
+        goto l27;
+        (* line 12 *)
+  l28:  i_11 := undefined;
+        i_11 := {{ "int32", 0i }};
+  l30:  t30 := "i__binops_cmp_lt"(i_11, {{ "int32", 10i }});
+        t31 := "i__bool_of_value"(t30);
+        goto [(not t31)] l31 l32;
+  l32:  i_11 := i_11;
+        t32 := "i__binops_add"(i_11, {{ "int32", 1i }});
+        i_11 := t32;
+        goto l30;
+        (* line 13 *)
+  l31:  i_12 := undefined;
+        i_12 := {{ "int32", 0i }};
+  l33:  t33 := "i__binops_cmp_lt"(i_12, {{ "int32", 10i }});
+        t34 := "i__bool_of_value"(t33);
+        goto [(not t34)] l34 l35;
+  l35:  i_12 := i_12;
+        t35 := "i__binops_add"(i_12, {{ "int32", 1i }});
+        i_12 := t35;
+        goto l33;
+        (* line 14 *)
+  l34:  i_13 := undefined;
+        i_13 := {{ "int32", 0i }};
+  l36:  t36 := "i__binops_cmp_lt"(i_13, {{ "int32", 10i }});
+        t37 := "i__bool_of_value"(t36);
+        goto [(not t37)] l37 l38;
+  l38:  i_13 := i_13;
+        t38 := "i__binops_add"(i_13, {{ "int32", 1i }});
+        i_13 := t38;
+        goto l36;
+        (* line 15 *)
+  l37:  i_14 := undefined;
+        i_14 := {{ "int32", 0i }};
+  l39:  t39 := "i__binops_cmp_lt"(i_14, {{ "int32", 10i }});
+        t40 := "i__bool_of_value"(t39);
+        goto [(not t40)] l40 l41;
+  l41:  i_14 := i_14;
+        t41 := "i__binops_add"(i_14, {{ "int32", 1i }});
+        i_14 := t41;
+        goto l39;
+        (* line 16 *)
+  l40:  i_15 := undefined;
+        i_15 := {{ "int32", 0i }};
+  l42:  t42 := "i__binops_cmp_lt"(i_15, {{ "int32", 10i }});
+        t43 := "i__bool_of_value"(t42);
+        goto [(not t43)] l43 l44;
+  l44:  i_15 := i_15;
+        t44 := "i__binops_add"(i_15, {{ "int32", 1i }});
+        i_15 := t44;
+        goto l42;
+        (* line 17 *)
+  l43:  i_16 := undefined;
+        i_16 := {{ "int32", 0i }};
+  l45:  t45 := "i__binops_cmp_lt"(i_16, {{ "int32", 10i }});
+        t46 := "i__bool_of_value"(t45);
+        goto [(not t46)] l46 l47;
+  l47:  i_16 := i_16;
+        t47 := "i__binops_add"(i_16, {{ "int32", 1i }});
+        i_16 := t47;
+        goto l45;
+        (* line 18 *)
+  l46:  i_17 := undefined;
+        i_17 := {{ "int32", 0i }};
+  l48:  t48 := "i__binops_cmp_lt"(i_17, {{ "int32", 10i }});
+        t49 := "i__bool_of_value"(t48);
+        goto [(not t49)] l49 l50;
+  l50:  i_17 := i_17;
+        t50 := "i__binops_add"(i_17, {{ "int32", 1i }});
+        i_17 := t50;
+        goto l48;
+        (* line 19 *)
+  l49:  i_18 := undefined;
+        i_18 := {{ "int32", 0i }};
+  l51:  t51 := "i__binops_cmp_lt"(i_18, {{ "int32", 10i }});
+        t52 := "i__bool_of_value"(t51);
+        goto [(not t52)] l52 l53;
+  l53:  i_18 := i_18;
+        t53 := "i__binops_add"(i_18, {{ "int32", 1i }});
+        i_18 := t53;
+        goto l51;
+        (* line 20 *)
+  l52:  i_19 := undefined;
+        i_19 := {{ "int32", 0i }};
+  l54:  t54 := "i__binops_cmp_lt"(i_19, {{ "int32", 10i }});
+        t55 := "i__bool_of_value"(t54);
+        goto [(not t55)] l55 l56;
+  l56:  i_19 := i_19;
+        t56 := "i__binops_add"(i_19, {{ "int32", 1i }});
+        i_19 := t56;
+        goto l54;
+        (* line 21 *)
+  l55:  i_20 := undefined;
+        i_20 := {{ "int32", 0i }};
+  l57:  t57 := "i__binops_cmp_lt"(i_20, {{ "int32", 10i }});
+        t58 := "i__bool_of_value"(t57);
+        goto [(not t58)] l58 l59;
+  l59:  i_20 := i_20;
+        t59 := "i__binops_add"(i_20, {{ "int32", 1i }});
+        i_20 := t59;
+        goto l57;
+        (* line 22 *)
+  l58:  i_21 := undefined;
+        i_21 := {{ "int32", 0i }};
+  l60:  t60 := "i__binops_cmp_lt"(i_21, {{ "int32", 10i }});
+        t61 := "i__bool_of_value"(t60);
+        goto [(not t61)] l61 l62;
+  l62:  i_21 := i_21;
+        t62 := "i__binops_add"(i_21, {{ "int32", 1i }});
+        i_21 := t62;
+        goto l60;
+        (* line 23 *)
+  l61:  i_22 := undefined;
+        i_22 := {{ "int32", 0i }};
+  l63:  t63 := "i__binops_cmp_lt"(i_22, {{ "int32", 10i }});
+        t64 := "i__bool_of_value"(t63);
+        goto [(not t64)] l64 l65;
+  l65:  i_22 := i_22;
+        t65 := "i__binops_add"(i_22, {{ "int32", 1i }});
+        i_22 := t65;
+        goto l63;
+        (* line 24 *)
+  l64:  i_23 := undefined;
+        i_23 := {{ "int32", 0i }};
+  l66:  t66 := "i__binops_cmp_lt"(i_23, {{ "int32", 10i }});
+        t67 := "i__bool_of_value"(t66);
+        goto [(not t67)] l67 l68;
+  l68:  i_23 := i_23;
+        t68 := "i__binops_add"(i_23, {{ "int32", 1i }});
+        i_23 := t68;
+        goto l66;
+        (* line 25 *)
+  l67:  i_24 := undefined;
+        i_24 := {{ "int32", 0i }};
+  l69:  t69 := "i__binops_cmp_lt"(i_24, {{ "int32", 10i }});
+        t70 := "i__bool_of_value"(t69);
+        goto [(not t70)] l70 l71;
+  l71:  i_24 := i_24;
+        t71 := "i__binops_add"(i_24, {{ "int32", 1i }});
+        i_24 := t71;
+        goto l69;
+        (* line 26 *)
+  l70:  i_25 := undefined;
+        i_25 := {{ "int32", 0i }};
+  l72:  t72 := "i__binops_cmp_lt"(i_25, {{ "int32", 10i }});
+        t73 := "i__bool_of_value"(t72);
+        goto [(not t73)] l73 l74;
+  l74:  i_25 := i_25;
+        t74 := "i__binops_add"(i_25, {{ "int32", 1i }});
+        i_25 := t74;
+        goto l72;
+        (* line 27 *)
+  l73:  i_26 := undefined;
+        i_26 := {{ "int32", 0i }};
+  l75:  t75 := "i__binops_cmp_lt"(i_26, {{ "int32", 10i }});
+        t76 := "i__bool_of_value"(t75);
+        goto [(not t76)] l76 l77;
+  l77:  i_26 := i_26;
+        t77 := "i__binops_add"(i_26, {{ "int32", 1i }});
+        i_26 := t77;
+        goto l75;
+        (* line 28 *)
+  l76:  i_27 := undefined;
+        i_27 := {{ "int32", 0i }};
+  l78:  t78 := "i__binops_cmp_lt"(i_27, {{ "int32", 10i }});
+        t79 := "i__bool_of_value"(t78);
+        goto [(not t79)] l79 l80;
+  l80:  i_27 := i_27;
+        t80 := "i__binops_add"(i_27, {{ "int32", 1i }});
+        i_27 := t80;
+        goto l78;
+        (* line 29 *)
+  l79:  i_28 := undefined;
+        i_28 := {{ "int32", 0i }};
+  l81:  t81 := "i__binops_cmp_lt"(i_28, {{ "int32", 10i }});
+        t82 := "i__bool_of_value"(t81);
+        goto [(not t82)] l82 l83;
+  l83:  i_28 := i_28;
+        t83 := "i__binops_add"(i_28, {{ "int32", 1i }});
+        i_28 := t83;
+        goto l81;
+        (* line 30 *)
+  l82:  i_29 := undefined;
+        i_29 := {{ "int32", 0i }};
+  l84:  t84 := "i__binops_cmp_lt"(i_29, {{ "int32", 10i }});
+        t85 := "i__bool_of_value"(t84);
+        goto [(not t85)] l85 l86;
+  l86:  i_29 := i_29;
+        t86 := "i__binops_add"(i_29, {{ "int32", 1i }});
+        i_29 := t86;
+        goto l84;
+        (* line 31 *)
+  l85:  i_30 := undefined;
+        i_30 := {{ "int32", 0i }};
+  l87:  t87 := "i__binops_cmp_lt"(i_30, {{ "int32", 10i }});
+        t88 := "i__bool_of_value"(t87);
+        goto [(not t88)] l88 l89;
+  l89:  i_30 := i_30;
+        t89 := "i__binops_add"(i_30, {{ "int32", 1i }});
+        i_30 := t89;
+        goto l87;
+        (* line 32 *)
+  l88:  ret := {{ "int32", 0i }};
+        goto l90;
+        (* line 33 *)
+  l90:  return
+};

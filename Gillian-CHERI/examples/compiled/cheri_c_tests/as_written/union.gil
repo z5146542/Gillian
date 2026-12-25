@@ -1,0 +1,85 @@
+#begin_init_data
+[{"loc": "$loc_ptr", "kind": "var", "name": "ptr"},
+ {"loc": "$loc_buffer", "kind": "var", "name": "buffer"}]
+#end_init_data
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 39 *)
+        t0 := "i__global_make"($loc_ptr, {{ "uint64", 16i }});
+        t1 := "i__global"($loc_buffer, {{ "uint64", 8i }}, false);
+        t2 := "i__store"(t0, t1, "cap");
+        t3 := "i__global_finish"($loc_ptr);
+        (* line 38 *)
+        t4 := "i__global_make"($loc_buffer, {{ "uint64", 8i }});
+        t5 := "i__unops_cast"(1i, t4);
+        t6 := "i__store"(t5, {{ "uint8", 49i }}, "uint8");
+        t7 := "i__binops_add"(t5, {{ "int64", 1i }});
+        t8 := "i__store"(t7, {{ "uint8", 50i }}, "uint8");
+        t9 := "i__binops_add"(t5, {{ "int64", 2i }});
+        t10 := "i__store"(t9, {{ "uint8", 51i }}, "uint8");
+        t11 := "i__binops_add"(t5, {{ "int64", 3i }});
+        t12 := "i__store"(t11, {{ "uint8", 52i }}, "uint8");
+        t13 := "i__binops_add"(t5, {{ "int64", 4i }});
+        t14 := "i__store"(t13, {{ "uint8", 53i }}, "uint8");
+        t15 := "i__binops_add"(t5, {{ "int64", 5i }});
+        t16 := "i__store"(t15, {{ "uint8", 54i }}, "uint8");
+        t17 := "i__binops_add"(t5, {{ "int64", 6i }});
+        t18 := "i__store"(t17, {{ "uint8", 55i }}, "uint8");
+        t19 := "i__global_finish"($loc_buffer);
+        ret := "main_2"();
+        return
+};
+
+proc main_2() {
+        (* line 47 *)
+        t0 := "i__malloc"({{ "uint64", 32i }});
+        p := t0;
+        (* line 48 *)
+        t1 := "i__global"($loc_ptr, {{ "uint64", 16i }}, false);
+        t2 := "i__load"(t1, "cap");
+        t3 := "i__store"(p, t2, "cap");
+        (* line 49 *)
+        return_value____builtin_cheri_length_get_1 := undefined;
+        t4 := "i__load"(p, "cap");
+        t5 := "i__cheri_length_get"(t4);
+        return_value____builtin_cheri_length_get_1 := t5;
+        t6 := "i__unops_cast"("int64", return_value____builtin_cheri_length_get_1);
+        t7 := "i__binops_cmp_eq"(t6, {{ "int64", 8i }});
+        t8 := "i__bool_of_value"(t7);
+        assert (t8);
+        (* line 50 *)
+        return_value____builtin_cheri_tag_get_2 := undefined;
+        t9 := "i__load"(p, "cap");
+        t10 := "i__cheri_tag_get"(t9);
+        return_value____builtin_cheri_tag_get_2 := t10;
+        t11 := "i__unops_cast"("int64", return_value____builtin_cheri_tag_get_2);
+        t12 := "i__binops_cmp_eq"(t11, {{ "int64", 1i }});
+        t13 := "i__bool_of_value"(t12);
+        assert (t13);
+        (* line 51 *)
+        t14 := "i__binops_cmp_eq"({{ "uint64", 16i }}, {{ "uint64", 32i }});
+        t15 := "i__bool_of_value"(t14);
+        goto [(not t15)] l0 l1;
+        (* line 53 *)
+  l1:   t16 := "i__unops_cast"(8i, p);
+        t17 := "i__binops_add"(t16, {{ "int64", 3i }});
+        t18 := "i__store"(t17, {{ "int64", 400i }}, "int64");
+        goto l2;
+        (* line 57 *)
+  l0:   t19 := "i__store"(p, {{ "int64", 400i }}, "int64");
+        (* line 59 *)
+  l2:   return_value____builtin_cheri_tag_get_3 := undefined;
+        t20 := "i__load"(p, "cap");
+        t21 := "i__cheri_tag_get"(t20);
+        return_value____builtin_cheri_tag_get_3 := t21;
+        t22 := "i__unops_cast"("int64", return_value____builtin_cheri_tag_get_3);
+        t23 := "i__binops_cmp_eq"(t22, {{ "int64", 0i }});
+        t24 := "i__bool_of_value"(t23);
+        assert (t24);
+        (* line 60 *)
+        ret := {{ "int32", 0i }};
+        t25 := "i__free"(p);
+        goto l3;
+  l3:   return
+};

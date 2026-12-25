@@ -1,0 +1,28 @@
+#begin_init_data
+[{"loc": "$loc_n", "kind": "var", "name": "n"}]
+#end_init_data
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 4 *)
+        t0 := "i__global_make"($loc_n, {{ "uint64", 4i }});
+        t1 := "i__store"(t0, {{ "int32", 1i }}, "int32");
+        t2 := "i__global_finish"($loc_n);
+        ret := "main_2"();
+        return
+};
+
+proc main_2() {
+        (* line 8 *)
+        x := undefined;
+        p := undefined;
+        t0 := "i__global"($loc_n, {{ "uint64", 4i }}, false);
+        p := t0;
+        (* line 9 *)
+        t1 := "i__store"(p, x, "int32");
+        (* line 10 *)
+        ret := {{ "int32", 0i }};
+        goto l0;
+        (* line 11 *)
+  l0:   return
+};

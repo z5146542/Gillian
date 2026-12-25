@@ -1,0 +1,165 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 82 *)
+        max := undefined;
+        max := {{ "int32", 9i }};
+        (* line 84 *)
+        i := undefined;
+        i := {{ "int32", 1i }};
+  l0:   t0 := "i__binops_cmp_leq"(i, max);
+        t1 := "i__bool_of_value"(t0);
+        goto [(not t1)] l1 l2;
+        (* line 86 *)
+  l2:   t2 := "i__binops_leftshift"({{ "int32", 1i }}, i);
+        t3 := "i__unops_cast"("int64", t2);
+        t4 := "check_size"(t3);
+        (* line 87 *)
+        t5 := "i__binops_leftshift"({{ "int32", 1i }}, i);
+        t6 := "i__binops_add"(t5, {{ "int32", 1i }});
+        t7 := "i__unops_cast"("int64", t6);
+        t8 := "check_size"(t7);
+        (* line 84 *)
+        t9 := "i__binops_add"(i, {{ "int32", 1i }});
+        i := t9;
+        goto l0;
+        (* line 89 *)
+  l1:   ret := {{ "int32", 0i }};
+        goto l3;
+  l3:   return
+};
+
+proc check_size(size) {
+        (* line 62 *)
+        a := undefined;
+        return_value__gil_malloc_1 := undefined;
+        t0 := "i__unops_cast"("uint64", size);
+        t1 := "i__malloc"(t0);
+        return_value__gil_malloc_1 := t1;
+        a := return_value__gil_malloc_1;
+        (* line 63 *)
+        t2 := "i__unops_cast"("uint64", size);
+        t3 := "check_allocation"(a, t2);
+        (* line 64 *)
+        b := undefined;
+        return_value__calloc_2 := undefined;
+        t4 := "i__unops_cast"("uint64", size);
+        t5 := "calloc"(t4, {{ "uint64", 1i }});
+        return_value__calloc_2 := t5;
+        b := return_value__calloc_2;
+        (* line 65 *)
+        t6 := "i__unops_cast"("uint64", size);
+        t7 := "check_allocation"(b, t6);
+        (* line 66 *)
+        i := undefined;
+        i := {{ "int32", 0i }};
+  l0:   t8 := "i__unops_cast"("int64", i);
+        t9 := "i__binops_sub"(size, {{ "int64", 1i }});
+        t10 := "i__binops_cmp_lt"(t8, t9);
+        t11 := "i__bool_of_value"(t10);
+        goto [(not t11)] l1 l2;
+        (* line 68 *)
+  l2:   t12 := "i__unops_cast"(1i, b);
+        t13 := "i__unops_cast"("int64", i);
+        t14 := "i__binops_add"(t12, t13);
+        t15 := "i__load"(t14, "uint8");
+        t16 := "i__unops_cast"("int64", t15);
+        t17 := "i__binops_cmp_eq"(t16, {{ "int64", 0i }});
+        t18 := "i__bool_of_value"(t17);
+        assert (t18);
+        (* line 66 *)
+        t19 := "i__binops_add"(i, {{ "int32", 1i }});
+        i := t19;
+        goto l0;
+        (* line 70 *)
+  l1:   t20 := "i__free"(a);
+        a := t20;
+        (* line 71 *)
+        t21 := "i__free"(b);
+        b := t21;
+        (* line 72 *)
+  l3:   ret := undefined;
+        return
+};
+
+proc check_allocation(a, size) {
+        (* line 39 *)
+        return_value____builtin_cheri_tag_get_1 := undefined;
+        t0 := "i__cheri_tag_get"(a);
+        return_value____builtin_cheri_tag_get_1 := t0;
+        t1 := "i__unops_cast"("_Bool", return_value____builtin_cheri_tag_get_1);
+        t2 := "i__bool_of_value"(t1);
+        assert (t2);
+        (* line 40 *)
+        return_value____builtin_cheri_length_get_2 := undefined;
+        t3 := "i__cheri_length_get"(a);
+        return_value____builtin_cheri_length_get_2 := t3;
+        return_value____builtin_cheri_offset_get_3 := undefined;
+        t4 := "i__cheri_offset_get"(a);
+        return_value____builtin_cheri_offset_get_3 := t4;
+        t5 := "i__binops_sub"(return_value____builtin_cheri_length_get_2, return_value____builtin_cheri_offset_get_3);
+        t6 := "i__binops_cmp_geq"(t5, size);
+        t7 := "i__bool_of_value"(t6);
+        assert (t7);
+        (* line 44 *)
+        return_value__i__builtin_cheri_perms_get_4 := undefined;
+        t8 := "i__builtin_cheri_perms_get"(a, {{ "int32", 3i }});
+        return_value__i__builtin_cheri_perms_get_4 := t8;
+        t9 := "i__unops_cast"("_Bool", return_value__i__builtin_cheri_perms_get_4);
+        t10 := "i__bool_of_value"(t9);
+        assert (t10);
+        (* line 45 *)
+        return_value__i__builtin_cheri_perms_get_5 := undefined;
+        t11 := "i__builtin_cheri_perms_get"(a, {{ "int32", 1i }});
+        return_value__i__builtin_cheri_perms_get_5 := t11;
+        t12 := "i__unops_cast"("_Bool", return_value__i__builtin_cheri_perms_get_5);
+        t13 := "i__bool_of_value"(t12);
+        assert (t13);
+        (* line 46 *)
+        return_value__i__builtin_cheri_perms_get_6 := undefined;
+        t14 := "i__builtin_cheri_perms_get"(a, {{ "int32", 2i }});
+        return_value__i__builtin_cheri_perms_get_6 := t14;
+        t15 := "i__unops_cast"("_Bool", return_value__i__builtin_cheri_perms_get_6);
+        t16 := "i__bool_of_value"(t15);
+        assert (t16);
+        (* line 47 *)
+        return_value__i__builtin_cheri_perms_get_7 := undefined;
+        t17 := "i__builtin_cheri_perms_get"(a, {{ "int32", 0i }});
+        return_value__i__builtin_cheri_perms_get_7 := t17;
+        t18 := "i__unops_cast"("_Bool", return_value__i__builtin_cheri_perms_get_7);
+        t19 := "i__bool_of_value"(t18);
+        assert (t19);
+        (* line 48 *)
+        return_value____builtin_cheri_offset_get_8 := undefined;
+        t20 := "i__cheri_offset_get"(a);
+        return_value____builtin_cheri_offset_get_8 := t20;
+        t21 := "i__unops_cast"("int64", return_value____builtin_cheri_offset_get_8);
+        t22 := "i__binops_cmp_eq"(t21, {{ "int64", 0i }});
+        t23 := "i__bool_of_value"(t22);
+        assert (t23);
+        (* line 50 *)
+        return_value____builtin_cheri_length_get_9 := undefined;
+        t24 := "i__cheri_length_get"(a);
+        return_value____builtin_cheri_length_get_9 := t24;
+        t25 := "i__binops_cmp_geq"(return_value____builtin_cheri_length_get_9, size);
+        t26 := "i__bool_of_value"(t25);
+        assert (t26);
+        (* line 56 *)
+        t27 := "i__binops_cmp_geq"(size, {{ "uint64", 16i }});
+        t28 := "i__bool_of_value"(t27);
+        goto [(not t28)] l0 l1;
+        (* line 57 *)
+  l1:   return_value____builtin_cheri_base_get_10 := undefined;
+        t29 := "i__cheri_base_get"(a);
+        return_value____builtin_cheri_base_get_10 := t29;
+        t30 := "i__binops_sub"({{ "uint64", 16i }}, {{ "uint64", 1i }});
+        t31 := "i__binops_bitwiseand"(return_value____builtin_cheri_base_get_10, t30);
+        t32 := "i__unops_cast"("int64", t31);
+        t33 := "i__binops_cmp_eq"(t32, {{ "int64", 0i }});
+        t34 := "i__bool_of_value"(t33);
+        assert (t34);
+        (* line 58 *)
+  l0:   skip;
+  l2:   ret := undefined;
+        return
+};

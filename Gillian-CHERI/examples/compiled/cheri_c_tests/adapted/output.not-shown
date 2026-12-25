@@ -1,0 +1,2 @@
+That the program goes on after the refused load: the load is in output-load, and what follows it here.
+That passing a pointer as __cheri_output takes the load permissions away: here the program does it itself.

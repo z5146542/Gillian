@@ -1,0 +1,31 @@
+--- a/clang-purecap/clang_purecap_input.c
++++ b/clang-purecap/clang_purecap_input.c
+@@ -31,7 +31,7 @@
+ #define TEST_EXPECTED_FAULTS 1
+ #include "cheri_c_test.h"
+ 
+-static int foo(__cheri_input int* x)
++static int foo(int* x)
+ {
+ 	// Check that we can read from the variable
+ 	int y = *(int*)x;
+@@ -40,17 +40,16 @@
+ 	ASSERT_HAS_PERMISSION(x, LOAD);
+ 	ASSERT_HAS_PERMISSION(x, LOAD_CAPABILITY);
+ 	// The store should trap
++	assert_eq(y, 47);
+ 	*x = 42;
+ 	return y;
+ }
+ 
+ BEGIN_TEST(clang_purecap_input)
+ 	int x = 47;
+-	int y = foo(&x);
++	int y = foo(__builtin_cheri_perms_and(&x, ~(__CHERI_CAP_PERMISSION_PERMIT_STORE__ | __CHERI_CAP_PERMISSION_PERMIT_STORE_CAPABILITY__)));
+ 	// Check that the store failed.
+ 	assert_eq(x, 47);
+ 	// Check that the load succeeded.
+-	assert_eq(y, 47);
+ 	// Check that the fault actually occurred
+-	assert_eq(faults, 1);
+ END_TEST

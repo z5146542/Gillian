@@ -1,0 +1,20 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 9 *)
+        x := undefined;
+        (* line 10 *)
+        t0 := "i__malloc"({{ "uint64", 8i }});
+        y := t0;
+        p := undefined;
+        p := y;
+        (* line 11 *)
+        t1 := "i__unops_cast"("int64", x);
+        t2 := "i__store"(p, t1, "int64");
+        (* line 12 *)
+        ret := {{ "int32", 0i }};
+        t3 := "i__free"(y);
+        goto l0;
+        (* line 13 *)
+  l0:   return
+};

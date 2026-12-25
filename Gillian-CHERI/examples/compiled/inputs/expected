@@ -1,0 +1,32 @@
+# The paper's faults with symbolic inputs, and pointers by address and by cast.
+# program, mode, ending
+buffer_overflow           wpst  ok
+buffer_overflow_twin      wpst  LengthViolation
+dangling_pointer          wpst  ok
+dangling_pointer_twin     wpst  use_after_free
+double_free               wpst  ok
+double_free_twin          wpst  TagViolation
+invalid_free              wpst  ok
+invalid_free_twin         wpst  logical
+libc_malloc               wpst  ok
+libc_malloc_twin          wpst  assert
+libc_string               wpst  ok
+libc_string_twin          wpst  assert
+temporal                  wpst  ok
+temporal_twin             wpst  TagViolation
+temporal_twin2            wpst  use_after_free
+bounds                    wpst  ok
+bounds_twin               wpst  LengthViolation
+bounds_twin2              wpst  TagViolation
+simple                    wpst  ok
+simple_twin               wpst  assert
+cast                      wpst  ok
+cast_twin                 wpst  assert
+local_square              wpst  ok
+local_square_twin         wpst  assert
+one_less                  wpst  ok
+one_less_twin             wpst  assert
+misaligned_cap_load       wpst  ok
+misaligned_cap_load_twin  wpst  BadAddressViolation
+tag_invalidation          wpst  ok
+tag_invalidation_twin     wpst  assert

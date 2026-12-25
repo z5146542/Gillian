@@ -1,0 +1,25 @@
+--- a/clang-purecap/clang_purecap_null.c
++++ b/clang-purecap/clang_purecap_null.c
+@@ -37,7 +37,7 @@
+ 	assert_eq(__builtin_cheri_tag_get(p), 0);
+ 	assert_eq(__builtin_cheri_base_get(p), 0);
+ 	assert_eq(__builtin_cheri_offset_get(p), 0);
+-	assert_eq(__builtin_cheri_length_get(p), (size_t)-1);
++	assert_eq(__builtin_cheri_length_get(p), 0);
+ }
+ 
+ #pragma clang diagnostic ignored "-Wcheri-capability-misuse"
+@@ -45,13 +45,5 @@
+ BEGIN_TEST(clang_purecap_null)
+ 	void *p = 0;
+ 	is_null(p);
+-	p = (void*)zero;
+-	is_null(p);
+-	p = (void*)(__uintcap_t)zero;
+-	is_null(p);
+-	zero += 42;
+-	zero -= 42;
+-	p = (void*)(__uintcap_t)zero;
+-	is_null(p);
+ END_TEST
+ 

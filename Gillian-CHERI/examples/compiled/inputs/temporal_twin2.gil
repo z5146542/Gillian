@@ -1,0 +1,49 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 8 *)
+        n := undefined;
+        return_value__nondet_int_1 := undefined;
+        t0 := fresh_svar();
+        assume_type (t0, Int);
+        assume (((-2147483648i i<= t0) and (t0 i<= 2147483647i)));
+        return_value__nondet_int_1 := {{ "int32", t0 }};
+        n := return_value__nondet_int_1;
+        (* line 9 *)
+        t2 := "i__binops_cmp_leq"({{ "int32", 1i }}, n);
+        t3 := "i__bool_of_value"(t2);
+        t1 := t3;
+        goto [t1] l0 l1;
+  l0:   t4 := "i__binops_cmp_leq"(n, {{ "int32", 1024i }});
+        t5 := "i__bool_of_value"(t4);
+        t1 := t5;
+  l1:   assume (t1);
+        (* line 10 *)
+        p := undefined;
+        return_value__gil_malloc_2 := undefined;
+        t6 := "i__unops_cast"("uint64", n);
+        t7 := "i__malloc"(t6);
+        return_value__gil_malloc_2 := t7;
+        p := return_value__gil_malloc_2;
+        (* line 11 *)
+        q := undefined;
+        q := p;
+        (* line 12 *)
+        t8 := "i__unops_cast"(1i, p);
+        t9 := "i__binops_sub"(n, {{ "int32", 1i }});
+        t10 := "i__unops_cast"("int64", t9);
+        t11 := "i__binops_add"(t8, t10);
+        t12 := "i__store"(t11, {{ "uint8", 1i }}, "uint8");
+        (* line 13 *)
+        t13 := "i__free"(p);
+        p := t13;
+        (* line 18 *)
+        t14 := "i__unops_cast"(1i, q);
+        t15 := "i__binops_add"(t14, {{ "int64", 0i }});
+        t16 := "i__store"(t15, {{ "uint8", 2i }}, "uint8");
+        (* line 20 *)
+        ret := {{ "int32", 0i }};
+        goto l2;
+        (* line 21 *)
+  l2:   return
+};

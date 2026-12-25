@@ -1,0 +1,85 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 11 *)
+        a0 := undefined;
+        a1 := undefined;
+        a2 := undefined;
+        a3 := undefined;
+        a4 := undefined;
+        a5 := undefined;
+        a6 := undefined;
+        a7 := undefined;
+        a8 := undefined;
+        a9 := undefined;
+        (* line 12 *)
+        t0 := "fibonacci"({{ "uint32", 0i }});
+        a0 := t0;
+        (* line 13 *)
+        t1 := "fibonacci"({{ "uint32", 1i }});
+        a1 := t1;
+        (* line 14 *)
+        t2 := "fibonacci"({{ "uint32", 2i }});
+        a2 := t2;
+        (* line 15 *)
+        t3 := "fibonacci"({{ "uint32", 3i }});
+        a3 := t3;
+        (* line 16 *)
+        t4 := "fibonacci"({{ "uint32", 4i }});
+        a4 := t4;
+        (* line 17 *)
+        t5 := "fibonacci"({{ "uint32", 5i }});
+        a5 := t5;
+        (* line 18 *)
+        t6 := "fibonacci"({{ "uint32", 6i }});
+        a6 := t6;
+        (* line 19 *)
+        t7 := "fibonacci"({{ "uint32", 7i }});
+        a7 := t7;
+        (* line 20 *)
+        t8 := "fibonacci"({{ "uint32", 8i }});
+        a8 := t8;
+        (* line 21 *)
+        t9 := "fibonacci"({{ "uint32", 9i }});
+        a9 := t9;
+        (* line 22 *)
+        ret := {{ "int32", 0i }};
+        goto l0;
+        (* line 23 *)
+  l0:   return
+};
+
+proc fibonacci(n) {
+        (* line 2 *)
+        t0 := "i__binops_cmp_eq"(n, {{ "uint32", 0i }});
+        t1 := "i__bool_of_value"(t0);
+        goto [(not t1)] l0 l1;
+        (* line 3 *)
+  l1:   ret := {{ "uint32", 1i }};
+        goto l2;
+        goto l3;
+        (* line 4 *)
+  l0:   t2 := "i__binops_cmp_eq"(n, {{ "uint32", 1i }});
+        t3 := "i__bool_of_value"(t2);
+        goto [(not t3)] l4 l5;
+        (* line 5 *)
+  l5:   ret := {{ "uint32", 1i }};
+        goto l2;
+        goto l6;
+        (* line 7 *)
+  l4:   return_value__fibonacci_1 := undefined;
+        t4 := "i__binops_sub"(n, {{ "uint32", 1i }});
+        t5 := "fibonacci"(t4);
+        return_value__fibonacci_1 := t5;
+        return_value__fibonacci_2 := undefined;
+        t6 := "i__binops_sub"(n, {{ "uint32", 2i }});
+        t7 := "fibonacci"(t6);
+        return_value__fibonacci_2 := t7;
+        t8 := "i__binops_add"(return_value__fibonacci_1, return_value__fibonacci_2);
+        ret := t8;
+        goto l2;
+        (* line 8 *)
+  l6:   skip;
+  l3:   ret := undefined;
+  l2:   return
+};

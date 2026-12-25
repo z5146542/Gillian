@@ -1,0 +1,14 @@
+# The other C programs of the earlier instance. clang_purecap_null expects the
+# length 2^64 - 1 of NULL, as the hardware has it; here it is 0.
+# program, mode, ending
+clang_purecap_null  both  assert
+enum                both  ok
+for                 both  ok
+int_malloc_test     both  ok
+long_malloc_test    both  ok
+malloc_test         both  ok
+memcpy              both  ok
+memtest             both  ok
+recursive           both  ok
+malloc_cap          both  ok
+arrays              both  ok

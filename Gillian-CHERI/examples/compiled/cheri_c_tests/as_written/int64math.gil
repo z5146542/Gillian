@@ -1,0 +1,551 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 58 *)
+        target := undefined;
+        (* line 59 *)
+        zero := undefined;
+        zero := {{ "int64", 0i }};
+        (* line 60 *)
+        one := undefined;
+        one := {{ "int64", 1i }};
+        (* line 61 *)
+        onehundred := undefined;
+        onehundred := {{ "int64", 100i }};
+        (* line 62 *)
+        twofivesix := undefined;
+        twofivesix := {{ "int64", 256i }};
+        (* line 64 *)
+        target := {{ "int64", 100i }};
+        (* line 65 *)
+        t0 := "i__binops_cmp_eq"(target, {{ "int64", 100i }});
+        t1 := "i__bool_of_value"(t0);
+        assert (t1);
+        (* line 66 *)
+        t2 := "i__binops_sub"(target, {{ "int64", 1i }});
+        target := t2;
+        (* line 67 *)
+        t3 := "i__binops_cmp_eq"(target, {{ "int64", 99i }});
+        t4 := "i__bool_of_value"(t3);
+        assert (t4);
+        (* line 68 *)
+        t5 := "i__binops_cmp_lt"(target, onehundred);
+        t6 := "i__bool_of_value"(t5);
+        assert (t6);
+        (* line 69 *)
+        t7 := "i__binops_sub"(target, {{ "int64", 1i }});
+        target := t7;
+        (* line 70 *)
+        t8 := "i__binops_cmp_eq"(target, {{ "int64", 98i }});
+        t9 := "i__bool_of_value"(t8);
+        assert (t9);
+        (* line 71 *)
+        t10 := "i__binops_cmp_lt"(target, {{ "int64", 99i }});
+        t11 := "i__bool_of_value"(t10);
+        assert (t11);
+        (* line 72 *)
+        target := onehundred;
+        (* line 73 *)
+        t12 := "i__binops_cmp_eq"(target, {{ "int64", 100i }});
+        t13 := "i__bool_of_value"(t12);
+        assert (t13);
+        (* line 74 *)
+        t14 := "i__binops_add"(target, {{ "int64", 1i }});
+        target := t14;
+        (* line 75 *)
+        t15 := "i__binops_cmp_eq"(target, {{ "int64", 101i }});
+        t16 := "i__bool_of_value"(t15);
+        assert (t16);
+        (* line 76 *)
+        t17 := "i__binops_add"(target, {{ "int64", 1i }});
+        target := t17;
+        (* line 77 *)
+        t18 := "i__binops_cmp_eq"(target, {{ "int64", 102i }});
+        t19 := "i__bool_of_value"(t18);
+        assert (t19);
+        (* line 78 *)
+        t20 := "i__binops_cmp_ge"(target, onehundred);
+        t21 := "i__bool_of_value"(t20);
+        assert (t21);
+        (* line 80 *)
+        t22 := "i__binops_cmp_ge"({{ "int64", 1000i }}, onehundred);
+        t23 := "i__bool_of_value"(t22);
+        assert (t23);
+        (* line 81 *)
+        t24 := "i__binops_cmp_lt"({{ "int64", 1i }}, onehundred);
+        t25 := "i__bool_of_value"(t24);
+        assert (t25);
+        (* line 83 *)
+        t26 := "i__binops_cmp_geq"({{ "int64", 1000i }}, onehundred);
+        t27 := "i__bool_of_value"(t26);
+        assert (t27);
+        (* line 84 *)
+        t28 := "i__binops_cmp_geq"(onehundred, {{ "int64", 1i }});
+        t29 := "i__bool_of_value"(t28);
+        assert (t29);
+        (* line 85 *)
+        t30 := "i__binops_cmp_geq"(twofivesix, onehundred);
+        t31 := "i__bool_of_value"(t30);
+        assert (t31);
+        (* line 86 *)
+        t32 := "i__binops_cmp_leq"({{ "int64", 1i }}, one);
+        t33 := "i__bool_of_value"(t32);
+        assert (t33);
+        (* line 87 *)
+        t34 := "i__binops_cmp_leq"(one, {{ "int64", 2i }});
+        t35 := "i__bool_of_value"(t34);
+        assert (t35);
+        (* line 88 *)
+        t36 := "i__binops_cmp_leq"(onehundred, twofivesix);
+        t37 := "i__bool_of_value"(t36);
+        assert (t37);
+        (* line 90 *)
+        t38 := "i__binops_cmp_neq"({{ "int64", 2i }}, one);
+        t39 := "i__bool_of_value"(t38);
+        assert (t39);
+        (* line 91 *)
+        t40 := "i__binops_cmp_neq"(one, {{ "int64", 3i }});
+        t41 := "i__bool_of_value"(t40);
+        assert (t41);
+        (* line 92 *)
+        t42 := "i__binops_cmp_neq"(onehundred, twofivesix);
+        t43 := "i__bool_of_value"(t42);
+        assert (t43);
+        (* line 94 *)
+        t44 := "i__unops_cast"("_Bool", zero);
+        t45 := "i__bool_of_value"(t44);
+        assert ((not t45));
+        (* line 96 *)
+        t47 := "i__unops_cast"("_Bool", one);
+        t48 := "i__bool_of_value"(t47);
+        t46 := t48;
+        goto [t46] l0 l1;
+  l0:   t46 := true;
+  l1:   assert (t46);
+        (* line 97 *)
+        t49 := true;
+        goto [t49] l2 l3;
+  l2:   t50 := "i__unops_cast"("_Bool", onehundred);
+        t51 := "i__bool_of_value"(t50);
+        t49 := t51;
+  l3:   assert (t49);
+        (* line 98 *)
+        t53 := "i__unops_cast"("_Bool", one);
+        t54 := "i__bool_of_value"(t53);
+        t52 := t54;
+        goto [t52] l4 l5;
+  l4:   t55 := "i__unops_cast"("_Bool", twofivesix);
+        t56 := "i__bool_of_value"(t55);
+        t52 := t56;
+  l5:   assert (t52);
+        (* line 100 *)
+        t58 := "i__unops_cast"("_Bool", one);
+        t59 := "i__bool_of_value"(t58);
+        t57 := t59;
+        goto [t57] l7 l6;
+  l6:   t57 := true;
+  l7:   assert (t57);
+        (* line 101 *)
+        t60 := false;
+        goto [t60] l9 l8;
+  l8:   t61 := "i__unops_cast"("_Bool", one);
+        t62 := "i__bool_of_value"(t61);
+        t60 := t62;
+  l9:   assert (t60);
+        (* line 102 *)
+        t64 := "i__unops_cast"("_Bool", zero);
+        t65 := "i__bool_of_value"(t64);
+        t63 := t65;
+        goto [t63] l11 l10;
+  l10:  t66 := "i__unops_cast"("_Bool", onehundred);
+        t67 := "i__bool_of_value"(t66);
+        t63 := t67;
+  l11:  assert (t63);
+        (* line 104 *)
+        target := {{ "int64", 0i }};
+        (* line 105 *)
+        t68 := "i__binops_add"(onehundred, {{ "int64", 2i }});
+        target := t68;
+        (* line 106 *)
+        t69 := "i__binops_cmp_eq"(target, {{ "int64", 102i }});
+        t70 := "i__bool_of_value"(t69);
+        assert (t70);
+        (* line 107 *)
+        t71 := "i__binops_add"({{ "int64", 3i }}, onehundred);
+        target := t71;
+        (* line 108 *)
+        t72 := "i__binops_cmp_eq"(target, {{ "int64", 103i }});
+        t73 := "i__bool_of_value"(t72);
+        assert (t73);
+        (* line 109 *)
+        t74 := "i__binops_add"(one, onehundred);
+        target := t74;
+        (* line 110 *)
+        t75 := "i__binops_cmp_eq"(target, {{ "int64", 101i }});
+        t76 := "i__bool_of_value"(t75);
+        assert (t76);
+        (* line 111 *)
+        target := onehundred;
+        (* line 112 *)
+        t77 := "i__binops_add"(target, {{ "int64", 5i }});
+        target := t77;
+        (* line 113 *)
+        t78 := "i__binops_cmp_eq"(target, {{ "int64", 105i }});
+        t79 := "i__bool_of_value"(t78);
+        assert (t79);
+        (* line 115 *)
+        t80 := "i__binops_sub"(onehundred, {{ "int64", 2i }});
+        target := t80;
+        (* line 116 *)
+        t81 := "i__binops_cmp_eq"(target, {{ "int64", 98i }});
+        t82 := "i__bool_of_value"(t81);
+        assert (t82);
+        (* line 117 *)
+        t83 := "i__binops_sub"({{ "int64", 105i }}, onehundred);
+        target := t83;
+        (* line 118 *)
+        t84 := "i__binops_cmp_eq"(target, {{ "int64", 5i }});
+        t85 := "i__bool_of_value"(t84);
+        assert (t85);
+        (* line 119 *)
+        t86 := "i__binops_sub"(onehundred, one);
+        target := t86;
+        (* line 120 *)
+        t87 := "i__binops_cmp_eq"(target, {{ "int64", 99i }});
+        t88 := "i__bool_of_value"(t87);
+        assert (t88);
+        (* line 121 *)
+        target := onehundred;
+        (* line 122 *)
+        t89 := "i__binops_sub"(target, {{ "int64", 6i }});
+        target := t89;
+        (* line 123 *)
+        t90 := "i__binops_cmp_eq"(target, {{ "int64", 94i }});
+        t91 := "i__bool_of_value"(t90);
+        assert (t91);
+        (* line 126 *)
+        t92 := "i__binops_leftshift"({{ "int32", 1i }}, one);
+        t93 := "i__unops_cast"("int64", t92);
+        target := t93;
+        (* line 127 *)
+        t94 := "i__binops_cmp_eq"(target, {{ "int64", 2i }});
+        t95 := "i__bool_of_value"(t94);
+        assert (t95);
+        (* line 129 *)
+        t96 := "i__binops_leftshift"(one, {{ "int32", 2i }});
+        target := t96;
+        (* line 130 *)
+        t97 := "i__binops_cmp_eq"(target, {{ "int64", 4i }});
+        t98 := "i__bool_of_value"(t97);
+        assert (t98);
+        (* line 131 *)
+        t99 := "i__binops_leftshift"(twofivesix, one);
+        target := t99;
+        (* line 132 *)
+        t100 := "i__binops_cmp_eq"(target, {{ "int64", 512i }});
+        t101 := "i__bool_of_value"(t100);
+        assert (t101);
+        (* line 133 *)
+        target := {{ "int64", 1i }};
+        (* line 134 *)
+        t102 := "i__binops_leftshift"(target, one);
+        target := t102;
+        (* line 135 *)
+        t103 := "i__binops_cmp_eq"(target, {{ "int64", 2i }});
+        t104 := "i__bool_of_value"(t103);
+        assert (t104);
+        (* line 138 *)
+        t105 := "i__binops_rightshift"({{ "int32", 2i }}, one);
+        t106 := "i__unops_cast"("int64", t105);
+        target := t106;
+        (* line 139 *)
+        t107 := "i__binops_cmp_eq"(target, {{ "int64", 1i }});
+        t108 := "i__bool_of_value"(t107);
+        assert (t108);
+        (* line 141 *)
+        t109 := "i__binops_rightshift"(one, {{ "int32", 1i }});
+        target := t109;
+        (* line 142 *)
+        t110 := "i__binops_cmp_eq"(target, {{ "int64", 0i }});
+        t111 := "i__bool_of_value"(t110);
+        assert (t111);
+        (* line 143 *)
+        t112 := "i__binops_rightshift"(twofivesix, one);
+        target := t112;
+        (* line 144 *)
+        t113 := "i__binops_cmp_eq"(target, {{ "int64", 128i }});
+        t114 := "i__bool_of_value"(t113);
+        assert (t114);
+        (* line 145 *)
+        target := {{ "int64", 2i }};
+        (* line 146 *)
+        t115 := "i__binops_rightshift"(target, one);
+        target := t115;
+        (* line 147 *)
+        t116 := "i__binops_cmp_eq"(target, {{ "int64", 1i }});
+        t117 := "i__bool_of_value"(t116);
+        assert (t117);
+        (* line 151 *)
+        t118 := "i__binops_sub"({{ "int64", -1i }}, zero);
+        target := t118;
+        (* line 152 *)
+        t119 := "i__unops_cast"("uint64", target);
+        t120 := "i__unops_cast"("int64", t119);
+        t121 := "i__binops_cmp_eq"(t120, {{ "int64", -1i }});
+        t122 := "i__bool_of_value"(t121);
+        assert (t122);
+        (* line 153 *)
+        t123 := "i__binops_sub"({{ "int64", 2i }}, one);
+        t124 := "i__binops_sub"({{ "int64", -1i }}, t123);
+        target := t124;
+        (* line 154 *)
+        t125 := "i__unops_cast"("uint64", target);
+        t126 := "i__unops_cast"("int64", t125);
+        t127 := "i__binops_cmp_eq"(t126, {{ "int64", -2i }});
+        t128 := "i__bool_of_value"(t127);
+        assert (t128);
+        (* line 157 *)
+        t129 := "i__binops_bitwiseand"(one, {{ "int64", 1i }});
+        target := t129;
+        (* line 158 *)
+        t130 := "i__binops_cmp_eq"(target, {{ "int64", 1i }});
+        t131 := "i__bool_of_value"(t130);
+        assert (t131);
+        (* line 159 *)
+        t132 := "i__binops_bitwiseand"({{ "int64", 256i }}, twofivesix);
+        target := t132;
+        (* line 160 *)
+        t133 := "i__binops_cmp_eq"(target, twofivesix);
+        t134 := "i__bool_of_value"(t133);
+        assert (t134);
+        (* line 161 *)
+        t135 := "i__binops_bitwiseand"(one, twofivesix);
+        target := t135;
+        (* line 162 *)
+        t136 := "i__binops_cmp_eq"(target, {{ "int64", 0i }});
+        t137 := "i__bool_of_value"(t136);
+        assert (t137);
+        (* line 163 *)
+        target := {{ "int64", 1i }};
+        (* line 164 *)
+        t138 := "i__binops_bitwiseand"(target, one);
+        target := t138;
+        (* line 165 *)
+        t139 := "i__binops_cmp_eq"(target, {{ "int64", 1i }});
+        t140 := "i__bool_of_value"(t139);
+        assert (t140);
+        (* line 167 *)
+        t141 := "i__binops_bitwiseor"(one, {{ "int64", 2i }});
+        target := t141;
+        (* line 168 *)
+        t142 := "i__binops_cmp_eq"(target, {{ "int64", 3i }});
+        t143 := "i__bool_of_value"(t142);
+        assert (t143);
+        (* line 169 *)
+        t144 := "i__binops_bitwiseor"({{ "int64", 8i }}, one);
+        target := t144;
+        (* line 170 *)
+        t145 := "i__binops_cmp_eq"(target, {{ "int64", 9i }});
+        t146 := "i__bool_of_value"(t145);
+        assert (t146);
+        (* line 171 *)
+        t147 := "i__binops_bitwiseor"(one, twofivesix);
+        target := t147;
+        (* line 172 *)
+        t148 := "i__binops_cmp_eq"(target, {{ "int64", 257i }});
+        t149 := "i__bool_of_value"(t148);
+        assert (t149);
+        (* line 173 *)
+        target := {{ "int64", 0i }};
+        (* line 174 *)
+        t150 := "i__binops_bitwiseor"(target, one);
+        target := t150;
+        (* line 175 *)
+        t151 := "i__binops_cmp_eq"(target, {{ "int64", 1i }});
+        t152 := "i__bool_of_value"(t151);
+        assert (t152);
+        (* line 177 *)
+        t153 := "i__binops_bitwisexor"(one, {{ "int64", 1i }});
+        target := t153;
+        (* line 178 *)
+        t154 := "i__binops_cmp_eq"(target, {{ "int64", 0i }});
+        t155 := "i__bool_of_value"(t154);
+        assert (t155);
+        (* line 179 *)
+        t156 := "i__binops_bitwisexor"({{ "int64", 2i }}, one);
+        target := t156;
+        (* line 180 *)
+        t157 := "i__binops_cmp_eq"(target, {{ "int64", 3i }});
+        t158 := "i__bool_of_value"(t157);
+        assert (t158);
+        (* line 181 *)
+        t159 := "i__binops_bitwisexor"(one, twofivesix);
+        target := t159;
+        (* line 182 *)
+        t160 := "i__binops_cmp_eq"(target, {{ "int64", 257i }});
+        t161 := "i__bool_of_value"(t160);
+        assert (t161);
+        (* line 183 *)
+        target := {{ "int64", 1i }};
+        (* line 184 *)
+        t162 := "i__binops_bitwisexor"(target, one);
+        target := t162;
+        (* line 185 *)
+        t163 := "i__binops_cmp_eq"(target, {{ "int64", 0i }});
+        t164 := "i__bool_of_value"(t163);
+        assert (t164);
+        (* line 187 *)
+        t165 := "i__binops_mul"(twofivesix, {{ "int64", 2i }});
+        target := t165;
+        (* line 188 *)
+        t166 := "i__binops_cmp_eq"(target, {{ "int64", 512i }});
+        t167 := "i__bool_of_value"(t166);
+        assert (t167);
+        (* line 189 *)
+        t168 := "i__binops_mul"({{ "int64", 2i }}, onehundred);
+        target := t168;
+        (* line 190 *)
+        t169 := "i__binops_cmp_eq"(target, {{ "int64", 200i }});
+        t170 := "i__bool_of_value"(t169);
+        assert (t170);
+        (* line 191 *)
+        t171 := "i__binops_mul"(onehundred, twofivesix);
+        target := t171;
+        (* line 192 *)
+        t172 := "i__binops_cmp_eq"(target, {{ "int64", 25600i }});
+        t173 := "i__bool_of_value"(t172);
+        assert (t173);
+        (* line 193 *)
+        target := {{ "int64", 2i }};
+        (* line 194 *)
+        t174 := "i__binops_mul"(target, onehundred);
+        target := t174;
+        (* line 195 *)
+        t175 := "i__binops_cmp_eq"(target, {{ "int64", 200i }});
+        t176 := "i__bool_of_value"(t175);
+        assert (t176);
+        (* line 197 *)
+        t177 := "i__binops_div"(twofivesix, {{ "int64", 2i }});
+        target := t177;
+        (* line 198 *)
+        t178 := "i__binops_cmp_eq"(target, {{ "int64", 128i }});
+        t179 := "i__bool_of_value"(t178);
+        assert (t179);
+        (* line 199 *)
+        t180 := "i__binops_div"({{ "int64", 1024i }}, twofivesix);
+        target := t180;
+        (* line 200 *)
+        t181 := "i__binops_cmp_eq"(target, {{ "int64", 4i }});
+        t182 := "i__bool_of_value"(t181);
+        assert (t182);
+        (* line 201 *)
+        t183 := "i__binops_div"(twofivesix, onehundred);
+        target := t183;
+        (* line 202 *)
+        t184 := "i__binops_cmp_eq"(target, {{ "int64", 2i }});
+        t185 := "i__bool_of_value"(t184);
+        assert (t185);
+        (* line 203 *)
+        target := {{ "int64", 1000i }};
+        (* line 204 *)
+        t186 := "i__binops_div"(target, onehundred);
+        target := t186;
+        (* line 205 *)
+        t187 := "i__binops_cmp_eq"(target, {{ "int64", 10i }});
+        t188 := "i__bool_of_value"(t187);
+        assert (t188);
+        (* line 207 *)
+        t189 := "i__binops_mod"(twofivesix, {{ "int64", 200i }});
+        target := t189;
+        (* line 208 *)
+        t190 := "i__binops_cmp_eq"(target, {{ "int64", 56i }});
+        t191 := "i__bool_of_value"(t190);
+        assert (t191);
+        (* line 209 *)
+        t192 := "i__binops_mod"(one, {{ "int64", 99i }});
+        target := t192;
+        (* line 210 *)
+        t193 := "i__binops_cmp_eq"(target, {{ "int64", 1i }});
+        t194 := "i__bool_of_value"(t193);
+        assert (t194);
+        (* line 211 *)
+        t195 := "i__binops_mod"(onehundred, twofivesix);
+        target := t195;
+        (* line 212 *)
+        t196 := "i__binops_cmp_eq"(target, {{ "int64", 100i }});
+        t197 := "i__bool_of_value"(t196);
+        assert (t197);
+        (* line 213 *)
+        target := {{ "int64", 105i }};
+        (* line 214 *)
+        t198 := "i__binops_mod"(target, onehundred);
+        target := t198;
+        (* line 215 *)
+        t199 := "i__binops_cmp_eq"(target, {{ "int64", 5i }});
+        t200 := "i__bool_of_value"(t199);
+        assert (t200);
+        (* line 217 *)
+        t202 := "i__unops_cast"("_Bool", zero);
+        t203 := "i__bool_of_value"(t202);
+        goto [t203] l12 l13;
+  l12:  t201 := one;
+        goto l14;
+  l13:  t201 := {{ "int64", 2i }};
+  l14:  target := t201;
+        (* line 218 *)
+        t204 := "i__binops_cmp_eq"(target, {{ "int64", 2i }});
+        t205 := "i__bool_of_value"(t204);
+        assert (t205);
+        (* line 219 *)
+        t207 := "i__unops_cast"("_Bool", one);
+        t208 := "i__bool_of_value"(t207);
+        goto [t208] l15 l16;
+  l15:  t206 := {{ "int64", 3i }};
+        goto l17;
+  l16:  t206 := onehundred;
+  l17:  target := t206;
+        (* line 220 *)
+        t209 := "i__binops_cmp_eq"(target, {{ "int64", 3i }});
+        t210 := "i__bool_of_value"(t209);
+        assert (t210);
+        (* line 221 *)
+        goto [true] l18 l19;
+  l18:  t211 := onehundred;
+        goto l20;
+  l19:  t211 := twofivesix;
+  l20:  target := t211;
+        (* line 222 *)
+        t212 := "i__binops_cmp_eq"(target, {{ "int64", 100i }});
+        t213 := "i__bool_of_value"(t212);
+        assert (t213);
+        (* line 225 *)
+        minusfive := undefined;
+        t214 := "i__unops_cast"("int64", {{ "int32", -5i }});
+        minusfive := t214;
+        (* line 226 *)
+        target := minusfive;
+        (* line 227 *)
+        t215 := "i__unops_cast"("int64", {{ "int32", -5i }});
+        t216 := "i__binops_cmp_eq"(target, t215);
+        t217 := "i__bool_of_value"(t216);
+        assert (t217);
+        (* line 228 *)
+        t218 := "i__binops_sub"({{ "int64", 0i }}, minusfive);
+        target := t218;
+        (* line 229 *)
+        t219 := "i__binops_cmp_eq"(target, {{ "int64", 5i }});
+        t220 := "i__bool_of_value"(t219);
+        assert (t220);
+        (* line 230 *)
+        t221 := "i__binops_sub"({{ "int64", 0i }}, one);
+        target := t221;
+        (* line 231 *)
+        t222 := "i__unops_cast"("int64", {{ "int32", -1i }});
+        t223 := "i__binops_cmp_eq"(target, t222);
+        t224 := "i__bool_of_value"(t223);
+        assert (t224);
+        (* line 233 *)
+        ret := {{ "int32", 0i }};
+        goto l21;
+  l21:  return
+};

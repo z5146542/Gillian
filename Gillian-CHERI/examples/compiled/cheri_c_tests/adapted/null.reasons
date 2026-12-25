@@ -1,0 +1,10 @@
+# kind | line of the suite | the change | why
+not in the model | 40 | (size_t)-1 becomes 0 | NULL has length 0 in the model; on the hardware its bounds are the whole address space
+not in the model | 48 | taken out | a capability made from an integer
+not in the model | 49 | taken out | checks the pointer of :48
+not in the model | 50 | taken out | a capability made from an integer, through __uintcap_t
+not in the model | 51 | taken out | checks the pointer of :50
+not in the model | 52 | taken out | only keeps the compiler from knowing the integer that :54 casts
+not in the model | 53 | taken out | the same
+not in the model | 54 | taken out | a capability made from an integer, through __uintcap_t
+not in the model | 55 | taken out | checks the pointer of :54

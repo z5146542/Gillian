@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the suites of examples/, one directory each. The table "expected" of a
+# Runs the suites of examples/, one directory each: the instance's own checks, and
+# the programs that a compiler printed, in compiled/. The table "expected" of a
 # directory gives each program's ending: "ok", or the name of the one error that it
 # stops with. A program with no symbolic input runs under exec and under wpst
 # ("both"), and must end alike; one with an input under wpst. A file of
@@ -13,7 +14,12 @@
 # every command, which is gigabytes for a loop over a block. So a table that has
 # a program with an input under "both" is refused.
 #
-# usage: Gillian-CHERI/scripts/testPrograms.sh
+# A compiled file is a snapshot, and its calls are compared with the procedures of
+# runtime/ before it runs.
+#
+# usage: Gillian-CHERI/scripts/testPrograms.sh [DIRECTORY...]
+#        A directory with a table is run as a suite of compiled programs, in
+#        place of those of examples/.
 #        GILLIAN_CHERI=<command> overrides "dune exec -- gillian-cheri"; it is
 #        run in a directory of its own, where the engine writes its log.
 set -u
@@ -37,7 +43,7 @@ NAMES='TagViolation|PermitLoadViolation|PermitStoreViolation|PermitStoreCapViola
 errors() {
   {
     sed -nE "s/.*Errors: ($NAMES)\$/\1/p" <<<"$1"
-    sed -nE "s/.*Errors: [a-z]+: error \[\"($NAMES)\"\]\$/\1/p" <<<"$1"
+    sed -nE "s/.*Errors: [a-z_]+: error \[\"($NAMES)\"\]\$/\1/p" <<<"$1"
     sed -nE 's/.*EFailReached\(([a-z_]+),.*/\1/p' <<<"$1"
     tr -s ' \n' ' ' <<<"$1" |
       grep -oE '(CheriMove\.Refused|"move: store";[^]]*) "PermitStore(Local)?CapViolation"' |
@@ -48,6 +54,7 @@ errors() {
     grep -v 'the init data names none' <<<"$1" |
       grep -qE 'not covered|Not_covered' && echo not_covered
     grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
+    grep -q 'Pure assertion failed' <<<"$1" && echo assert
   } | sort -u | paste -sd ' ' -
 }
 
@@ -75,37 +82,105 @@ run() {
   fi
 }
 
-# Runs the programs that the table examples/$1/expected lists, and refuses a
+# Runs the programs that the table of the directory $1 lists, and refuses a
 # program of the directory that it does not list.
 suite() {
-  local program mode expected
+  local program mode expected before=$runs
+  if [ ! -f "$1/expected" ]; then
+    echo "${1#"$EX"/}: no table"
+    status=1
+    return
+  fi
   while read -r program mode expected; do
     case $program in '' | '#'*) continue ;; esac
     case $mode in
     both)
-      if grep -q fresh_svar "$EX/$1/$program.gil"; then
-        echo "$1/expected: $program has an input, and is for wpst alone"
+      if grep -q fresh_svar "$1/$program.gil"; then
+        echo "${1#"$EX"/}/expected: $program has an input, and is for wpst alone"
         status=1
         continue
       fi
-      run "$EX/$1/$program.gil" exec "$expected" disabled
-      run "$EX/$1/$program.gil" wpst "$expected" disabled
+      run "$1/$program.gil" exec "$expected" disabled
+      run "$1/$program.gil" wpst "$expected" disabled
       ;;
-    wpst | verify) run "$EX/$1/$program.gil" "$mode" "$expected" normal ;;
-    *) echo "$1/expected: no mode $mode"; status=1 ;;
+    wpst | verify) run "$1/$program.gil" "$mode" "$expected" normal ;;
+    *) echo "${1#"$EX"/}/expected: no mode $mode"; status=1 ;;
     esac
-  done <"$EX/$1/expected"
-  for program in "$EX/$1"/*.gil; do
+  done <"$1/expected"
+  for program in "$1"/*.gil; do
     program=$(basename "$program" .gil)
-    awk -v p="$program" '$1 == p { found = 1 } END { exit !found }' "$EX/$1/expected" ||
-      { echo "$1/$program: not in the table"; status=1; }
+    awk -v p="$program" '$1 == p { found = 1 } END { exit !found }' "$1/expected" ||
+      { echo "${1#"$EX"/}/$program: not in the table"; status=1; }
   done
+  echo "${1#"$EX"/}: $((runs - before)) runs"
 }
 
-suite permissions
-suite runtime
-suite symbolic
-suite specifications
+# Compares each call in the files of the directory $1 with the procedures of the
+# runtime and of the file itself, by name and by number of arguments. The engine
+# says nothing of a call that does not fit: a missing argument is undefined, one
+# too many is dropped, and a procedure that does not exist stops a path only where
+# it is called. A compiler prints a call on one line; one that goes on is refused.
+calls() {
+  LC_ALL=C awk '
+    # the number of arguments in s, the text after the opening bracket
+    function arguments(s,   i, c, n, depth, quoted, some) {
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\"") quoted = !quoted
+        else if (quoted) continue
+        else if (index("([{", c)) depth++
+        else if (index(")]}", c)) { if (!depth--) return some ? n + 1 : 0 }
+        else if (c == "," && !depth) n++
+        if (c != " ") some = 1
+      }
+      return "an unknown number of"
+    }
+    { gsub(/\(\*[^*]*\*\)/, "") }
+    pass == 1 && /^ *proc / {
+      name = $0; sub(/^ *proc +"?/, "", name); sub(/[^A-Za-z0-9_].*/, "", name)
+      rest = $0; sub(/^[^(]*\(/, "", rest)
+      has[own ? FILENAME : "", name] = arguments(rest)
+    }
+    pass == 2 {
+      rest = $0
+      while (match(rest, /:= *"[A-Za-z0-9_]+"\(/)) {
+        name = substr(rest, RSTART, RLENGTH); gsub(/^:= *"|"\($/, "", name)
+        rest = substr(rest, RSTART + RLENGTH)
+        n = arguments(rest)
+        if ((FILENAME, name) in has) want = has[FILENAME, name]
+        else if (("", name) in has) want = has["", name]
+        else { print FILENAME ":" FNR ": no procedure " name; bad = 1; continue }
+        if (n != want) {
+          print FILENAME ":" FNR ": " name " takes " want ", and is called with " n
+          bad = 1
+        }
+      }
+    }
+    END { exit bad }
+  ' pass=1 "$HERE"/runtime/*.gil own=1 "$1"/*.gil pass=2 "$1"/*.gil || status=1
+}
 
-echo "$runs runs"
+if [ $# -gt 0 ]; then
+  for directory in "$@"; do
+    directory=$(cd "$directory" && pwd) || { status=1; continue; }
+    calls "$directory"
+    suite "$directory"
+  done
+  echo "$runs runs"
+  exit $status
+fi
+
+for directory in permissions runtime symbolic specifications; do
+  suite "$EX/$directory"
+done
+checks=$runs
+
+for directory in paper paper_twins inputs earlier_instance \
+  cheri_c_tests/as_written cheri_c_tests/adapted \
+  undefined_stored undefined_copied; do
+  calls "$EX/compiled/$directory"
+  suite "$EX/compiled/$directory"
+done
+
+echo "$checks runs of the instance's checks, $((runs - checks)) of compiled programs"
 exit $status

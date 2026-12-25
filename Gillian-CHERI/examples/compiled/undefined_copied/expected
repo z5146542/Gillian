@@ -1,0 +1,8 @@
+# Copies of a value that nothing has set.
+# program, mode, ending
+var     both  ok
+store   both  ok
+param   both  ok
+member  both  ok
+bytes   both  ok
+whole   both  ok

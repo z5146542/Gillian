@@ -1,0 +1,13 @@
+# The paper's ten with one change each: the six that fail hold, and the four that
+# hold fail at the end of main.
+# program, mode, ending
+buffer_overflow_twin      both  ok
+dangling_pointer_twin     both  ok
+double_free_twin          both  ok
+invalid_free_twin         both  ok
+libc_string_twin          both  assert
+libc_malloc_twin          both  assert
+libc_memcpy_twin          both  assert
+libc_memmove_twin         both  assert
+misaligned_cap_load_twin  both  ok
+tag_invalidation_twin     both  ok

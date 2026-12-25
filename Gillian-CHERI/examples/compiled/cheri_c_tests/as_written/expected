@@ -1,0 +1,8 @@
+# Programs of cheri-c-tests, unchanged. union loads a capability from bytes that
+# hold none.
+# program, mode, ending
+capcmp      both  ok
+int64math   both  ok
+uint64math  both  ok
+union       both  Type
+byval_args  both  ok

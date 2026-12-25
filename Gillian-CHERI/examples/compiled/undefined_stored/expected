@@ -1,0 +1,33 @@
+# The store of a value that nothing has set: the bytes are undefined after it, and
+# an operation on them is an error.
+# program, mode, ending
+over_a_value        both  ok
+over_a_value_twin   both  undefined_behaviour
+beside              both  ok
+beside_twin         both  undefined_behaviour
+size                both  ok
+size_twin           both  LengthViolation
+constant            both  ok
+constant_twin       both  PermitStoreViolation
+pointer             both  ok
+pointer_twin        both  undefined_behaviour
+pointer_twin2       both  Type
+pointer_byte        both  ok
+pointer_byte_twin   both  undefined_behaviour
+pointer_byte_twin2  both  Type
+bytes               both  ok
+bytes_twin          both  undefined_behaviour
+member              both  ok
+member_twin         both  undefined_behaviour
+parameter           both  ok
+parameter_twin      both  undefined_behaviour
+result              both  ok
+result_twin         both  undefined_behaviour
+flag                both  ok
+flag_twin           both  undefined_behaviour
+widened             both  ok
+widened_twin        both  undefined_behaviour
+address             both  ok
+address_twin        both  unsupported
+kinds               both  ok
+kinds_twin          both  assert

@@ -1,0 +1,6 @@
+# kind | line of the suite | the change | why
+not in the model | 34 | __cheri_input taken out of the parameter's type | the qualifier; ESBMC drops it without a word, and clang gives it a meaning on MIPS only (read)
+counted traps | before 43 | the assertion of :53 | nothing after the trap of :43 is reached
+not in the model | 49 | the argument loses the two store permissions by __builtin_cheri_perms_and | what __cheri_input did
+counted traps | 53 | moved before :43 | as above
+counted traps | 55 | taken out | there is no count of traps: the run ends at the first

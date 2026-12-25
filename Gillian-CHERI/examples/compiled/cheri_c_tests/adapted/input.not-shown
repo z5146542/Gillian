@@ -1,0 +1,2 @@
+That x still holds 47 after the refused store (:51 is there and is not reached).
+That passing a pointer as __cheri_input takes the store permissions away: here the program does it itself.

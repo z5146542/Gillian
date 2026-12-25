@@ -1,10 +1,5 @@
-# Programs with inputs, each with a twin that has the fault.
+# A program with an input, and its twin that has the fault. The input bounds the loop,
+# as in none of the compiled programs; those are in compiled/inputs.
 # program, mode, ending
 buffer_overflow       wpst  ok
 buffer_overflow_bug   wpst  LengthViolation
-dangling_pointer      wpst  ok
-dangling_pointer_bug  wpst  use_after_free
-double_free           wpst  ok
-double_free_bug       wpst  TagViolation
-invalid_free          wpst  ok
-invalid_free_bug      wpst  logical

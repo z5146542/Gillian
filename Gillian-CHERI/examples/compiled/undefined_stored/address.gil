@@ -1,0 +1,26 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 4 *)
+        t0 := "i__malloc"({{ "uint64", 4i }});
+        n := t0;
+        (* line 5 *)
+        v := undefined;
+        t1 := "i__cheri_address_get"(n);
+        t2 := "i__unops_cast"("int64", t1);
+        v := t2;
+        (* line 9 *)
+        t4 := "i__cheri_address_get"(n);
+        t5 := "i__unops_cast"("int64", t4);
+        t6 := "i__binops_cmp_eq"(v, t5);
+        t7 := "i__bool_of_value"(t6);
+        goto [t7] l0 l1;
+  l0:   t3 := {{ "int32", 0i }};
+        goto l2;
+  l1:   t3 := {{ "int32", 1i }};
+  l2:   ret := t3;
+        t8 := "i__free"(n);
+        goto l3;
+        (* line 10 *)
+  l3:   return
+};

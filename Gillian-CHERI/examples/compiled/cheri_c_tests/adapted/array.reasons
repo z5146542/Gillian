@@ -1,0 +1,8 @@
+# kind | line of the suite | the change | why
+counted traps | 33 | taken out | the handler that a trap calls; here a trap ends the run, and its name says which it was
+counted traps | 34 | taken out | the same
+counted traps | 35 | taken out | the same: the cause is the ending, LengthViolation
+counted traps | 36 | taken out | the same
+counted traps | 37 | taken out | the same
+counted traps | 40 | taken out | the same
+counted traps | 49 | taken out | there is no count of traps: the run ends at the first, for i = 2

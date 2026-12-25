@@ -1,0 +1,24 @@
+--- a/clang-purecap/clang_purecap_array.c
++++ b/clang-purecap/clang_purecap_array.c
+@@ -30,14 +30,8 @@
+ #include <stdlib.h>
+ #include "cheri_c_test.h"
+ 
+-static void handler(void *capreg __unused, int cause)
+-{
+-	assert_eq(cause, cheri_fault_length);
+-	faults++;
+-}
+ 
+ BEGIN_TEST(clang_purecap_array)
+-	test_fault_handler = handler;
+ 	size_t count = 8;
+ 	_Alignas(sizeof(int)) char buffer[count];
+ 	int *x = (int*)buffer;
+@@ -46,6 +40,5 @@
+ 	{
+ 		x[i] = i;
+ 	}
+-	assert_eq((size_t)faults, count - (count  / sizeof(int)));
+ END_TEST
+ 

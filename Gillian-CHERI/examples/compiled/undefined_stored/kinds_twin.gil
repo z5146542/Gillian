@@ -1,0 +1,288 @@
+#begin_init_data
+[{"loc": "$loc_ge", "kind": "var", "name": "ge"},
+ {"loc": "$loc_gc", "kind": "var", "name": "gc"},
+ {"loc": "$loc_gf", "kind": "var", "name": "gf"},
+ {"loc": "$loc_gl", "kind": "var", "name": "gl"}]
+#end_init_data
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 4 *)
+        t0 := "i__global_make"($loc_ge, {{ "uint64", 4i }});
+        t1 := "i__store"(t0, {{ "uint32", 1i }}, "uint32");
+        t2 := "i__global_finish"($loc_ge);
+        t3 := "i__global_make"($loc_gc, {{ "uint64", 1i }});
+        t4 := "i__store"(t3, {{ "uint8", 97i }}, "uint8");
+        t5 := "i__global_finish"($loc_gc);
+        t6 := "i__global_make"($loc_gf, {{ "uint64", 1i }});
+        t7 := "i__unops_cast"("uint8", {{ "int32", 1i }});
+        t8 := "i__store"(t6, t7, "uint8");
+        t9 := "i__global_finish"($loc_gf);
+        t10 := "i__global_make"($loc_gl, {{ "uint64", 8i }});
+        t11 := "i__store"(t10, {{ "int64", 7i }}, "int64");
+        t12 := "i__global_finish"($loc_gl);
+        ret := "main_2"();
+        return
+};
+
+proc main_2() {
+        (* line 14 *)
+        t0 := "i__malloc"({{ "uint64", 48i }});
+        v := t0;
+        t1 := "i__store"(v, {{ "uint32", 1i }}, "uint32");
+        t2 := "i__unops_cast"(1i, v);
+        t3 := "i__binops_add"(t2, {{ "int64", 4i }});
+        t4 := "i__store"(t3, {{ "int32", -1i }}, "int32");
+        t5 := "i__unops_cast"(1i, v);
+        t6 := "i__binops_add"(t5, {{ "int64", 8i }});
+        t7 := "i__store"(t6, {{ "uint8", 99i }}, "uint8");
+        t8 := "i__unops_cast"(1i, v);
+        t9 := "i__binops_add"(t8, {{ "int64", 9i }});
+        t10 := "i__unops_cast"("int8", {{ "int32", -1i }});
+        t11 := "i__store"(t9, t10, "int8");
+        t12 := "i__unops_cast"(1i, v);
+        t13 := "i__binops_add"(t12, {{ "int64", 10i }});
+        t14 := "i__store"(t13, {{ "int16", 2i }}, "int16");
+        t15 := "i__unops_cast"(1i, v);
+        t16 := "i__binops_add"(t15, {{ "int64", 12i }});
+        t17 := "i__unops_cast"("uint8", {{ "int32", 1i }});
+        t18 := "i__store"(t16, t17, "uint8");
+        t19 := "i__unops_cast"(1i, v);
+        t20 := "i__binops_add"(t19, {{ "int64", 16i }});
+        t21 := "i__store"(t20, {{ "int64", 3i }}, "int64");
+        t22 := "i__unops_cast"(1i, v);
+        t23 := "i__binops_add"(t22, {{ "int64", 32i }});
+        t24 := [NULL]();
+        t25 := "i__store"(t23, t24, "cap");
+        p := undefined;
+        p := v;
+        (* line 15 *)
+        t26 := "i__malloc"({{ "uint64", 1i }});
+        r := t26;
+        pr := undefined;
+        pr := r;
+        (* line 16 *)
+        t27 := "i__malloc"({{ "uint64", 4i }});
+        z := t27;
+        pz := undefined;
+        pz := z;
+        (* line 17 *)
+        i := undefined;
+        i := {{ "int32", 5i }};
+        (* line 18 *)
+        t28 := "give"();
+        t29 := "i__store"(pr, t28, "uint8");
+        t30 := "i__unops_cast"("uint32", i);
+        t31 := "i__store"(pz, t30, "uint32");
+        t32 := "i__store"(p, {{ "uint32", 0i }}, "uint32");
+        t33 := "i__unops_cast"(1i, p);
+        t34 := "i__binops_add"(t33, {{ "int64", 8i }});
+        t35 := "i__unops_cast"("uint8", i);
+        t36 := "i__store"(t34, t35, "uint8");
+        t37 := "i__unops_cast"(1i, p);
+        t38 := "i__binops_add"(t37, {{ "int64", 12i }});
+        t39 := "i__unops_cast"("_Bool", i);
+        t40 := "i__unops_cast"("uint8", t39);
+        t41 := "i__store"(t38, t40, "uint8");
+        t42 := "i__unops_cast"(1i, p);
+        t43 := "i__binops_add"(t42, {{ "int64", 16i }});
+        t44 := "i__unops_cast"("int64", i);
+        t45 := "i__store"(t43, t44, "int64");
+        t46 := "i__unops_cast"(1i, p);
+        t47 := "i__binops_add"(t46, {{ "int64", 10i }});
+        t48 := "i__unops_cast"(1i, p);
+        t49 := "i__binops_add"(t48, {{ "int64", 10i }});
+        t50 := "i__load"(t49, "int16");
+        t51 := "i__unops_cast"("int32", t50);
+        t52 := "i__binops_add"(t51, {{ "int32", 1i }});
+        t53 := "i__unops_cast"("int16", t52);
+        t54 := "i__store"(t47, t53, "int16");
+        t55 := "i__unops_cast"(1i, p);
+        t56 := "i__binops_add"(t55, {{ "int64", 8i }});
+        t57 := "i__unops_cast"(1i, p);
+        t58 := "i__binops_add"(t57, {{ "int64", 8i }});
+        t59 := "i__load"(t58, "uint8");
+        t60 := "i__binops_add"(t59, {{ "uint8", 1i }});
+        t61 := "i__store"(t56, t60, "uint8");
+        t62 := "i__unops_cast"(1i, p);
+        t63 := "i__binops_add"(t62, {{ "int64", 12i }});
+        t64 := "i__unops_cast"(1i, p);
+        t65 := "i__binops_add"(t64, {{ "int64", 8i }});
+        t66 := "i__load"(t65, "uint8");
+        t67 := "i__unops_cast"("_Bool", t66);
+        t68 := "i__unops_cast"("uint8", t67);
+        t69 := "i__store"(t63, t68, "uint8");
+        t70 := "i__load"(p, "uint32");
+        t71 := "i__store"(pz, t70, "uint32");
+        (* line 19 *)
+        t80 := "i__load"(r, "uint8");
+        t81 := "i__unops_cast"("int32", t80);
+        t82 := "i__binops_cmp_eq"(t81, {{ "int32", 98i }});
+        t83 := "i__bool_of_value"(t82);
+        t79 := t83;
+        goto [t79] l14 l15;
+  l14:  t84 := "i__load"(z, "uint32");
+        t85 := "i__binops_cmp_eq"(t84, {{ "uint32", 0i }});
+        t86 := "i__bool_of_value"(t85);
+        t79 := t86;
+  l15:  t78 := t79;
+        goto [t78] l12 l13;
+  l12:  t87 := "i__unops_cast"(1i, v);
+        t88 := "i__binops_add"(t87, {{ "int64", 4i }});
+        t89 := "i__load"(t88, "int32");
+        t90 := "i__binops_cmp_eq"(t89, {{ "int32", -1i }});
+        t91 := "i__bool_of_value"(t90);
+        t78 := t91;
+  l13:  t77 := t78;
+        goto [t77] l10 l11;
+  l10:  t92 := "i__unops_cast"(1i, v);
+        t93 := "i__binops_add"(t92, {{ "int64", 8i }});
+        t94 := "i__load"(t93, "uint8");
+        t95 := "i__unops_cast"("int32", t94);
+        t96 := "i__binops_cmp_eq"(t95, {{ "int32", 6i }});
+        t97 := "i__bool_of_value"(t96);
+        t77 := t97;
+  l11:  t76 := t77;
+        goto [t76] l8 l9;
+  l8:   t98 := "i__unops_cast"(1i, v);
+        t99 := "i__binops_add"(t98, {{ "int64", 9i }});
+        t100 := "i__load"(t99, "int8");
+        t101 := "i__unops_cast"("int32", t100);
+        t102 := "i__binops_cmp_eq"(t101, {{ "int32", -1i }});
+        t103 := "i__bool_of_value"(t102);
+        t76 := t103;
+  l9:   t75 := t76;
+        goto [t75] l6 l7;
+  l6:   t104 := "i__unops_cast"(1i, v);
+        t105 := "i__binops_add"(t104, {{ "int64", 10i }});
+        t106 := "i__load"(t105, "int16");
+        t107 := "i__unops_cast"("int32", t106);
+        t108 := "i__binops_cmp_eq"(t107, {{ "int32", 3i }});
+        t109 := "i__bool_of_value"(t108);
+        t75 := t109;
+  l7:   t74 := t75;
+        goto [t74] l4 l5;
+  l4:   t110 := "i__unops_cast"(1i, v);
+        t111 := "i__binops_add"(t110, {{ "int64", 12i }});
+        t112 := "i__load"(t111, "uint8");
+        t113 := "i__unops_cast"("int32", t112);
+        t114 := "i__binops_cmp_eq"(t113, {{ "int32", 1i }});
+        t115 := "i__bool_of_value"(t114);
+        t74 := t115;
+  l5:   t73 := t74;
+        goto [t73] l2 l3;
+  l2:   t116 := "i__unops_cast"(1i, v);
+        t117 := "i__binops_add"(t116, {{ "int64", 16i }});
+        t118 := "i__load"(t117, "int64");
+        t119 := "i__binops_cmp_eq"(t118, {{ "int64", 5i }});
+        t120 := "i__bool_of_value"(t119);
+        t73 := t120;
+  l3:   t72 := t73;
+        goto [t72] l0 l1;
+  l0:   t121 := "i__unops_cast"(1i, v);
+        t122 := "i__binops_add"(t121, {{ "int64", 32i }});
+        t123 := "i__load"(t122, "cap");
+        t124 := "i__unops_cast"("_Bool", t123);
+        t125 := "i__bool_of_value"(t124);
+        t72 := (not t125);
+  l1:   assert (t72);
+        (* line 20 *)
+        return_value__take_1 := undefined;
+        t126 := "i__unops_cast"("uint8", i);
+        t127 := "i__unops_cast"("_Bool", i);
+        t128 := "i__unops_cast"("uint16", i);
+        t129 := "take"(t126, t127, {{ "uint32", 1i }}, t128);
+        return_value__take_1 := t129;
+        t130 := "i__global"($loc_ge, {{ "uint64", 4i }}, false);
+        t131 := "i__load"(t130, "uint32");
+        t132 := "i__binops_cmp_eq"(t131, {{ "uint32", 1i }});
+        t133 := "i__binops_add"(return_value__take_1, t132);
+        t134 := "i__global"($loc_gc, {{ "uint64", 1i }}, false);
+        t135 := "i__load"(t134, "uint8");
+        t136 := "i__unops_cast"("int32", t135);
+        t137 := "i__binops_add"(t133, t136);
+        t138 := "i__global"($loc_gf, {{ "uint64", 1i }}, false);
+        t139 := "i__load"(t138, "uint8");
+        t140 := "i__unops_cast"("int32", t139);
+        t141 := "i__binops_add"(t137, t140);
+        t142 := "i__global"($loc_gl, {{ "uint64", 8i }}, false);
+        t143 := "i__load"(t142, "int64");
+        t144 := "i__unops_cast"("int32", t143);
+        t145 := "i__binops_add"(t141, t144);
+        t146 := "i__binops_cmp_eq"(t145, {{ "int32", 118i }});
+        t147 := "i__bool_of_value"(t146);
+        assert (t147);
+        (* line 22 *)
+        t148 := "i__unops_cast"(1i, v);
+        t149 := "i__binops_add"(t148, {{ "int64", 10i }});
+        t150 := "i__load"(t149, "int16");
+        t151 := "i__unops_cast"("int32", t150);
+        t152 := "i__binops_cmp_eq"(t151, {{ "int32", 2i }});
+        t153 := "i__bool_of_value"(t152);
+        assert (t153);
+        (* line 24 *)
+        ret := {{ "int32", 0i }};
+        t154 := "i__free"(v);
+        t155 := "i__free"(r);
+        t156 := "i__free"(z);
+        goto l16;
+        (* line 25 *)
+  l16:  return
+};
+
+proc give() {
+        (* line 11 *)
+        ret := {{ "uint8", 98i }};
+        goto l0;
+  l0:   return
+};
+
+proc take(c, f, x, u) {
+        t0 := c;
+        t1 := "i__malloc"({{ "uint64", 1i }});
+        c := t1;
+        t2 := "i__store"(c, t0, "uint8");
+        t3 := f;
+        t4 := "i__malloc"({{ "uint64", 1i }});
+        f := t4;
+        t5 := "i__unops_cast"("uint8", t3);
+        t6 := "i__store"(f, t5, "uint8");
+        t7 := x;
+        t8 := "i__malloc"({{ "uint64", 4i }});
+        x := t8;
+        t9 := "i__store"(x, t7, "uint32");
+        t10 := u;
+        t11 := "i__malloc"({{ "uint64", 2i }});
+        u := t11;
+        t12 := "i__store"(u, t10, "uint16");
+        (* line 8 *)
+        a := undefined;
+        a := c;
+        b := undefined;
+        b := f;
+        k := undefined;
+        k := x;
+        w := undefined;
+        w := u;
+        (* line 9 *)
+        t13 := "i__load"(a, "uint8");
+        t14 := "i__unops_cast"("int32", t13);
+        t15 := "i__load"(b, "uint8");
+        t16 := "i__unops_cast"("int32", t15);
+        t17 := "i__binops_add"(t14, t16);
+        t18 := "i__unops_cast"("uint32", t17);
+        t19 := "i__load"(k, "uint32");
+        t20 := "i__binops_add"(t18, t19);
+        t21 := "i__load"(w, "uint16");
+        t22 := "i__unops_cast"("uint32", t21);
+        t23 := "i__binops_add"(t20, t22);
+        t24 := "i__unops_cast"("int32", t23);
+        ret := t24;
+        goto l0;
+        (* line 10 *)
+  l0:   t25 := "i__free"(c);
+        t26 := "i__free"(f);
+        t27 := "i__free"(x);
+        t28 := "i__free"(u);
+        return
+};

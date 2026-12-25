@@ -1,0 +1,85 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 9 *)
+        a := undefined;
+        return_value__nondet_int_1 := undefined;
+        t0 := fresh_svar();
+        assume_type (t0, Int);
+        assume (((-2147483648i i<= t0) and (t0 i<= 2147483647i)));
+        return_value__nondet_int_1 := {{ "int32", t0 }};
+        a := return_value__nondet_int_1;
+        b := undefined;
+        return_value__nondet_int_2 := undefined;
+        t1 := fresh_svar();
+        assume_type (t1, Int);
+        assume (((-2147483648i i<= t1) and (t1 i<= 2147483647i)));
+        return_value__nondet_int_2 := {{ "int32", t1 }};
+        b := return_value__nondet_int_2;
+        (* line 10 *)
+        c := undefined;
+        return_value__nondet_short_3 := undefined;
+        t2 := fresh_svar();
+        assume_type (t2, Int);
+        assume (((-32768i i<= t2) and (t2 i<= 32767i)));
+        return_value__nondet_short_3 := {{ "int16", t2 }};
+        c := return_value__nondet_short_3;
+        d := undefined;
+        return_value__nondet_short_4 := undefined;
+        t3 := fresh_svar();
+        assume_type (t3, Int);
+        assume (((-32768i i<= t3) and (t3 i<= 32767i)));
+        return_value__nondet_short_4 := {{ "int16", t3 }};
+        d := return_value__nondet_short_4;
+        (* line 12 *)
+        t4 := "i__binops_cmp_leq"({{ "int32", 0i }}, a);
+        t5 := "i__bool_of_value"(t4);
+        assume (t5);
+        (* line 14 *)
+        t8 := "i__binops_cmp_leq"({{ "int32", -46340i }}, a);
+        t9 := "i__bool_of_value"(t8);
+        t7 := t9;
+        goto [t7] l2 l3;
+  l2:   t10 := "i__binops_cmp_lt"(a, b);
+        t11 := "i__bool_of_value"(t10);
+        t7 := t11;
+  l3:   t6 := t7;
+        goto [t6] l0 l1;
+  l0:   t12 := "i__binops_cmp_leq"(b, {{ "int32", 46340i }});
+        t13 := "i__bool_of_value"(t12);
+        t6 := t13;
+  l1:   assume (t6);
+        (* line 15 *)
+        t15 := "i__unops_cast"("int32", c);
+        t16 := "i__binops_cmp_leq"({{ "int32", 0i }}, t15);
+        t17 := "i__bool_of_value"(t16);
+        t14 := t17;
+        goto [t14] l4 l5;
+  l4:   t18 := "i__unops_cast"("int32", c);
+        t19 := "i__unops_cast"("int32", d);
+        t20 := "i__binops_cmp_lt"(t18, t19);
+        t21 := "i__bool_of_value"(t20);
+        t14 := t21;
+  l5:   assume (t14);
+        (* line 16 *)
+        t22 := "i__binops_mul"(a, a);
+        t23 := "i__binops_mul"(b, b);
+        t24 := "i__binops_cmp_lt"(t22, t23);
+        t25 := "i__bool_of_value"(t24);
+        assert (t25);
+        (* line 17 *)
+        t26 := "i__unops_cast"("int32", c);
+        t27 := "i__unops_cast"("int32", c);
+        t28 := "i__binops_mul"(t26, t27);
+        t29 := "i__unops_cast"("int32", d);
+        t30 := "i__unops_cast"("int32", d);
+        t31 := "i__binops_mul"(t29, t30);
+        t32 := "i__binops_cmp_lt"(t28, t31);
+        t33 := "i__bool_of_value"(t32);
+        assert (t33);
+        (* line 18 *)
+        ret := {{ "int32", 0i }};
+        goto l6;
+        (* line 19 *)
+  l6:   return
+};

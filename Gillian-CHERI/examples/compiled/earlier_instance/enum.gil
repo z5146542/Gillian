@@ -1,0 +1,12 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 13 *)
+        x := undefined;
+        x := {{ "int32", 1i }};
+        (* line 14 *)
+        ret := {{ "int32", 0i }};
+        goto l0;
+        (* line 15 *)
+  l0:   return
+};

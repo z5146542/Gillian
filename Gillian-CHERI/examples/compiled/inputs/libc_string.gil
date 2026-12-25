@@ -1,0 +1,111 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil";
+
+proc main() {
+        (* line 11 *)
+        c0 := undefined;
+        return_value__nondet_char_1 := undefined;
+        t0 := fresh_svar();
+        assume_type (t0, Int);
+        assume (((0i i<= t0) and (t0 i<= 255i)));
+        return_value__nondet_char_1 := {{ "uint8", t0 }};
+        c0 := return_value__nondet_char_1;
+        c1 := undefined;
+        return_value__nondet_char_2 := undefined;
+        t1 := fresh_svar();
+        assume_type (t1, Int);
+        assume (((0i i<= t1) and (t1 i<= 255i)));
+        return_value__nondet_char_2 := {{ "uint8", t1 }};
+        c1 := return_value__nondet_char_2;
+        d1 := undefined;
+        return_value__nondet_char_3 := undefined;
+        t2 := fresh_svar();
+        assume_type (t2, Int);
+        assume (((0i i<= t2) and (t2 i<= 255i)));
+        return_value__nondet_char_3 := {{ "uint8", t2 }};
+        d1 := return_value__nondet_char_3;
+        (* line 12 *)
+        t4 := "i__unops_cast"("int32", c0);
+        t5 := "i__binops_cmp_neq"(t4, {{ "int32", 0i }});
+        t6 := "i__bool_of_value"(t5);
+        t3 := t6;
+        goto [t3] l0 l1;
+  l0:   t7 := "i__unops_cast"("int32", c1);
+        t8 := "i__binops_cmp_neq"(t7, {{ "int32", 0i }});
+        t9 := "i__bool_of_value"(t8);
+        t3 := t9;
+  l1:   assume (t3);
+        (* line 14 *)
+        t10 := "i__unops_cast"("int32", c1);
+        t11 := "i__unops_cast"("int32", d1);
+        t12 := "i__binops_cmp_neq"(t10, t11);
+        t13 := "i__bool_of_value"(t12);
+        assume (t13);
+        (* line 16 *)
+        s := undefined;
+        return_value__gil_malloc_4 := undefined;
+        t14 := "i__malloc"({{ "uint64", 3i }});
+        return_value__gil_malloc_4 := t14;
+        s := return_value__gil_malloc_4;
+        t := undefined;
+        return_value__gil_malloc_5 := undefined;
+        t15 := "i__malloc"({{ "uint64", 3i }});
+        return_value__gil_malloc_5 := t15;
+        t := return_value__gil_malloc_5;
+        copy := undefined;
+        return_value__gil_malloc_6 := undefined;
+        t16 := "i__malloc"({{ "uint64", 3i }});
+        return_value__gil_malloc_6 := t16;
+        copy := return_value__gil_malloc_6;
+        (* line 17 *)
+        t17 := "i__unops_cast"(1i, s);
+        t18 := "i__binops_add"(t17, {{ "int64", 0i }});
+        t19 := "i__store"(t18, c0, "uint8");
+        (* line 18 *)
+        t20 := "i__unops_cast"(1i, s);
+        t21 := "i__binops_add"(t20, {{ "int64", 1i }});
+        t22 := "i__store"(t21, c1, "uint8");
+        (* line 19 *)
+        t23 := "i__unops_cast"(1i, s);
+        t24 := "i__binops_add"(t23, {{ "int64", 2i }});
+        t25 := "i__store"(t24, {{ "uint8", 0i }}, "uint8");
+        (* line 20 *)
+        t26 := "i__unops_cast"(1i, t);
+        t27 := "i__binops_add"(t26, {{ "int64", 0i }});
+        t28 := "i__store"(t27, c0, "uint8");
+        (* line 21 *)
+        t29 := "i__unops_cast"(1i, t);
+        t30 := "i__binops_add"(t29, {{ "int64", 1i }});
+        t31 := "i__store"(t30, d1, "uint8");
+        (* line 22 *)
+        t32 := "i__unops_cast"(1i, t);
+        t33 := "i__binops_add"(t32, {{ "int64", 2i }});
+        t34 := "i__store"(t33, {{ "uint8", 0i }}, "uint8");
+        (* line 23 *)
+        return_value__strlen_7 := undefined;
+        t35 := "strlen"(s);
+        return_value__strlen_7 := t35;
+        t36 := "i__binops_cmp_eq"(return_value__strlen_7, {{ "uint64", 2i }});
+        t37 := "i__bool_of_value"(t36);
+        assert (t37);
+        (* line 24 *)
+        return_value__strcmp_8 := undefined;
+        t38 := "strcmp"(s, t);
+        return_value__strcmp_8 := t38;
+        t39 := "i__binops_cmp_neq"(return_value__strcmp_8, {{ "int32", 0i }});
+        t40 := "i__bool_of_value"(t39);
+        assert (t40);
+        (* line 25 *)
+        t41 := "strcpy"(copy, s);
+        (* line 26 *)
+        return_value__strcmp_9 := undefined;
+        t42 := "strcmp"(copy, s);
+        return_value__strcmp_9 := t42;
+        t43 := "i__binops_cmp_eq"(return_value__strcmp_9, {{ "int32", 0i }});
+        t44 := "i__bool_of_value"(t43);
+        assert (t44);
+        (* line 27 *)
+        ret := {{ "int32", 0i }};
+        goto l2;
+        (* line 28 *)
+  l2:   return
+};

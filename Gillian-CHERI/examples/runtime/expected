@@ -1,4 +1,6 @@
-# The runtime's own procedures, written for this instance.
+# The runtime's own procedures, written for this instance. undefined_stored asserts that
+# a value is undefined, as no C program can; what an operation on such a value does is in
+# compiled/undefined_stored.
 # program, mode, ending
 abort                    both  abort
 address_and_one          both  comparison
@@ -50,7 +52,3 @@ undefined_moved          both  ok
 undefined_operand        both  undefined_behaviour
 undefined_size           both  undefined_behaviour
 undefined_stored         both  ok
-undefined_stored_byte    both  Type
-undefined_stored_integer both  undefined_behaviour
-undefined_stored_padding both  undefined_behaviour
-undefined_stored_pointer both  Type
