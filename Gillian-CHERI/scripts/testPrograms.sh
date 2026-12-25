@@ -4,9 +4,11 @@
 # directory gives each program's ending: "ok", or the name of the one error that it
 # stops with. A program with no symbolic input runs under exec and under wpst
 # ("both"), and must end alike; one with an input under wpst. A file of
-# specifications runs under verify, and is "ok" only if the run says that it
-# checked one: in a file marked #internal the engine checks none, and still
-# answers that all succeeded.
+# specifications runs under verify, and its ending counts only if the run says that
+# it checked each: one whose precondition holds nowhere is not checked, nor is any
+# in a file marked #internal, and the engine still answers that all succeeded. An
+# ending but "ok" is the one of every specification in the file. One that the memory
+# refuses stops the run before any is checked, so it stands in a file of its own.
 #
 # A run whose log has the engine's warning that a path was dropped at the
 # branching limit does not count, whatever it answers. Only a program with an
@@ -49,13 +51,27 @@ errors() {
       grep -oE '(CheriMove\.Refused|"move: store";[^]]*) "PermitStore(Local)?CapViolation"' |
       sed -E 's/.*"(.*)"$/\1/'
     grep -qE 'use after free|Use_after_free' <<<"$1" && echo use_after_free
-    grep -qE 'free err: perm|Free_too_low' <<<"$1" && echo level
+    grep -qE 'free err: perm|Free_too_low|Perm_too_low' <<<"$1" && echo level
     grep -q 'the init data names none' <<<"$1" && echo unnamed_global
     grep -v 'the init data names none' <<<"$1" |
       grep -qE 'not covered|Not_covered' && echo not_covered
     grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
     grep -q 'Pure assertion failed' <<<"$1" && echo assert
   } | sort -u | paste -sd ' ' -
+}
+
+# What a run of "verify" on the file $1, with the output $2, left unchecked: a
+# specification whose precondition holds nowhere has no line there.
+unchecked() {
+  local checked left
+  checked=$(sed -nE 's/^Verifying .* procedure (.*)\.\.\. .*/\1/p' <<<"$2" | sort -u)
+  left=$(sed -nE 's/^spec ([A-Za-z0-9_]+).*/\1/p' "$1" | sort -u |
+    comm -23 - <(echo "$checked") | paste -sd ' ' -)
+  if [ -z "$checked" ]; then
+    echo ", with nothing checked"
+  elif [ -n "$left" ]; then
+    echo ", with $left not checked"
+  fi
 }
 
 # Runs $1 under the mode $2 and compares its ending with $3. The level of the log
@@ -69,8 +85,11 @@ run() {
   got=$(errors "$out")
   if [ "$code" = 0 ] && [ -z "$got" ]; then got=ok; fi
   [ "$code" != 0 ] && [ -z "$got" ] && got="exit $code"
-  if [ "$mode $got" = "verify ok" ] && ! grep -q '^Verifying ' <<<"$out"; then
-    got="$got, with nothing checked"
+  if [ "$mode" = verify ] && { [ "$code" = 0 ] || grep -q '^Verifying ' <<<"$out"; }; then
+    got="$got$(unchecked "$file" "$out")"
+    if [ "$code" != 0 ] && grep -q '^Verifying .* Success' <<<"$out"; then
+      got="$got, and some hold"
+    fi
   fi
   if grep -qs 'MAX BRANCHING STOP' "$WORK/file.log"; then got="$got, with a path dropped"; fi
   runs=$((runs + 1))

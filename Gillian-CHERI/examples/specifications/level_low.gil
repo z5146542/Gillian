@@ -1,0 +1,46 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil", "logic_cap.gil";
+
+(* The specifications of accesses.gil with a level that is one too low: each has to
+   fail. *)
+
+(* *p = q; *)
+spec keep(p, q)
+  [[ (p == #p) * (q == #q) * i__whole(#p, #m, #l, 16i) * i__whole(#q, #c, #a, 4i) *
+     <hole>(#l, 0i, 16i;) * <bounds>(#l; 16i) * <perm>(#l; 1i) ]]
+  [[ (ret == 0i) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; 1i) ]]
+  normal
+proc keep(p, q) {
+  u := "i__store"(p, q, "cap");
+  ret := 0i;
+  return
+};
+
+(* return **p; *)
+spec through(p)
+  [[ (p == #p) * i__whole(#p, #m, #l, 16i) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; #k) * (1i i<= #k) *
+     i__held(#c, #a, 4i) *
+     <single>(#a, 0i, "int32"; {{ "int", #n }}) * <bounds>(#a; 4i) * <perm>(#a; 0i) *
+     types(#n: Int) * (-2147483648i i<= #n) * (#n i<= 2147483647i) ]]
+  [[ (ret == {{ "int32", #n }}) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; #k) *
+     <single>(#a, 0i, "int32"; {{ "int", #n }}) * <bounds>(#a; 4i) * <perm>(#a; 0i) ]]
+  normal
+proc through(p) {
+  q := "i__load"(p, "cap");
+  ret := "i__load"(q, "int32");
+  return
+};
+
+(* free(p); *)
+spec release(p)
+  [[ (p == #p) * i__whole(#p, #m, #l, 16i) *
+     <single>(#l, 0i, "cap16"; #c) * i__held(#c, #a, 4i) * <bounds>(#l; 16i) * <perm>(#l; 2i) ]]
+  [[ (ret == 0i) * <freed>(#l;) ]]
+  normal
+proc release(p) {
+  u := "i__free"(p);
+  ret := 0i;
+  return
+};

@@ -1,0 +1,53 @@
+#begin_init_data
+[{"loc": "$loc_g", "kind": "var", "name": "g"}]
+#end_init_data
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil", "logic_cap.gil";
+
+(* Two procedures of accesses.gil in a program that has a global object, with the
+   same specifications, and a caller that uses one of them on that object. *)
+
+(* *p = q; *)
+spec keep(p, q)
+  [[ (p == #p) * (q == #q) * i__whole(#p, #m, #l, 16i) * i__whole(#q, #c, #a, 4i) *
+     <hole>(#l, 0i, 16i;) * <bounds>(#l; 16i) * <perm>(#l; #k) * (2i i<= #k) ]]
+  [[ (ret == 0i) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; #k) ]]
+  normal
+proc keep(p, q) {
+  u := "i__store"(p, q, "cap");
+  ret := 0i;
+  return
+};
+
+(* return **p; *)
+spec through(p)
+  [[ (p == #p) * i__whole(#p, #m, #l, 16i) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; #k) * (1i i<= #k) *
+     i__held(#c, #a, 4i) *
+     <single>(#a, 0i, "int32"; {{ "int", #n }}) * <bounds>(#a; 4i) * <perm>(#a; #j) * (1i i<= #j) *
+     types(#n: Int) * (-2147483648i i<= #n) * (#n i<= 2147483647i) ]]
+  [[ (ret == {{ "int32", #n }}) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; #k) *
+     <single>(#a, 0i, "int32"; {{ "int", #n }}) * <bounds>(#a; 4i) * <perm>(#a; #j) ]]
+  normal
+proc through(p) {
+  q := "i__load"(p, "cap");
+  ret := "i__load"(q, "int32");
+  return
+};
+
+(* static int *g; g = q; return through(&g); *)
+spec on_a_global()
+  [[ emp ]]
+  [[ (ret == {{ "int32", 7i }}) ]]
+  normal
+proc on_a_global() {
+  g := "i__global_make"($loc_g, {{ "uint64", 16i }});
+  u := "i__global_finish"($loc_g);
+  g := "i__global"($loc_g, {{ "uint64", 16i }}, false);
+  q := "i__malloc"({{ "uint64", 4i }});
+  u := "i__store"(q, {{ "int32", 7i }}, "int32");
+  u := "i__store"(g, q, "cap");
+  ret := "through"(g);
+  return
+};

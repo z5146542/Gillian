@@ -1,6 +1,20 @@
-# Specifications of byte arrays, written for this instance. One is false: it has to
-# fail, or the runs of this table have checked nothing.
+# Specifications written for this instance: of byte arrays, of capabilities, and of
+# procedures that load, store and free through them. In the files with the ending
+# "postcondition" or "level" every specification is false: each has to fail, or the
+# runs of this table have checked nothing.
+#
+# The levels that accesses states, and that level_low states one too low: keep stores,
+# so at least 2; through loads from two blocks, so at least 1 for each; release frees,
+# so 3. accesses_global states the same. The procedures of the other files do none of
+# these on a parameter, and state none.
 # program, mode, ending
-bytes          verify  ok
-bytes_bug      verify  postcondition
-bytes_unknown  verify  not_covered
+bytes                verify  ok
+bytes_bug            verify  postcondition
+bytes_unknown        verify  not_covered
+capabilities         verify  ok
+capabilities_bug     verify  postcondition
+accesses             verify  ok
+accesses_bug         verify  postcondition
+accesses_global      verify  ok
+accesses_global_bug  verify  postcondition
+level_low            verify  level

@@ -724,4 +724,26 @@ let () =
       free (VCap c1) (is (un c1));
     ]
 
+(* {1 The stack of a run}
+
+   Under verify every program keeps the level; under wpst and exec one that names a
+   global object does. *)
+
+let () =
+  let open Stacks.Choice in
+  let genv symbols = String_map.of_seq (List.to_seq symbols) in
+  let procedure = ("f", Global_env.FunDef "f") in
+  let none = genv [ procedure ] in
+  let global = genv [ procedure; ("g", Global_env.GlobVar "g") ] in
+  let stack mode genv =
+    Cheri_gil_lib.MonadicSMemory.Init_data.stack_for mode genv
+  in
+  List.iter
+    (fun (mode, without) ->
+      let name = Gillian.Utils.Exec_mode.to_string mode in
+      check (name ^ ", no global object") (stack mode none = without);
+      check (name ^ ", a global object") (stack mode global = Level))
+    Gillian.Utils.Exec_mode.
+      [ (Verification, Level); (Symbolic, No_level); (Concrete, No_level) ]
+
 let () = finish "stack"

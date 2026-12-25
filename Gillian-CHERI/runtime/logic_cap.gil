@@ -1,0 +1,21 @@
+#internal
+
+(* Predicates for specifications.
+
+   A capability has two forms. A program holds twelve fields, the last the size of
+   what it points to; the memory holds ten, the tag first and the cursor beside its
+   block. A program's variable has the first form, and the value of a <single> or
+   an <array> has the second. *)
+
+(* In memory: a capability to the [n] bytes of the block [l], as malloc gives it,
+   with its cursor at 0 and every permission. *)
+pred i__held(m: List; l: Obj, n: Int):
+  (m == {{ true, {{ l, 0i }}, 0i, n, true, true, true, true, true, true }}) *
+  types(l: Obj, n: Int);
+
+(* The same in a program, as [p], and in memory, as [m]. The size of what it points
+   to is in [p] alone. *)
+pred i__whole(p: List; m: List, l: Obj, n: Int):
+  (p == {{ l, 0i, 0i, n, true, true, true, true, true, true, true, #size }}) *
+  (m == {{ true, {{ l, 0i }}, 0i, n, true, true, true, true, true, true }}) *
+  types(l: Obj, n: Int, #size: Int);

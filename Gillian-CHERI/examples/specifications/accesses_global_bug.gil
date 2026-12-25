@@ -1,0 +1,24 @@
+#begin_init_data
+[{"loc": "$loc_g", "kind": "var", "name": "g"}]
+#end_init_data
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil", "logic_cap.gil";
+
+(* The specification of the caller in accesses_global.gil with a false
+   postcondition: it has to fail. *)
+
+(* The answer is 8. *)
+spec on_a_global()
+  [[ emp ]]
+  [[ (ret == {{ "int32", 8i }}) ]]
+  normal
+proc on_a_global() {
+  g := "i__global_make"($loc_g, {{ "uint64", 16i }});
+  u := "i__global_finish"($loc_g);
+  g := "i__global"($loc_g, {{ "uint64", 16i }}, false);
+  q := "i__malloc"({{ "uint64", 4i }});
+  u := "i__store"(q, {{ "int32", 7i }}, "int32");
+  u := "i__store"(g, q, "cap");
+  q := "i__load"(g, "cap");
+  ret := "i__load"(q, "int32");
+  return
+};

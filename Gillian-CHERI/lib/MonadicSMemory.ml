@@ -15,12 +15,23 @@ module Init_data = struct
       | Global_env.GlobVar _ -> true
       | Global_env.FunDef _ -> false)
 
-  (** The level is kept, in every mode, for a program whose init data names a
-      global object, a string literal among them. In any other no level is ever
-      lowered. *)
+  (** The stack for a run of [mode] on a program with the init data [genv].
+
+      Under [verify] every program keeps the level, as in Gillian-C3
+      ([StackChoice.stack_for]): a specification states the level of a block
+      that its procedure loads from, stores to or frees, and one text then
+      serves the procedure in every program. In the other modes a program keeps
+      it if its init data names a global object, a string literal among them; in
+      any other program no level is ever lowered. *)
+  let stack_for mode genv : Stacks.Choice.stack =
+    if Gillian.Utils.Exec_mode.is_verification_exec mode || names_global genv
+    then Level
+    else No_level
+
   let init genv =
     CGEnv.set_init_data genv;
-    Stacks.Choice.current := if names_global genv then Level else No_level
+    Stacks.Choice.current :=
+      stack_for !Gillian.Utils.Config.current_exec_mode genv
 end
 
 include Gillian.Combinators.MyMonadicSMemory.Make (Memory) (Init_data)

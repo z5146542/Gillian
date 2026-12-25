@@ -1,0 +1,47 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "cheri_purecap_uncompressed.gil", "logic_cap.gil";
+
+(* The specifications of capabilities.gil with false postconditions: each has to
+   fail. *)
+
+(* Its length is 5. *)
+spec whole(x)
+  [[ (x == #l) * types(#l: Obj) * <single>(#l, 32i, "cap16"; #c) * i__held(#c, #a, 4i) ]]
+  [[ (ret == 0i) * <single>(#l, 32i, "cap16"; #c) * i__held(#c, #a, 5i) ]]
+  normal
+proc whole(x) {
+  ret := 0i;
+  return
+};
+
+(* The integer is 1. *)
+spec array(x)
+  [[ (x == #l) * types(#l: Obj) * i__held(#c, #a, 4i) *
+     <array>(#l, 32i, 3i, "cap16"; {{ #c, 0i, undefined }}) ]]
+  [[ (ret == 0i) * <array>(#l, 32i, 3i, "cap16"; {{ #c, 1i, undefined }}) ]]
+  normal
+proc array(x) {
+  ret := 0i;
+  return
+};
+
+(* Its tag is on. *)
+spec untagged(x, a)
+  [[ (x == #l) * (a == #a) * types(#l: Obj, #a: Obj) *
+     <array>(#l, 4i, 1i, "cap16"; {{ {{ false, {{ #a, 0i }}, 0i, 4i, true, true, true, true, true, true }} }}) ]]
+  [[ (ret == 0i) *
+     <array>(#l, 4i, 1i, "cap16"; {{ {{ true, {{ #a, 0i }}, 0i, 4i, true, true, true, true, true, true }} }}) ]]
+  normal
+proc untagged(x, a) {
+  ret := 0i;
+  return
+};
+
+(* The answer is the size of what it points to. *)
+spec size_of(p)
+  [[ (p == #p) * i__whole(#p, #m, #l, #n) * (0i i<= #n) * (#n i<# 18446744073709551616i) ]]
+  [[ (ret == {{ "uint64", 1i }}) ]]
+  normal
+proc size_of(p) {
+  ret := "i__cheri_length_get"(p);
+  return
+};

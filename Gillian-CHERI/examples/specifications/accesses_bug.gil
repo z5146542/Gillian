@@ -1,0 +1,57 @@
+import "unops_common.gil", "binops_common.gil", "internals.gil", "stdlib_cap256.gil", "cheri_purecap_uncompressed.gil", "string_common.gil", "logic_cap.gil";
+
+(* The specifications of accesses.gil with false postconditions: each has to fail. *)
+
+(* The cell holds p itself. *)
+spec keep(p, q)
+  [[ (p == #p) * (q == #q) * i__whole(#p, #m, #l, 16i) * i__whole(#q, #c, #a, 4i) *
+     <hole>(#l, 0i, 16i;) * <bounds>(#l; 16i) * <perm>(#l; #k) * (2i i<= #k) ]]
+  [[ (ret == 0i) *
+     <single>(#l, 0i, "cap16"; #m) * <bounds>(#l; 16i) * <perm>(#l; #k) ]]
+  normal
+proc keep(p, q) {
+  u := "i__store"(p, q, "cap");
+  ret := 0i;
+  return
+};
+
+(* The answer is 7. *)
+spec through(p)
+  [[ (p == #p) * i__whole(#p, #m, #l, 16i) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; #k) * (1i i<= #k) *
+     i__held(#c, #a, 4i) *
+     <single>(#a, 0i, "int32"; {{ "int", #n }}) * <bounds>(#a; 4i) * <perm>(#a; #j) * (1i i<= #j) *
+     types(#n: Int) * (-2147483648i i<= #n) * (#n i<= 2147483647i) ]]
+  [[ (ret == {{ "int32", 7i }}) *
+     <single>(#l, 0i, "cap16"; #c) * <bounds>(#l; 16i) * <perm>(#l; #k) *
+     <single>(#a, 0i, "int32"; {{ "int", #n }}) * <bounds>(#a; 4i) * <perm>(#a; #j) ]]
+  normal
+proc through(p) {
+  q := "i__load"(p, "cap");
+  ret := "i__load"(q, "int32");
+  return
+};
+
+(* The block is there still. *)
+spec release(p)
+  [[ (p == #p) * i__whole(#p, #m, #l, 16i) *
+     <single>(#l, 0i, "cap16"; #c) * i__held(#c, #a, 4i) * <bounds>(#l; 16i) * <perm>(#l; 3i) ]]
+  [[ (ret == 0i) * <perm>(#l; 3i) ]]
+  normal
+proc release(p) {
+  u := "i__free"(p);
+  ret := 0i;
+  return
+};
+
+(* The answer is 8. *)
+spec on_the_heap()
+  [[ emp ]]
+  [[ (ret == {{ "int32", 8i }}) ]]
+  normal
+proc on_the_heap() {
+  q := "i__malloc"({{ "uint64", 4i }});
+  u := "i__store"(q, {{ "int32", 7i }}, "int32");
+  ret := "i__load"(q, "int32");
+  return
+};
