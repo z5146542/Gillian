@@ -27,12 +27,22 @@ proc i__malloc_can_fail(vsz) {
           return
 };
 
-proc i__init_to_zero(b, curr, max) {
-           goto [curr = max] end ctn;
-      ctn: u := [mem_store] ("int8unsigned", b, curr, {{ "int", 0i }});
-           u := "i__init_to_zero"(b, curr i+ 1i, max);
-      end: ret := undefined;
-           return
+(* NULL where the product does not fit in a size_t, whose values from 2^63 on
+   are negative numbers here. *)
+proc i__calloc(vnelem, velsiz) {
+      nelem := "i__alloc_size"(vnelem);
+      elsiz := "i__alloc_size"(velsiz);
+      nelem := extern EXTERN_wrap(nelem, 18446744073709551616i, 0i, 18446744073709551616i);
+      elsiz := extern EXTERN_wrap(elsiz, 18446744073709551616i, 0i, 18446744073709551616i);
+      sz := nelem i* elsiz;
+      goto [ sz i< 18446744073709551616i ] fit big;
+ fit: bl := [mem_alloc](0i, sz);
+      b := l-nth(bl, 0i);
+      u := [mem_store_zeros](b, 0i, sz);
+      ret := {{ b, 0i }};
+      return;
+ big: ret := {{ "long", 0i }};
+      return
 };
 
 proc i__free(ptr) {
@@ -58,9 +68,14 @@ proc i__memcpy(ptr1, ptr2, vsz) {
       return
 };
 
+(* Bytes that are 0 are one store, for any length *)
 proc i__memset(ptr, vc, vsz) {
             n := "i__alloc_size"(vsz);
-            n := n i- 1i;
+            goto [n = 0i] end som;
+      som:  goto [vc = {{ "int", 0i }}] zer byt;
+      zer:  u := [mem_store_zeros](l-nth(ptr, 0i), l-nth(ptr, 1i), n);
+            goto end;
+      byt:  n := n i- 1i;
       loop: goto [not (n i< 0i)] ctn end;
       ctn:  u := [mem_store]("int8unsigned", l-nth(ptr, 0i), l-nth(ptr, 1i) i+ n, vc);
             n := n i- 1i;

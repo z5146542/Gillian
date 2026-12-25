@@ -660,6 +660,16 @@ Gillian-C's memory gives one branch there, so Gillian-C does not meet it.
     this instance's `testACT.sh --all`, with no other flag, with `--cuts` or with
     `--full-stack`.
 
+### 1.27 `verify` does not ask for a predicate's facts where it folds by itself
+
+**Reproduced:** `examples/findings/fact_not_asked.c` under `verify`, on both instances: it proves
+`ret == int(7)` of a function that returns its argument.
+
+What a predicate states after `facts:` is assumed wherever the predicate is unfolded or produced.
+A `fold` in a function's body asks for it. The matcher does not when it folds a predicate on its
+own, to establish a postcondition for one. So a fact that does not follow from the definition goes
+unnoticed there, and what rests on it can be false. In the examples only the AWS one has facts.
+
 ## 2. Gillian-C
 
 ### 2.1 Its integers are unbounded
@@ -959,9 +969,7 @@ is `16777217` there, where C gives `16777216.0f`. The program returns 1 under `e
 **Reproduced:** `examples/concrete/pass/float_from_calloc.c`, `pass/float_zeroed.c` and
 `differs/float_from_int_bytes.c`, on both instances.
 
-The runtime's `calloc` outside verification stores its zeros one byte at a time
-(`runtime/stdlib_archi64_non_verif.gil:10`, and `i__init_to_zero` at
-`runtime/stdlib_archi64.gil:32`), and `memset` and `memcpy` store integer bytes over a `float`.
+Zeros are stored as integer bytes: by `calloc`, by `memset`, and by `memcpy` from an integer.
 Gillian-C's concrete memory is CompCert's, which decodes a `float` from whatever bytes are
 stored: the three programs return 0 under `gillian-c exec`, as in C. `gillian-c wpst` reads a
 `float` as 0 over `calloc`'s and `memset`'s zeros, and as `undefined` where `memcpy` copied an
@@ -992,7 +1000,7 @@ defines (about `1.4e-45`), stops at the multiplication after the read: `wpst` fa
 | `pass/globals.c`, `memory_functions.c`, `strlen.c`, `global_addresses.c` | stops: `set_zeros` (§2.16) |
 | `pass/function_pointers.c` | stops: `int_of_string` (§2.16) |
 | `pass/float_from_calloc.c`, `float_zeroed.c` | returns 0, as this instance (§2.24) |
-| `pass/address_wraps.c` (run on 2026-12-25) | internal error: `Z.Overflow` |
+| `pass/address_wraps.c`, `calloc_sizes.c` (run on 2026-12-25) | internal error: `Z.Overflow` |
 | `pass/strcmp.c` (run on 2026-12-25) | stops: `set_zeros` (§2.16) |
 | `differs/float_single.c` | returns 1, as this instance (§2.23) |
 | `differs/float_from_int_bytes.c` | returns 0, where this instance stops (§2.24) |
@@ -1095,15 +1103,33 @@ Gillian-C, a comparison of two local arrays (**measured**).
 `unsigned char`, whatever `char` is. This instance's `i__strcmp` casts the two to `unsigned char`
 before it subtracts.
 
+### 2.31 `calloc` gives a block where the product of its arguments does not fit
+
+**Measured** on 2026-12-25, with `calloc(n, 4)` for an `n` of `2^62 + 1`. C gives `NULL`.
+
+Gillian-C allocates the product, `2^64 + 4` bytes. `verify`, which takes `calloc`'s specification
+on trust, proves that the pointer is not `NULL` and that two elements can be stored; `wpst` does
+not end, as the body stores each byte; `exec` ends with the internal error `Z.Overflow`. This
+instance's `calloc` gives `NULL` (`examples/concrete/pass/calloc_sizes.c`), and has no
+specification.
+
+### 2.32 `memset` of `2^63` bytes or more writes nothing
+
+**Reproduced:** `examples/findings/memset_long.c` under `wpst` and `exec`, on both instances.
+
+`i__memset` counts down from the length to 0, and a `size_t` of `2^63` or more is a negative number
+there, so the loop has no round. C's `memset` writes past the block. Here zeros are one store, which
+stops as out of bounds, and any other byte goes through Gillian-C's loop.
+
 ## 3. Not explained
 
-### 3.1 A read at a symbolic index after `calloc` is slow on both instances
+### 3.1 A read at a symbolic index after `calloc` is slow on Gillian-C
 
-**Measured** on 2026-11-28. The program below passes in 31 s on `gillian-c` and in 32 s on
-`gillian-c3`. With `malloc` and a loop that stores 0 at each index in place of the `calloc`,
-it passes in 3 s on both. Since both instances pay the same, the cost is in what the shared
-GIL `calloc` leaves in the memory or the path, and in neither memory model. It has not been
-traced.
+**Measured** on 2026-11-28 and, for `gillian-c3`, on 2026-12-25. The program below passes in
+31 s on `gillian-c` and in 0.1 s on `gillian-c3`. With `malloc` and a loop that stores 0 at each
+index in place of the `calloc`, it passes in 3 s on both. Gillian-C's `calloc` stores its 256
+zeros byte after byte, where `gillian-c3`'s is one store; with Gillian-C's body `gillian-c3`
+takes 32 s. What the 256 stores leave that makes the read slow has not been traced.
 
 ```c
 #include <gillian-c/gillian-c.h>

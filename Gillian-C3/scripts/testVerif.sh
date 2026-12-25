@@ -36,7 +36,8 @@ run() {
   fi
 }
 
-# A false specification: verify must refuse it at its postcondition.
+# A false specification, the only one of its file: verify must refuse it at its
+# postcondition.
 refused() {
   local label=$1 dir=$2
   shift 2
@@ -61,10 +62,11 @@ run "sll_a + sll_b" . sll_a.c sll_b.c
 for c in char_field_range global_points_to float_points_to array_window \
   one_past_end empty_window_ptr null_test null_test_malloced byte_is_a_byte \
   first_byte store_300_is_44 global_address branch_outs address_moved_twice \
-  loop_rounds; do
+  loop_rounds zeros_any_size; do
   run "checks/$c" checks "$c.c"
 done
-for c in address_moved_twice_false loop_rounds_false; do
+for c in address_moved_twice_false loop_rounds_false zeros_one_more_false \
+  zeros_last_byte_false zeros_null_false; do
   refused "checks/$c" checks "$c.c"
 done
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian

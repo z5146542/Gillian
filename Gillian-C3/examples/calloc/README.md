@@ -1,8 +1,10 @@
 # `calloc`
 
-`runtime/stdlib_archi64_verif.gil` specifies `calloc` for verification, which trusts the
-specification. These programs run its body, which `runtime/stdlib_archi64_non_verif.gil` shares,
-with `wpst`, to show the specification true of it:
+The runtime's `calloc` (`runtime/stdlib_archi64.gil`) has one body for every mode and no
+specification: an allocation and one store of zeros, or `NULL` where the product of its
+arguments does not fit in a `size_t`. These programs run it with `wpst`.
+`../verification/checks/zeros_any_size.c` runs it under `verify`, and
+`../concrete/pass/calloc_sizes.c` under `exec`.
 
 | program | expected outcome |
 | --- | --- |

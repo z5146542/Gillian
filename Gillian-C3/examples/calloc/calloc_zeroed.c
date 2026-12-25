@@ -2,8 +2,7 @@
 #include <stdlib.h>
 
 /* calloc gives a block of exactly n * sz bytes, all zero, which free takes
-   back: for a non-zero size, a symbolic one and a zero one. The body run here
-   is the one runtime/stdlib_archi64_verif.gil specifies. */
+   back: for a non-zero size, a symbolic one and a zero one. */
 int main() {
   int *p = calloc(3, sizeof(int));
   ASSERT(p[0] == 0 && p[1] == 0 && p[2] == 0);

@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds eighteen
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds twenty-two
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -90,8 +90,8 @@ byte-order conversions defined as the identity.
    bits for `capacity >= 2^62`, and the buffer is then smaller than the predicate says.
 3. **`vector.c`, `vector_realloc_buffer`:** the precondition adds `(0 <=# #nc)` and
    `(#nc <# 2305843009213693952)`.
-   - The bound is needed for the reason of 2, and because `calloc`'s specification excludes a
-     product of `2^63` or more.
+   - The bound is needed since `calloc` gives `NULL` for a product of `2^64` or more, and the
+     function does not test for it.
    - `0 <=# #nc` is needed because `vector` is `nounfold`, so its fact `0 <= cap` is not
      available at the call to `calloc`.
 4. **`array.c`, the predicate `valid_array`:** it adds `PERM(ar, #lvl) * (2 <=# #lvl)`. `ar`
@@ -127,3 +127,7 @@ byte-order conversions defined as the identity.
 | `checks/address_moved_twice_false.c` | the same function, stated to find the two pointers different: refused at its postcondition |
 | `checks/loop_rounds.c` | a loop without an invariant, of up to 110 rounds, followed to its last round |
 | `checks/loop_rounds_false.c` | the same function, with a claim that only the rounds after the 105th refute: refused at its postcondition |
+| `checks/zeros_any_size.c` | `calloc`, and a `memset` of zeros, of a size that is not known, by their bodies: neither has a specification |
+| `checks/zeros_one_more_false.c` | `calloc`, stated to give a block one byte longer: refused at its postcondition |
+| `checks/zeros_last_byte_false.c` | a `memset` that leaves out the last byte, stated to reach it: refused at its postcondition |
+| `checks/zeros_null_false.c` | `calloc` of a size that does not fit in a `size_t`, stated to give a block: refused at its postcondition |

@@ -167,6 +167,10 @@ let execute_action (name : string) (heap : t) (args : vt list) : action_ret =
       run name heap SM.move
         [ ptr_of_lits dloc dofs; ptr_of_lits sloc sofs; int_of_lit size ]
         ~outs:no_outs
+  | "mem_store_zeros", [ loc; ofs; size ] ->
+      run name heap SM.store_zeros
+        [ ptr_of_lits loc ofs; int_of_lit size ]
+        ~outs:no_outs
   | "genv_getdef", [ Loc loc ] -> (
       match Global_env.find_def heap.genv loc with
       | Some def -> Ok (heap, [ Loc loc; Global_env.serialize_def def ])
@@ -186,6 +190,7 @@ let execute_action (name : string) (heap : t) (args : vt list) : action_ret =
       | "mem_validpointer"
       | "mem_weakvalidpointer"
       | "mem_move"
+      | "mem_store_zeros"
       | "genv_getdef" ),
       _ ) -> bad_call name args
   | _ -> Fmt.failwith "Action not found: %s" name

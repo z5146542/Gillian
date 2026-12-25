@@ -27,6 +27,24 @@ proc i__malloc_can_fail(vsz) {
           return
 };
 
+(* NULL where the product does not fit in a size_t, whose values from 2^31 on
+   are negative numbers here. *)
+proc i__calloc(vnelem, velsiz) {
+      nelem := "i__alloc_size"(vnelem);
+      elsiz := "i__alloc_size"(velsiz);
+      nelem := extern EXTERN_wrap(nelem, 4294967296i, 0i, 4294967296i);
+      elsiz := extern EXTERN_wrap(elsiz, 4294967296i, 0i, 4294967296i);
+      sz := nelem i* elsiz;
+      goto [ sz i< 4294967296i ] fit big;
+ fit: bl := [mem_alloc](0i, sz);
+      b := l-nth(bl, 0i);
+      u := [mem_store_zeros](b, 0i, sz);
+      ret := {{ b, 0i }};
+      return;
+ big: ret := {{ "int", 0i }};
+      return
+};
+
 proc i__free(ptr) {
          goto [ ptr = {{ "int", 0i }} ] end cta;
    cta:  goto [ l-nth(ptr, 1i) = 0i ] ctc die;

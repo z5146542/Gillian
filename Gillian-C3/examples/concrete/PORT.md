@@ -114,15 +114,17 @@ Gillian-C's concrete memory is CompCert's `Mem` behind Gillian-C's runtime
   costs its path and a read the window it reads. The shaped tree, as Gillian-C's, is not
   rebalanced: a block written byte by byte from the start becomes a chain as deep as the block
   is long, and each access walks it and computes its height for the descent's fuel
-  (`frame_fuel`, as in the Rocq). So `calloc(n)` followed by a read of each byte is quadratic
-  in `n`. Undefined and zero runs stay compact.
+  (`frame_fuel`, as in the Rocq). Undefined and zero runs stay compact, and `calloc` and a
+  `memset` of zeros are one leaf, by the action `mem_store_zeros`, where Gillian-C's runtime
+  stores byte after byte. A read of each byte in turn is still quadratic in the block's length.
 
-The runtime is Gillian-C's but in six places, each a fault of Gillian-C's: a global
+The runtime is Gillian-C's but in seven places, each a fault of Gillian-C's: a global
 initialised with an address is set up (`FINDINGS.md` §2.17), `strlen` counts with an integer
 and `rand` gives one (§2.22), a moved pointer's offset is reduced modulo `2^64` (§2.28), a
-`switch` stops on a value that is no number (§2.29), and `strcmp` compares unsigned characters
-(§2.30). `ASSERT` and `ASSUME` link in a concrete run, where Gillian-C's
-compiler resolves them only in symbolic testing and verification (§2.19).
+`switch` stops on a value that is no number (§2.29), `strcmp` compares unsigned characters
+(§2.30), and `calloc` gives `NULL` where the product of its arguments does not fit (§2.31).
+Besides, zeros are one store, as said above. `ASSERT` and `ASSUME` link in a concrete run, where
+Gillian-C's compiler resolves them only in symbolic testing and verification (§2.19).
 
 Three things fail the same way on both, and are Gillian's: `exec --debug` cannot print a failed
 assertion, such as a false `ASSERT` (`FINDINGS.md` §1.22: exit 1 without `--debug`, 125 with);
@@ -170,6 +172,7 @@ Each returns 0 in C (checked with gcc 16.2 at `-O0 -fwrapv`), and under `bulk-ex
 | `pass/strlen.c` | `strlen` of a string literal, of a `char` array and of a suffix of it, of the empty string |
 | `pass/strcmp.c` | `strcmp`, with a character above 127, which comes after the others |
 | `pass/address_wraps.c` | an address moved by `2^63` twice, up and down, as an `unsigned long` and as a pointer: it is where it was |
+| `pass/calloc_sizes.c` | `calloc` of 16384 bytes, of none, and of a product that does not fit in a `size_t`: `NULL`; `memset` of zeros inside a block, and of no byte |
 | `pass/float_from_calloc.c` | a `float` and a `double` read from `calloc`'d memory |
 | `pass/float_zeroed.c` | a `float` and a `double` read over zero bytes: set by `memset`, copied in by `memcpy` from an `int` 0, a `long` 0 and `calloc`'d bytes, stored a byte at a time |
 
@@ -187,12 +190,12 @@ floats for equality with `<=` and `>=`.
 | `differs/float_from_int_bytes.c` | 0 | fails | fails | a `float` over integer bytes that are not all zero reads `undefined` (below) |
 
 **A `float` read over integer bytes.** A `float` load reads the float stored at its chunk; `0.0`
-over a window whose bytes are all the integer zero, however they were stored (`calloc`'s
-zeros, which the runtime stores one byte at a time outside verification; `memset`; an `int` or
-a `long` 0; zero bytes copied in by `memcpy`); and `undefined` over anything else: a float at
-the other chunk, a pointer or a piece of one, an undefined byte, an integer byte that is not
-zero. Both memories read it so (`float_load` in `cse-memory/lib/cse_concrete/CompactNode.ml`,
-`load_read` in `cse-memory/lib/cse_states/Node.ml`); the symbolic one, over bytes whose values the
+over a window whose bytes are all the integer zero, however they were stored (by `calloc` or
+`memset`, as an `int` or a `long` 0, or copied in by `memcpy`); and `undefined` over anything
+else: a float at the other chunk, a pointer or a piece of one, an undefined byte, an integer byte
+that is not zero. Both memories read it so (`float_load` in
+`cse-memory/lib/cse_concrete/CompactNode.ml`, `load_read` in
+`cse-memory/lib/cse_states/Node.ml`); the symbolic one, over bytes whose values the
 path does not decide, has two outcomes, `0.0` where they are all zero and `undefined` where they are
 not. It is the load only: a store, a split and a merge are unchanged, and a specification's `float`
 points-to is not found over zero bytes.
@@ -217,10 +220,14 @@ On 2026-12-23, each run alone, the median of three; wall-clock time of the whole
 | `kvmap.c` | 51.0 ms, 32.0 MB | 53.8 ms, 32.9 MB |
 | all six, `bulk-exec` | 160.0 ms, 34.0 MB | 161.9 ms, 34.4 MB |
 
-The cost the reference carries, on `calloc(n, 1)` followed by a read of each byte:
+`calloc(n, 1)`, measured the same way on 2026-12-25 at a load of 1.6: with a read of the first and
+the last byte, and with a read of each byte, which is the cost the reference carries:
 
-| `n` | `gillian-c exec` | `gillian-c3 exec` |
-| --- | --- | --- |
-| 1024 | 95 ms, 32.5 MB | 165 ms, 39.4 MB |
-| 4096 | 226 ms, 35.4 MB | 1.5 s, 52.9 MB |
-| 16384 | 0.74 s, 44.6 MB | 36.3 s, 90.7 MB |
+| `n` | reads | `gillian-c exec` | `gillian-c3 exec` |
+| --- | --- | --- | --- |
+| 1024 | two | 58 ms, 33.2 MB | 54 ms, 34.3 MB |
+| 4096 | two | 77 ms, 34.8 MB | 55 ms, 34.7 MB |
+| 16384 | two | 150 ms, 43.3 MB | 55 ms, 34.6 MB |
+| 1024 | each byte | 110 ms, 33.2 MB | 131 ms, 38.1 MB |
+| 4096 | each byte | 275 ms, 36.0 MB | 667 ms, 43.6 MB |
+| 16384 | each byte | 0.95 s, 45.9 MB | 10.5 s, 52.9 MB |

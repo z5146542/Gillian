@@ -56,8 +56,6 @@ module Imports = struct
       { file = "global_environment_bi.gil"; arch = any_arch; exec = bi_exec };
       (* Arch64 specific *)
       { file = "stdlib_archi64.gil"; arch = a64; exec = all_exec };
-      { file = "stdlib_archi64_verif.gil"; arch = a64; exec = ver_exec };
-      { file = "stdlib_archi64_non_verif.gil"; arch = a64; exec = non_ver_exec };
       { file = "global_environment_archi64.gil"; arch = a64; exec = all_exec };
       { file = "logic_archi64.gil"; arch = a64; exec = exec_with_preds };
       { file = "binops_archi64_all_exec.gil"; arch = a64; exec = all_exec };
@@ -65,8 +63,6 @@ module Imports = struct
       { file = "binops_archi64_bi_exec.gil"; arch = a64; exec = bi_exec };
       (* Arch32 specific *)
       { file = "stdlib_archi32.gil"; arch = a32; exec = all_exec };
-      { file = "stdlib_archi32_verif.gil"; arch = a32; exec = ver_exec };
-      { file = "stdlib_archi32_non_verif.gil"; arch = a32; exec = non_ver_exec };
       { file = "global_environment_archi32.gil"; arch = a32; exec = all_exec };
       { file = "logic_archi32.gil"; arch = a32; exec = exec_with_preds };
       { file = "binops_archi32_all_exec.gil"; arch = a32; exec = all_exec };
