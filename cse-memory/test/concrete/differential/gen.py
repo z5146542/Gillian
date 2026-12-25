@@ -15,9 +15,9 @@ bot_theories/ShapedMemory.vo), in this directory:
 
 With --capabilities, the sample is of the whole capability stack
 (bot_theories/Stacks/Cheri/CheriMemory16.v, [step]): calls of the checked
-actions through capabilities, moves of windows that cut capabilities,
-permissions dropped, and the permission level of a block lowered.
-Gillian-CHERI/test/differential holds seed 20261224, 150 sequences. Rocq
+actions through capabilities, moves of windows that cut capabilities, stores
+of zeros over them, permissions dropped, and the permission level of a block
+lowered. Gillian-CHERI/test/differential holds seed 20261224, 180 sequences. Rocq
 prints each result by the functions of the preamble, as the port does
 (Gillian-CHERI/test/differential.ml). To regenerate them, build
 bot_theories/Stacks/Cheri/CheriMemory16.vo and proceed as above, with the
@@ -208,6 +208,10 @@ def capability_sequence():
         elif r < 0.60:
             ch, _w = rnd.choice(CHUNKS)
             acts.append(("load", [through(b, anywhere(b), "0"), ("str", ch)]))
+        elif r < 0.66:
+            n = rnd.choice([0, 1, 4, 8, 15, 16, 16, 17, 24, 32, 48])
+            o = rnd.randrange(max(1, sizes[b - 1] - n + 1)) if some(0.9) else anywhere(b)
+            acts.append(("store_zeros", [through(b, o, "2"), ("int", -1 if some(0.02) else n)]))
         elif r < 0.94:
             s = block()
             n = rnd.choice([0, 1, 4, 8, 12, 15, 16, 16, 16, 17, 20, 24, 28, 32, 32, 40, 48])
@@ -272,7 +276,7 @@ From stdpp Require Import base gmap pretty.
 From CSE Require Import Basics MemoryModel ConcreteMemoryModel.
 From CSE Require Import Instantiation.Common.
 From CSE.Combinators Require Import Sum.
-From BoT Require Import TreeNode CapValue FragmentSingle ValueTranslation.
+From BoT Require Import TreeNode CapValue FragmentSingle ValueTranslation AddedStoreZeros.
 From BoT.Stacks.Cheri Require Import CheriShapedMemory CapSingle.
 From BoT.Stacks.Cheri Require CheriMemory16.
 Local Open Scope Z_scope.
@@ -282,12 +286,14 @@ Local Open Scope list_scope.
 Module M := CheriMemory16.Keeping.
 Module N := C16.RE.ME.P.N.
 
-Definition alloc : mem_action_t := memact_basic act_new.
-Definition load : mem_action_t := memact_basic act_lookup.
-Definition store : mem_action_t := memact_basic act_mutate.
-Definition free : mem_action_t := memact_basic act_free.
-Definition move : mem_action_t := memact_move.
-Definition drop : mem_action_t := memact_drop_perm.
+Definition action : Type := with_store_zeros mem_action_t.
+Definition alloc : action := act_plain (memact_basic act_new).
+Definition load : action := act_plain (memact_basic act_lookup).
+Definition store : action := act_plain (memact_basic act_mutate).
+Definition free : action := act_plain (memact_basic act_free).
+Definition move : action := act_plain memact_move.
+Definition store_zeros : action := act_store_zeros.
+Definition drop : action := act_plain memact_drop_perm.
 
 Definition all (ss : list string) : string := String.concat "" ss.
 Definition listed (ss : list string) : string := all ["["; String.concat "; " ss; "]"].
@@ -382,7 +388,7 @@ Definition entry (e : M.free_t) : string :=
 Definition answer (co : coutcome) (outs : list val) : string :=
   all [match co with cout_ok => "ok " | cout_err => "err " | cout_miss => "miss " end; listed (map value outs)].
 
-Fixpoint run_all (μ : M.t) (acts : list (mem_action_t * list val)) (acc : list string) : string :=
+Fixpoint run_all (μ : M.t) (acts : list (action * list val)) (acc : list string) : string :=
   let line acc := String.concat " | " (rev acc ++ map (fun a => entry (M.get_entry a μ)) [0; 1; 2]%nat) in
   match acts with
   | [] => line acc

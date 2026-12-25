@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
-/* calloc, whose body verify runs, for sizes that are fixed or have a limit */
+/* calloc, whose body verify runs. Its zeros are cells of numbers and of NULL here, and
+   bytes of any number in zeros.c. */
 
 /*@ spec one() {
   requires: emp

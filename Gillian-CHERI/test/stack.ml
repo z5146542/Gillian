@@ -12,8 +12,8 @@
    - [a_run_of_the_stack], [one_function], [kept_is_held], [forged_is_not_held],
      [shifted_in_cleared], [global_let_in], [fifteen_let_in], [not_let_in],
      [two_broken_unheld], [one_over_alone], [half_moved_unheld],
-     [freed_unheld]: they are about the relation, or say of a state what no
-     answer tells. Their scripts run here as far as answers go;
+     [zeroed_unheld], [freed_unheld]: they are about the relation, or say of a
+     state what no answer tells. Their scripts run here as far as answers go;
    - CheriStackChecks.v [no_level_no_step]: the concrete half always has the
      level;
    - CheriStackChecks.v [modes], and CheriSymbolicBlockChecks.v
@@ -45,6 +45,7 @@ let load a ch r = (Layer (Checked Checked_load), [ a; VString ch ], r)
 let store a v ch r = (Layer (Checked Checked_store), [ a; v; VString ch ], r)
 let free a r = (Layer Checked_free, [ a ], r)
 let move d s n r = (Layer (Checked Checked_move), [ d; s; int n ], r)
+let store_zeros a n r = (Layer (Checked Checked_store_zeros), [ a; int n ], r)
 let new_cap b n = Conc.CheriAuthorise.new_cap b Z.zero (z n)
 
 (* the first three allocations, of 32 bytes each *)
@@ -723,6 +724,191 @@ let () =
       store (ca 16 c1) (int 1) "int32" done_;
       free (VCap c1) (is (un c1));
     ]
+
+(* {1 The store of zeros} *)
+
+(* what the block "1" answers where its store of zeros fails: the half of the
+   move that fails, the window, and the reason *)
+let zeros_place side o n words =
+  VString side :: VLoc "1" :: VNat (z o) :: VNat (z n) :: words
+
+let zeros_fail side o n = Failed_below (zeros_place side o n [])
+
+(* a capability of the first block with bounds past its end *)
+let wide = new_cap "1" 64
+
+let () =
+  let from name st level_st script =
+    ignore (play name st script : state);
+    ignore (Level.play (name ^ ", with the level") level_st script)
+  in
+  (* what a miss of the concrete half tells *)
+  let told name conc a n words =
+    let _, outs =
+      conc_outs { empty with conc } (Layer (Checked Checked_store_zeros))
+        [ a; int n ]
+    in
+    check (name ^ ", told") (List.equal equal outs words)
+  in
+  let c = new_cap "1" 4096 in
+  let one_leaf =
+    [ alloc 4096 (is (VCap c)); store_zeros (VCap c) 4096 done_ ]
+  in
+  plays "zeros_one_leaf" one_leaf;
+  (let module M = Conc.CheriMemory in
+  let st = play "zeros_one_leaf, the leaf" empty one_leaf in
+  let whole = z 4096 in
+  check "zeros_one_leaf, the concrete memory"
+    (M.ShapedMemory.Map.get_entry (key "1") st.conc
+    = SL
+        ( Some 3,
+          ( Some (Leaf (Owned (Compact (UZeros, whole)), Z.zero, whole)),
+            Some whole ) ));
+  check "zeros_one_leaf, the symbolic memory"
+    (List.mem "zeros"
+       (List.map
+          (fun (p, _, _) -> Symb_stack.pred_to_str p)
+          (Symb_stack.assertions st.symb))
+    && List.length (Symb_stack.assertions st.symb) = 2));
+  plays "zeros_loaded_back"
+    (kept
+    @ [
+        store_zeros (VCap c1) 32 done_;
+        load (VCap c1) "cap16" (is (int 0));
+        load (ca 16 c1) "cap16" (is (int 0));
+        load (ca 4 c1) "int32" (is (int 0));
+        load (ca 3 c1) "int64" (is (int 0));
+        load (ca 31 c1) u8 (is (int 0));
+        store (ca 16 c1) (VCap c2) "cap16" done_;
+        load (ca 16 c1) "cap16" (is (VCap c2));
+        load (VCap c1) "cap16" (is (int 0));
+      ]);
+  (* the script of [zeroed_unheld] too *)
+  plays "zeros_inside"
+    (kept
+    @ [
+        store_zeros (ca 5 c1) 3 done_;
+        load (ca 4 c1) u8 (is (fragment (z 4) (untag c2)));
+        load (ca 5 c1) u8 (is (int 0));
+        load (ca 8 c1) u8 (is (fragment (z 8) (untag c2)));
+        load (VCap c1) "cap16" undef;
+      ]);
+  plays "zeros_without_cap_store"
+    (kept
+    @ [
+        store_zeros
+          (VCap (lacks CPCapStoreLocal (lacks CPCapStore c1)))
+          32 done_;
+        load (VCap c1) "cap16" (is (int 0));
+      ]);
+  let ill_shaped args =
+    (Layer (Checked Checked_store_zeros), args, error "Type")
+  in
+  plays "zeros_errors"
+    (two32
+    @ [
+        ill_shaped [ VCap c1 ];
+        ill_shaped [ VCap c1; int 1; int 1 ];
+        ill_shaped [ VCap c1; VNat (z 4) ];
+        store_zeros (int 0) (-1) (error "Type");
+        store_zeros (int 0) 0 done_;
+        store_zeros (ca 100 (untag c1)) 0 done_;
+        store_zeros (VPtr ("1", Z.zero)) 4 (error "Type");
+        store_zeros (int 7) 4 (error "Type");
+        store_zeros (int 0) 4 (error "TagViolation");
+        store_zeros (un (lacks CPStore c1)) 4 (error "TagViolation");
+        store_zeros (VCap (lacks CPStore c1)) 33 (error "PermitStoreViolation");
+        store_zeros (VCap c1) 33 (error "LengthViolation");
+        store_zeros (ca (-1) c1) 4 (error "LengthViolation");
+        load (VCap c1) "cap16" undef;
+      ]);
+  plays "zeros_no_block"
+    [ store_zeros (ca 4 c1) 8 Missed; store_zeros (ca 4 c1) 0 done_ ];
+  told "zeros_no_block" empty.conc (ca 4 c1) 8
+    (zeros_place "move: load" 4 8 [ VString "miss"; VString "block" ]);
+  plays "zeros_after_free"
+    (two32
+    @ [
+        free (VCap c1) (is (un c1));
+        store_zeros (ca 4 c1) 8 (zeros_fail "move: load" 4 8);
+        store_zeros (ca 4 c1) 0 done_;
+      ]);
+  plays "zeros_past_the_end"
+    (two32
+    @ [
+        store_zeros (ca 28 wide) 8 (zeros_fail "move: store" 28 8);
+        load (ca 28 c1) "int32" undef;
+        store_zeros (ca 40 wide) 0 done_;
+      ]);
+  plays_level "zeros_level, 2"
+    (two32
+    @ [
+        lower "1" 2 done_;
+        store_zeros (ca 4 c1) 8 done_;
+        load (ca 4 c1) "int64" (is (int 0));
+      ]);
+  plays_level "zeros_level, 1"
+    (two32
+    @ [
+        lower "1" 1 done_;
+        store_zeros (ca 4 c1) 8 (zeros_fail "move: store" 4 8);
+        store_zeros (ca 4 c1) 0 done_;
+      ]);
+  from "zeros_held_in_part" half Level.half
+    [
+      store_zeros (ca 8 c1) 8 done_;
+      load (ca 8 c1) "int64" (is (int 0));
+      store_zeros (ca 12 c1) 8 Missed;
+      store_zeros (ca 28 wide) 8 (zeros_fail "move: store" 28 8);
+      store_zeros (ca 16 c1) 0 done_;
+    ];
+  told "zeros_held_in_part" half.conc (ca 12 c1) 8
+    (zeros_place "move: store" 12 8 [ VString "miss"; VString "cell" ]);
+  let no_level = Level.part ~level:false 32 in
+  ignore
+    (Level.play "zeros_no_level" no_level
+       [ store_zeros (ca 4 c1) 8 Missed; store_zeros (ca 4 c1) 0 done_ ]);
+  told "zeros_no_level" no_level.conc (ca 4 c1) 8
+    (zeros_place "move: store" 4 8 [ VString "perm: miss"; VNat (z 2) ])
+
+(* The store of zeros and a loop that stores the byte 0 at each place of the
+   window leave the same: every load of the block, at every chunk, answers alike
+   after one and after the other, on both halves. *)
+let () =
+  let chunks =
+    [
+      (u8, 1);
+      (i8, 1);
+      ("int16signed", 2);
+      ("int16unsigned", 2);
+      ("int32", 4);
+      ("int64", 8);
+      ("cap16", 16);
+    ]
+  in
+  let before = kept @ [ store (ca 20 c1) (int (-2)) "int64" done_ ] in
+  let reads =
+    List.concat_map
+      (fun (ch, width) ->
+        List.init (33 - width) (fun o ->
+            (Layer (Checked Checked_load), [ ca o c1; VString ch ])))
+      chunks
+  in
+  let window (o, n) =
+    let one = before @ [ store_zeros (ca o c1) n done_ ] in
+    let loop =
+      before @ List.init n (fun i -> store (ca (o + i) c1) (int 0) u8 done_)
+    in
+    let name = Fmt.str "zeros from %d, %d bytes" o n in
+    let st = play (name ^ ", by bytes") empty loop in
+    let answers =
+      List.map (fun (a, vs) -> (a, vs, snd (conc_step st a vs))) reads
+    in
+    ignore (play (name ^ ", by bytes, read") st answers : state);
+    plays (name ^ ", at once, read") (one @ answers)
+  in
+  List.iter window
+    [ (0, 32); (0, 16); (16, 16); (5, 3); (8, 16); (15, 2); (31, 1); (3, 0) ]
 
 (* {1 The stack of a run}
 

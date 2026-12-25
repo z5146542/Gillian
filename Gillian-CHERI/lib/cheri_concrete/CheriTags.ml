@@ -25,7 +25,6 @@ let fragment_untag v =
   | None -> v
 
 let undefined = Ret (true, [ VNull ])
-let pass a vs = Do (a, vs, fun outs -> Ret (true, outs))
 
 (** {1 Reading a capability byte by byte} *)
 

@@ -364,5 +364,6 @@ module Make (B : Sigs.STACK_BLOCK) :
           (DR.map_error (B.store_subtree blk ~lo w) (fun e -> Block e))
           (fun blk' -> (lvl, blk')))
 
+  let zeros_subtree = B.zeros_subtree
   let mark_subtree = B.mark_subtree
 end

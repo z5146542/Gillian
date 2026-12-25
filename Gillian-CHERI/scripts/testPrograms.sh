@@ -68,7 +68,12 @@ errors() {
     tr -s ' \n' ' ' <<<"$1" |
       grep -oE '(CheriMove\.Refused|"move: store";[^]]*) "PermitStore(Local)?CapViolation"' |
       sed -E 's/.*"(.*)"$/\1/'
-    grep -qE 'use after free|Use_after_free' <<<"$1" && echo use_after_free
+    # exec has no word for a freed block beside the window that is moved, or set to zero.
+    # It answers the same where the source of a move is below the level that a load needs,
+    # or ends past its block: the name is wrong for these two, in which no program here ends.
+    tr -s ' \n' ' ' <<<"$1" |
+      grep -qE 'use after free|Use_after_free|Window_freed|error \["move: load"(; [^];]*){3}\]' &&
+      echo use_after_free
     grep -qE 'free err: perm|Free_too_low|Perm_too_low' <<<"$1" && echo level
     grep -q "in the program's form" <<<"$1" && echo program_form
     grep -q 'the init data names none' <<<"$1" && echo unnamed_global

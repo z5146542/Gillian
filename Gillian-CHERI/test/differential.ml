@@ -65,6 +65,7 @@ let action : string -> Both.act = function
   | "load" -> Layer (Checked Checked_load)
   | "store" -> Layer (Checked Checked_store)
   | "move" -> Layer (Checked Checked_move)
+  | "store_zeros" -> Layer (Checked Checked_store_zeros)
   | "free" -> Layer Checked_free
   | "drop" -> Below Drop
   | a -> Fmt.failwith "differential: the action %s" a

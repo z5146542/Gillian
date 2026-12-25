@@ -131,3 +131,8 @@ pred i__array_defined(m: List, n: Int, ch: Str, w: Int; xs: List):
 pred i__undefined(m: List, n: Int):
   (n == 0i) * i__place(m, #l, #o),
   (0i i<# n) * i__rights(m, n, #l, #o) * <hole>(#l, #o, #o i+ n;);
+
+(* n bytes that are zero, as one store of zeros leaves them *)
+pred i__zeros(m: List, n: Int):
+  (n == 0i) * i__place(m, #l, #o),
+  (0i i<# n) * i__rights(m, n, #l, #o) * <zeros>(#l, #o, #o i+ n;);

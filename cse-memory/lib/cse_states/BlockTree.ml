@@ -906,6 +906,12 @@ module Make_unsealed (N : Sigs.NODE) = struct
             if towned cur.node then DR.ok { t with root = Some root' }
             else DR.error (Missing_window { lo; hi }))
 
+  (** One leaf of zeros, by the resource of its zeros ([TreeZeros.v]
+      [Tree_Zeros]). *)
+  let zeros_subtree ~size =
+    let+ node, hi = N.produce Zeros ~lo:Expr.zero_i ~ins:[ size ] ~outs:[] in
+    leaf (Owned node) (Expr.zero_i, hi)
+
   (** A window here is a subtree and nothing else: a move gives no value. *)
   let mark_subtree _ = None
 

@@ -172,6 +172,11 @@ module type STACK_BLOCK = sig
       ([MoveEntry.v] [Move_Entry.store]). *)
   val store_subtree : t -> lo:Expr.t -> subtree -> (t, err_t) DR.t
 
+  (** The window of [size] zero bytes, of which there is at least one
+      ([ZeroEntry.v] [Zero_Payload]): what the store of zeros writes in the
+      place of the window of a move. *)
+  val zeros_subtree : size:Expr.t -> subtree Delayed.t
+
   (** A window with a value that the caller of a move gives for the block: the
       block keeps the value with the window and reads it in [store_subtree], and
       nothing in between looks at it. [None] where the block reads no such

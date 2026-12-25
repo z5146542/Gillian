@@ -31,6 +31,7 @@ type block_action =
   | Free  (** [[pointer]] *)
   | Valid  (** [[pointer; weak]] *)
   | Move of move_tags  (** [[destination; source; size]] *)
+  | Store_zeros  (** [[pointer; size]] *)
   | Drop  (** [[pointer; level]], where a block has a permission level *)
 
 (** {1 The checked actions}
@@ -43,6 +44,7 @@ type checked_action =
   | Checked_store  (** [[address; value; chunk]] *)
   | Checked_alloc  (** [[size]] *)
   | Checked_move  (** [[destination; source; size]] *)
+  | Checked_store_zeros  (** [[address; size]] *)
 
 type freeing_action =
   | Checked of checked_action
@@ -54,6 +56,7 @@ let freeing =
     ("load", Checked Checked_load);
     ("store", Checked Checked_store);
     ("move", Checked Checked_move);
+    ("store_zeros", Checked Checked_store_zeros);
     ("free", Checked_free);
   ]
 

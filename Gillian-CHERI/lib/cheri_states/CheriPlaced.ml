@@ -9,7 +9,7 @@
       error, before the block's own ([saction_asks]). A move is not asked;
     - the window of a move is stored as the move's kind says ([CheriMove]), so
       that a tag keeps its place. The kind comes with the window: a move that
-      has none is the one that keeps tags;
+      has none is the one that keeps tags, and a window of zeros has no tag;
     - a load at the byte chunk learns that the fragment it found is in its place
       ([saction_found]);
     - a resource learns the same of its value, as a state of the Rocq that holds
@@ -185,10 +185,12 @@ module Make
   (** A window and what its move does with the tags in it *)
   type subtree = { window : B.subtree; tags : Actions.move_tags }
 
+  let unmarked window = { window; tags = Keep }
+
   let load_subtree blk ~lo ~hi =
-    DR.map
-      (lift (B.load_subtree blk ~lo ~hi))
-      (fun window -> { window; tags = Keep })
+    DR.map (lift (B.load_subtree blk ~lo ~hi)) unmarked
+
+  let zeros_subtree ~size = Delayed.map (B.zeros_subtree ~size) unmarked
 
   let mark_subtree = function
     | Expr.Lit (String name) ->

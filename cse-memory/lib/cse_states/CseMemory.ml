@@ -17,6 +17,9 @@
       zero succeeds before anything is looked up; otherwise the source window is
       loaded (at least [Readable]) and stored into the destination (at least
       [Writable]), and only the destination is written back.
+    - The store of zeros is CSE's ([AddedStoreZeros.v]): a move whose window is
+      zeros in the place of what a source holds. A size of zero succeeds before
+      anything is looked up.
     - A global is allocated at the location the compiler names it by, holding
       zeros, as Gillian-C's [prod_zeros] initialises one; a function, when
       Gillian-C's [--allocated-functions] is set, gets a block of one undefined
@@ -178,7 +181,13 @@ struct
 
   module Addition = struct
     type t = Map.t
-    type action = Alloc | Alloc_global | Move | No_level_drop_perm
+
+    type action =
+      | Alloc
+      | Alloc_global
+      | Move
+      | Store_zeros
+      | No_level_drop_perm
 
     type err_t =
       | Map_err of Map.err_t
@@ -190,7 +199,8 @@ struct
       | No_level of string
           (** an abort: [dropperm] where the entry has none
               ([FreeOverride.no_level]) *)
-      | Move_args of Expr.t list  (** an error ([ME_err_args]) *)
+      | Move_args of Expr.t list
+          (** an error ([ME_err_args]), the store of zeros' too *)
       | Move_load of {
           loc : Expr.t;
           ofs : Expr.t;
@@ -202,7 +212,9 @@ struct
           ofs : Expr.t;
           size : Expr.t;
           err : E.err_t;
-        }  (** the destination window failed ([ME_store]) *)
+        }
+          (** the destination window failed ([ME_store]), or the store of zeros'
+              only one *)
       | Block_action of Map.err_t
           (** a block action's failure, as the map answers it; carried in
               [With_index] *)
@@ -226,6 +238,7 @@ struct
         (Alloc, [ "low"; "high" ], [ "loc" ]);
         (Alloc_global, [ "loc"; "size" ], []);
         (Move, [ "dst_loc"; "dst_ofs"; "src_loc"; "src_ofs"; "size" ], []);
+        (Store_zeros, [ "loc"; "ofs"; "size" ], []);
       ]
 
     (* [dropperm] is the front end's, named whatever the entry; the map's own
@@ -236,6 +249,7 @@ struct
       | "alloc" -> Some Alloc
       | "allocglobal" -> Some Alloc_global
       | "move" -> Some Move
+      | "store_zeros" -> Some Store_zeros
       | "dropperm" -> Some No_level_drop_perm
       | _ -> None
 
@@ -243,6 +257,7 @@ struct
       | Alloc -> "alloc"
       | Alloc_global -> "allocglobal"
       | Move -> "move"
+      | Store_zeros -> "store_zeros"
       | No_level_drop_perm -> "dropperm"
 
     let map_get s loc = DR.map_error (Map.get s loc) (fun e -> Map_err e)
@@ -274,6 +289,18 @@ struct
             DR.ok (Map.set ~idx:loc ~idx' entry s, [])
       | _ -> DR.error (Alloc_args args)
 
+    (* The store of a window at [ofs] of the block at [loc], a move's and the
+       store of zeros' *)
+    let store_window s (loc, ofs) size window =
+      let open DR.Syntax in
+      let** s, loc', blk = map_get s loc in
+      let** blk' =
+        DR.map_error (E.store_subtree blk ~lo:ofs window) (fun err ->
+            With_index
+              { index = loc; err = Move_store { loc = loc'; ofs; size; err } })
+      in
+      DR.ok (Map.set ~idx:loc ~idx':loc' blk' s, [])
+
     (* [ShapedMemory.v] [move_step]: [mark] is what the block keeps with the
        window *)
     let move_window s ~mark (dst_loc, dst_ofs) (src_loc, src_ofs) size =
@@ -295,18 +322,7 @@ struct
                   err = Move_load { loc = src_loc'; ofs = src_ofs; size; err };
                 })
         in
-        let** s, dst_loc', dst = map_get s dst_loc in
-        let** dst' =
-          DR.map_error
-            (E.store_subtree dst ~lo:dst_ofs (mark window))
-            (fun err ->
-              With_index
-                {
-                  index = dst_loc;
-                  err = Move_store { loc = dst_loc'; ofs = dst_ofs; size; err };
-                })
-        in
-        DR.ok (Map.set ~idx:dst_loc ~idx':dst_loc' dst' s, [])
+        store_window s (dst_loc, dst_ofs) size (mark window)
 
     (* The destination, the source and the size, and a sixth argument where the
        block takes a value from the move's caller. *)
@@ -321,12 +337,27 @@ struct
           | None -> DR.error (Move_args args))
       | _ -> DR.error (Move_args args)
 
+    (* [AddedStoreZeros.v] [store_zeros_rule]. A block that is absent or freed
+       fails here in the store, and in the Rocq in the move's load. *)
+    let exec_store_zeros s args =
+      let open Delayed.Syntax in
+      match args with
+      | [ loc; ofs; size ] ->
+          let* size = wrap size in
+          let* ofs = wrap ofs in
+          if%sat Expr.Infix.(size == Expr.zero_i) then DR.ok (s, [])
+          else
+            let* zeros = E.zeros_subtree ~size in
+            store_window s (loc, ofs) size zeros
+      | _ -> DR.error (Move_args args)
+
     let[@inline] execute_action a s args =
       vanish_aborts ~is_abort
         (match a with
         | Alloc -> exec_alloc s args
         | Alloc_global -> exec_alloc_global s args
         | Move -> exec_move s args
+        | Store_zeros -> exec_store_zeros s args
         | No_level_drop_perm ->
             DR.error (No_level (FreeOverride.no_level "dropperm")))
 
@@ -676,7 +707,8 @@ struct
     | _ -> Delayed.return args
 
   (* Every location an action names: the index of a block action, a stored
-     pointer's location, and the move's two blocks. *)
+     pointer's location, the move's two blocks, and the block of a store of
+     zeros. *)
   let resolve_action_args s a args =
     let open Delayed.Syntax in
     match (a, args) with
@@ -690,6 +722,7 @@ struct
         let* dst = resolve_location s dst in
         let+ src = resolve_location s src in
         dst :: dst_ofs :: src :: rest
+    | AddedAct Addition.Store_zeros, _ -> resolve_index s args
     | AddedAct _, _ -> Delayed.return args
 
   (* A block action's failure keeps the index the action handed the map, for

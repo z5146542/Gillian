@@ -25,6 +25,7 @@ bytes              verify  ok
 bytes_twin         verify  postcondition
 calloc             verify  ok
 calloc_twin        verify  postcondition
+calloc_unbounded   verify  Type
 cells              verify  ok
 cells_twin         verify  postcondition in fresh heap store through
 copy               verify  ok
@@ -80,3 +81,5 @@ unsigned_twin      verify  postcondition in large last successor
 unsigned_negative  verify  impossible_postcondition
 widths             verify  ok
 widths_twin        verify  postcondition
+zeros              verify  ok
+zeros_twin         verify  postcondition precondition in as_an_array clear fields last make one pointers second

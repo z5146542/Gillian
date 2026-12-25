@@ -25,6 +25,7 @@ module Below = struct
         match CheriMove.move_step tags mu vs with
         | Some answer -> answer
         | None -> SM.undefined "CheriStack.move")
+    | Store_zeros -> act SM.store_zeros
     | Drop -> act SM.drop_perm
 
   let alloc_global mu loc size = SM.Map.alloc_global loc size mu

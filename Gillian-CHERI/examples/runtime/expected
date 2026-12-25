@@ -1,6 +1,9 @@
 # The runtime's own procedures. The twin of memory_set reads a capability that memset has
 # written over in part, which leaves no value. What an operation on an undefined value
 # does is in undefined_stored.
+#
+# zeros_by_byte: the odd ways are a memset that the program may not do, and each even one
+# is the same by a loop over the bytes.
 # program, mode, ending
 abort                     both  abort
 address_and_one           both  address_as_number
@@ -97,3 +100,16 @@ strings                   both  ok
 trap                      both  trap
 undefined_moved           both  ok
 undefined_size            both  undefined_behaviour
+zeros_by_byte             both  ok
+zeros_by_byte_twin        both  assert
+zeros_by_byte_way1        both  LengthViolation
+zeros_by_byte_way2        both  LengthViolation
+zeros_by_byte_way3        both  PermitStoreViolation
+zeros_by_byte_way4        both  PermitStoreViolation
+zeros_by_byte_way5        both  TagViolation
+zeros_by_byte_way6        both  TagViolation
+zeros_by_byte_way7        both  use_after_free
+zeros_by_byte_way8        both  use_after_free
+zeros_symbolic            wpst  ok
+zeros_symbolic_twin       wpst  assert
+zeros_symbolic_way1       wpst  LengthViolation

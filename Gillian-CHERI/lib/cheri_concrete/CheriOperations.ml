@@ -156,6 +156,8 @@ let args_to_memory (a : Actions.freeing_action) (args : Literal.t list) =
   | Checked Checked_alloc, [ n ] -> [ size_to_memory n ]
   | Checked Checked_move, [ dst; src; n ] ->
       [ to_memory dst; to_memory src; size_to_memory n ]
+  | Checked Checked_store_zeros, [ dst; n ] ->
+      [ to_memory dst; size_to_memory n ]
   | Checked Checked_load, [ addr; String ch ] ->
       [ to_memory addr; VString (chunk_of_program ch) ]
   | Checked Checked_store, [ addr; v; String ch ] ->

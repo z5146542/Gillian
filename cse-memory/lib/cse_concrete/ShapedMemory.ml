@@ -2,9 +2,9 @@
     each layer's step as the Rocq gives it under "The step as a function", over
     the layer below, and kept apart as there: the block ([ShapedTree]), the
     permission level ([Perm]), [free_mm] and its override ([Free]), the map and
-    its pointer boundary ([Map]), the move ([Move]), and the validity test above
-    them ([Valid]). Arguments and outputs are lists of CSE values ([Val.t]), the
-    errors' reasons included, as in the Rocq.
+    its pointer boundary ([Map]), the move and the store of zeros ([Move]), and
+    the validity test above them ([Valid]). Arguments and outputs are lists of
+    CSE values ([Val.t]), the errors' reasons included, as in the Rocq.
 
     [step] allocates at [fresh_key], the least key past every held one; a key is
     a location name, [$l<n>] for the [n]th allocation, the name Gillian-C's
@@ -25,6 +25,7 @@ module type BLOCK = sig
   val step : t -> action -> Val.t list -> (Val.coutcome * t * Val.t list) option
   val cmm_init : Val.t list -> t option
   val cmm_init_zeroed : Z.t -> t
+  val zeros : Z.t -> tree
   val load_subtree_step : t -> Z.t -> Z.t -> (Val.coutcome * tree option) option
   val store_subtree_step : t -> Z.t -> tree -> Val.coutcome * t
   val tree_is_unit : tree -> bool
@@ -456,6 +457,20 @@ module Make (ST : BLOCK) = struct
           | _, _, _ -> None)
       | _ -> None
 
+    (** [AddedStoreZeros.v] [place]: what a failure answers, the window of [n]
+        bytes at [o] of the block [k] and the [words] of the block *)
+    let place side k o n words : Val.t list =
+      VString side :: VLoc k :: VNat o :: VNat n :: words
+
+    (** The store of the window [w], a move's and the store of zeros' *)
+    let store_window ?pasted ?paste_refused mu kd od sz w :
+        Val.coutcome * Map.t * Val.t list =
+      match
+        Free.free_store_step ?pasted ?paste_refused (Map.get_entry kd mu) od w
+      with
+      | Cout_ok, e', _ -> (Cout_ok, Map.set_entry kd e' mu, [])
+      | co, _, vt -> (co, mu, place "move: store" kd od sz vt)
+
     (** [move_step]: the source window is loaded, then stored into the
         destination, as [pasted] and [paste_refused] say
         ([Perm.block_store_step]); a size of zero succeeds before anything is
@@ -470,26 +485,34 @@ module Make (ST : BLOCK) = struct
             match
               Free.free_load_step (Map.get_entry ks mu) os (Z.add os sz)
             with
-            | Some (Cout_ok, Some w, _) -> (
-                match
-                  Free.free_store_step ?pasted ?paste_refused
-                    (Map.get_entry kd mu) od w
-                with
-                | Cout_ok, e', _ -> Some (Cout_ok, Map.set_entry kd e' mu, [])
-                | co, _, vt ->
-                    Some
-                      ( co,
-                        mu,
-                        VString "move: store" :: VLoc kd :: VNat od :: VNat sz
-                        :: vt ))
+            | Some (Cout_ok, Some w, _) ->
+                Some (store_window ?pasted ?paste_refused mu kd od sz w)
             | Some (Cout_ok, None, _) -> None
-            | Some (co, _, vl) ->
-                Some
-                  ( co,
-                    mu,
-                    VString "move: load" :: VLoc ks :: VNat os :: VNat sz :: vl
-                  )
+            | Some (co, _, vl) -> Some (co, mu, place "move: load" ks os sz vl)
             | None -> None)
+
+    (** [zeros_step]: of [[p; n]], [n] zero bytes from [p] on, as one store of
+        one leaf. It is a move from [p] to itself whose load reads no byte, and
+        a block that is not live fails in the load. *)
+    let zeros_step (mu : Map.t) (vs : Val.t list) :
+        Val.coutcome * Map.t * Val.t list =
+      let args =
+        match vs with
+        | [ p; n ] -> move_args [ p; p; n ]
+        | _ -> None
+      in
+      match args with
+      | None -> (Cout_err, mu, [ VString "move err: args" ])
+      | Some (k, o, _, _, n) -> (
+          if Z.equal n Z.zero then (Cout_ok, mu, [])
+          else
+            let failed (co : Val.coutcome) words =
+              (co, mu, place "move: load" k o n words)
+            in
+            match Map.get_entry k mu with
+            | SZERO -> failed Cout_miss [ VString "miss"; VString "block" ]
+            | SR -> failed Cout_err []
+            | SL _ -> store_window mu k o n (ST.zeros n))
   end
 
   (** {1 The validity test}
@@ -558,15 +581,17 @@ module Make (ST : BLOCK) = struct
 
   type t = Map.t
 
-  (** The memory's actions ([VA.action_t]): the map's, behind its boundary, the
-      move, and the validity test. *)
-  type action = Base of Map.action | Move | Valid
+  (** The memory's actions ([VA.action_t], [with_store_zeros]): the map's,
+      behind its boundary, the move, the store of zeros, and the validity test.
+  *)
+  type action = Base of Map.action | Move | Store_zeros | Valid
 
   (** [step_at] *)
   let step_at k (mu : t) (a : action) vs =
     match a with
     | Base a0 -> Map.addr_step_at k mu a0 vs
     | Move -> Move.move_step mu vs
+    | Store_zeros -> Some (Move.zeros_step mu vs)
     | Valid ->
         let co, vs' = Valid.valid_step mu vs in
         Some (co, mu, vs')
@@ -589,6 +614,7 @@ module Make (ST : BLOCK) = struct
   let drop_perm = Base (Sub' (Sub Drop_perm))
   let valid_pointer = Valid
   let move = Move
+  let store_zeros = Store_zeros
 
   let pp_entry fmt : Free.t -> unit = function
     | SL (op, s) ->

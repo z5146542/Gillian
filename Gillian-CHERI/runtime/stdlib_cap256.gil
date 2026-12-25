@@ -35,19 +35,24 @@ proc calloc(n, size) {
        size := "i__integer"(size);
        len := n i* size;
        r := [alloc](len);
-       ret := "memset"(l-nth(r, 0i), {{ "int32", 0i }}, {{ "uint64", len }});
+       u := [store_zeros](l-nth(r, 0i), len);
+       ret := l-nth(r, 0i);
        return
 };
 
-(* Byte after byte, so a window that is too long is written up to the bound
-   before the program stops there. Nothing is looked at if n is 0. *)
+(* Bytes that are 0 are one store, for any n. Any other are stored one after the
+   other, so a window that is too long is written up to the bound before the
+   program stops there. Nothing is looked at if n is 0. *)
 proc memset(dst, c, n) {
        c := "i__integer"(c);
        n := "i__integer"(n);
        v := "i__number"("uint8", c);
        v := {{ "int", l-nth(v, 1i) }};
        ret := dst;
-       goto [ 0i i< n ] som fin;
+       goto [ l-nth(v, 1i) = 0i ] zer byt;
+  zer: u := [store_zeros](dst, n);
+       goto fin;
+  byt: goto [ 0i i< n ] som fin;
   som: b := [cap_cast](dst, 1i);
        i := 0i;
   lop: p := [cap_add](l-nth(b, 0i), i);

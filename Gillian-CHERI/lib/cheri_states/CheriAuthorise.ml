@@ -181,9 +181,9 @@ module Make (M : BELOW) = struct
           ((is_undef v, fits (Lit Undefined)) :: kinds)
           ~none:(fun () -> refuse "Type"))
 
-  (** [smove]: a load from the source, then a store to the destination, of [n]
-      bytes. Neither capability is looked at if [n] is 0. *)
-  let move s dst src n =
+  (** The size [n] of a window, which is tested before any capability: of no
+      byte, nothing else is looked at. *)
+  let with_size s n k =
     let is_size =
       all
         [
@@ -197,14 +197,27 @@ module Make (M : BELOW) = struct
         Fast.branch_on
           Expr.Infix.(Expr.zero_i < n)
           ~else_:(fun () -> DR.ok (s, []))
-          ~then_:(fun () ->
-            with_cap src (fun src ->
-                checks (read_tests n src) (fun () ->
-                    with_cap dst (fun dst ->
-                        checks (write_tests n [] dst) (fun () ->
-                            move_tags ~src ~dst (fun tags ->
-                                below (Move tags) s
-                                  [ field Ptr dst; field Ptr src; n ])))))))
+          ~then_:k)
+
+  (** The capability [v], if [n] bytes may be written through it *)
+  let with_written v n k =
+    with_cap v (fun c -> checks (write_tests n [] c) (fun () -> k c))
+
+  (** [smove]: a load from the source, then a store to the destination, of [n]
+      bytes *)
+  let move s dst src n =
+    with_size s n (fun () ->
+        with_cap src (fun src ->
+            checks (read_tests n src) (fun () ->
+                with_written dst n (fun dst ->
+                    move_tags ~src ~dst (fun tags ->
+                        below (Move tags) s [ field Ptr dst; field Ptr src; n ])))))
+
+  (** [sstore_zeros]: what a move asks of its destination. A zero is no
+      capability, so no permission to store one is asked for. *)
+  let store_zeros s v n =
+    with_size s n (fun () ->
+        with_written v n (fun c -> below Store_zeros s [ field Ptr c; n ]))
 
   (** [sprogram] *)
   let execute (a : Actions.checked_action) s args =
@@ -213,5 +226,6 @@ module Make (M : BELOW) = struct
     | Checked_store, [ a; v; ech ] -> store s a v ech
     | Checked_alloc, [ size ] -> alloc s size
     | Checked_move, [ dst; src; n ] -> move s dst src n
+    | Checked_store_zeros, [ v; n ] -> store_zeros s v n
     | _ -> refuse "Type"
 end

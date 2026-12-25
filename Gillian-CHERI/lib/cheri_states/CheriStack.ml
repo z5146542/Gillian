@@ -44,6 +44,8 @@ module Make (M : Stacks.Choice.MEMORY) = struct
           let tags = Expr.string Actions.(name_in moves tags) in
           act "move" s
             (block_and_offset dst @ block_and_offset src @ [ n; tags ])
+      | Store_zeros, [ ptr; n ] ->
+          act "store_zeros" s (block_and_offset ptr @ [ n ])
       | Drop, [ ptr; level ] -> act "dropperm" s [ Expr.list_nth ptr 0; level ]
       | _ -> Fmt.failwith "CheriStack: a wrong call to the memory below"
   end
@@ -76,6 +78,7 @@ module Make (M : Stacks.Choice.MEMORY) = struct
       (Layer (Checked Checked_load), [ "address"; "chunk" ], [ "value" ]);
       (Layer (Checked Checked_store), [ "address"; "value"; "chunk" ], []);
       (Layer (Checked Checked_move), [ "destination"; "source"; "size" ], []);
+      (Layer (Checked Checked_store_zeros), [ "address"; "size" ], []);
       (Layer Checked_free, [ "address" ], [ "capability" ]);
       (Set_up Alloc_global, [ "location"; "size" ], []);
       (Set_up Lower_level, [ "location"; "level" ], []);

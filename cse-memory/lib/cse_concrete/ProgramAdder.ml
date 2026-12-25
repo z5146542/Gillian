@@ -12,6 +12,9 @@ type 'a prog =
   | Do of 'a * Val.t list * (Val.t list -> 'a prog)
       (** an action with its arguments, and what follows its outputs *)
 
+(** One action, whose answer is the program's *)
+let pass a vs = Do (a, vs, fun outs -> Ret (true, outs))
+
 (** [cfail] *)
 let fail err = Ret (false, [ Val.VString err ])
 

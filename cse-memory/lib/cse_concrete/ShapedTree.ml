@@ -475,13 +475,15 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         else Some (Some (Leaf (Owned (CN.init_content n), Z.zero, n)), Some n)
     | _ -> None
 
+  (** [TreeZeros.v] [zeros]: the window of [n] zero bytes, one leaf *)
+  let zeros (n : Z.t) : tree = Leaf (Owned (CN.zeros_content n), Z.zero, n)
+
   (** A global's block, the port's: [cmm_init] with a run of zeros
       ([CompactNode.zeros_content]), as the port's symbolic memory allocates a
       global ([CseMemory.exec_alloc_global]). *)
   let cmm_init_zeroed (n : Z.t) : t =
     let n = to_nat n in
-    if Z.equal n Z.zero then (None, Some Z.zero)
-    else (Some (Leaf (Owned (CN.zeros_content n), Z.zero, n)), Some n)
+    if Z.equal n Z.zero then (None, Some Z.zero) else (Some (zeros n), Some n)
 
   (** {1 The move entry, one side at a time} *)
 

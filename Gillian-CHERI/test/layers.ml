@@ -19,6 +19,7 @@ let load = Layer (Checked Checked_load)
 let store = Layer (Checked Checked_store)
 let alloc = Layer (Checked Checked_alloc)
 let move = Layer (Checked Checked_move)
+let store_zeros = Layer (Checked Checked_store_zeros)
 let free = Layer Checked_free
 let new_cap b n = Authorise.new_cap b Z.zero n
 let modulus = Cheri_gil_lib.CheriConfig.modulus
@@ -395,6 +396,25 @@ let () =
       (two, move, [ VCap c2; c "1"; int 4 ], Refused "LengthViolation");
       (two, Below (Move Keep), [ far "2"; far "1"; int 16 ], done_);
     ];
+  let s = set_addr (z 29) (clear_perm CPStore c1) in
+  let wide = VCap (new_cap "1" modulus) in
+  each "store_zeros_order"
+    (List.map
+       (fun (dst, n, err) -> (one, store_zeros, [ dst; n ], Refused err))
+       [
+         (int 0, VNat (z 4), "Type");
+         (int 0, int (-1), "Type");
+         (VCap (untag s), int 4, "TagViolation");
+         (VCap s, int 4, "PermitStoreViolation");
+         (at_ofs 29 c1, int 4, "LengthViolation");
+         (wide, VInt modulus, "LengthViolation");
+         (c "1", int 4, "LengthViolation");
+       ]);
+  each "store_zeros_wraps"
+    [
+      (one, Below Store_zeros, [ p "1"; VInt modulus ], done_);
+      (one, Below Store_zeros, [ far "1"; int 16 ], done_);
+    ];
   let no = clear_perm in
   List.iteri
     (fun i (src, dst, (tags : Actions.move_tags)) ->
@@ -590,6 +610,26 @@ let () =
       ("Type", n < i 0);
       ("LengthViolation", i 32 < n);
     ];
+  let c = expr_of (loc_in one.locs) (VCap c1) in
+  paths "store_zeros, unknown size" one ~types:unknown_int store_zeros [ c; n ]
+    [
+      ("ok", i 0 <= n && n <= i 32);
+      ("Type", n < i 0);
+      ("LengthViolation", i 32 < n);
+    ];
+  paths "store_zeros, unknown size and cursor" one ~types:(ofs @ unknown_int)
+    store_zeros
+    [ cap ~ofs:o (); n ]
+    [
+      ("ok", i 0 <= n && (n == i 0 || (i 0 <= o && o + n <= i 32)));
+      ("Type", n < i 0);
+      ("LengthViolation", i 0 < n && not (i 0 <= o && o + n <= i 32));
+    ];
+  paths "store_zeros, unknown permission" one
+    ~types:[ ("#p", BooleanType) ]
+    store_zeros
+    [ cap ~perm:p (); i 4 ]
+    [ ("ok", p); ("PermitStoreViolation", not p) ];
   (* two blocks under names that one formula of the path resolves, which the map
      does not read *)
   let named x c =
@@ -603,6 +643,12 @@ let () =
     ~types:[ ("#d", ObjectType); ("#s", ObjectType) ]
     move
     [ named "#d" c2; named "#s" c1; i 16 ]
+    [ ("ok", Expr.true_) ];
+  paths "store_zeros, a block by another name" two
+    ~facts:[ lv "#d" == loc_in two.locs "2" ]
+    ~types:[ ("#d", ObjectType) ]
+    store_zeros
+    [ named "#d" c2; i 16 ]
     [ ("ok", Expr.true_) ];
   paths "free, unknown cursor" one ~types:ofs free
     [ cap ~ofs:o () ]

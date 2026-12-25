@@ -68,6 +68,10 @@ module type S = sig
   (** The move's destination window ([MoveEntry.v] [fstore]). *)
   val store_subtree : t -> lo:Expr.t -> subtree -> (t, err_t) DR.t
 
+  (** The window that the store of zeros writes
+      ([Sigs.STACK_BLOCK.zeros_subtree]). *)
+  val zeros_subtree : size:Expr.t -> subtree Delayed.t
+
   (** A window with a value that the caller of a move gives for the block
       ([Sigs.STACK_BLOCK.mark_subtree]). *)
   val mark_subtree : Expr.t -> (subtree -> subtree) option
@@ -361,6 +365,7 @@ module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
     | Absent -> DR.error Window_absent
     | Freed -> DR.error Window_freed
 
+  let zeros_subtree = P.zeros_subtree
   let mark_subtree = P.mark_subtree
 
   (* What an absent block misses first is the block's to say

@@ -143,11 +143,7 @@ let store va v vch =
           in
           checks
             (write_tests (width ch) stored c @ [ aligned ch c ])
-            (fun () ->
-              Do
-                ( Actions.Store,
-                  [ ptr_of c; v; vch ],
-                  fun outs -> Ret (true, outs) )))
+            (fun () -> pass Actions.Store [ ptr_of c; v; vch ]))
   | _ -> fail "Type"
 
 (** {1 The move} *)
@@ -159,21 +155,36 @@ let move_tags ~(src : cap) ~(dst : cap) : Actions.move_tags =
   else if not dst.cap_store_local then Refuse_local
   else Keep
 
-(** [cmove]: a load from the source, then a store to the destination, of [n]
-    bytes. Neither capability is looked at if [n] is 0. *)
-let move vd vs vn =
+(** The size of a window, which is tested before any capability: of no byte,
+    nothing else is looked at. *)
+let with_size vn k =
   match vn with
   | VInt n when Z.equal n Z.zero -> Ret (true, [])
-  | VInt n when Z.gt n Z.zero ->
+  | VInt n when Z.gt n Z.zero -> k n
+  | _ -> fail "Type"
+
+(** The capability [v], if [n] bytes may be written through it *)
+let with_written v n k =
+  with_cap v (fun c -> checks (write_tests n [] c) (fun () -> k c))
+
+(** [cmove]: a load from the source, then a store to the destination, of [n]
+    bytes *)
+let move vd vs vn =
+  with_size vn (fun n ->
       with_cap vs (fun src ->
           checks (read_tests n src) (fun () ->
-              with_cap vd (fun dst ->
-                  checks (write_tests n [] dst) (fun () ->
-                      Do
-                        ( Actions.Move (move_tags ~src ~dst),
-                          [ ptr_of dst; ptr_of src; vn ],
-                          fun outs -> Ret (true, outs) )))))
-  | _ -> fail "Type"
+              with_written vd n (fun dst ->
+                  pass
+                    (Actions.Move (move_tags ~src ~dst))
+                    [ ptr_of dst; ptr_of src; vn ]))))
+
+(** {1 The store of zeros} *)
+
+(** [cstore_zeros]: what a move asks of its destination. A zero is no
+    capability, so no permission to store one is asked for. *)
+let store_zeros v vn =
+  with_size vn (fun n ->
+      with_written v n (fun c -> pass Actions.Store_zeros [ ptr_of c; vn ]))
 
 (** {1 The checked actions} *)
 
@@ -184,4 +195,5 @@ let program (a : Actions.checked_action) vs =
   | Checked_store, [ va; v; vch ] -> store va v vch
   | Checked_alloc, [ vn ] -> alloc vn
   | Checked_move, [ vd; vs; vn ] -> move vd vs vn
+  | Checked_store_zeros, [ v; vn ] -> store_zeros v vn
   | _ -> fail "Type"

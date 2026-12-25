@@ -190,6 +190,8 @@ module Halves (B : BELOW) = struct
     | (Layer (Checked Checked_alloc) | Below Alloc), [ n ] -> [ size n ]
     | (Layer (Checked Checked_move) | Below (Move _)), [ d; s; n ] ->
         [ expr_of loc d; expr_of loc s; size n ]
+    | (Layer (Checked Checked_store_zeros) | Below Store_zeros), [ p; n ] ->
+        [ expr_of loc p; size n ]
     | _ -> List.map (expr_of loc) vs
 
   let loc_in locs b =
@@ -302,18 +304,18 @@ module Halves (B : BELOW) = struct
      is abstract ([Sigs.STACK_BLOCK]), and its state is produced from the
      block's resources, as a specification's is. *)
 
-  (* The block "1" of 32 bytes, with only the bytes 0 to 15 *)
-  let half =
+  (* The block "1" of 32 bytes, with only the bytes from 0 to [held], and with
+     its permission level or not *)
+  let part ?(level = true) held =
     let module T = Conc.CheriMemory.ShapedTree in
     let module SM = Conc.CheriMemory.ShapedMemory in
-    let sixteen = Z.of_int 16 and bound = Z.of_int 32 in
-    let leaf =
-      T.Leaf (T.TN.Owned (T.CN.init_content sixteen), Z.zero, sixteen)
-    in
-    let level = Some SM.Perm.lvl_freeable in
+    let held = Z.of_int held and bound = Z.of_int 32 in
+    let leaf = T.Leaf (T.TN.Owned (T.CN.init_content held), Z.zero, held) in
     let conc =
       SM.Map.insert (key "1")
-        (SM.Free.SL (level, (Some leaf, Some bound)))
+        (SM.Free.SL
+           ( (if level then Some SM.Perm.lvl_freeable else None),
+             (Some leaf, Some bound) ))
         empty.conc
     in
     let loc = Expr.Lit (Loc (key "1")) in
@@ -323,17 +325,19 @@ module Halves (B : BELOW) = struct
         Delayed.resolve ~curr_pc:pc (Symb_stack.produce p symb (loc :: args))
       with
       | [ b ] -> (Branch.value b, Branch.pc b)
-      | bs -> Fmt.failwith "half: %s has %d paths" name (List.length bs)
+      | bs -> Fmt.failwith "part: %s has %d paths" name (List.length bs)
     in
     let symb, pc =
       List.fold_left produce (empty.symb, empty.pc)
-        (B.level
+        ((if level then B.level else [])
         @ [
             ("bounds", [ Expr.int_z bound ]);
-            ("hole", [ Expr.zero_i; Expr.int_z sixteen ]);
+            ("hole", [ Expr.zero_i; Expr.int_z held ]);
           ])
     in
     { conc; symb; pc; locs = [ loc ] }
+
+  let half = part 16
 
   (* {1 A symbolic run, with an unknown in the arguments} *)
 
