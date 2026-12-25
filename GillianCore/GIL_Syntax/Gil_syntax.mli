@@ -744,6 +744,9 @@ module Cmd : sig
   (** Program variable collector *)
   val pvars : 'a t -> Containers.SS.t
 
+  (** The program variables that the command assigns *)
+  val assigned_pvars : 'a t -> Containers.SS.t
+
   (** Logical variable collector *)
   val lvars : 'a t -> Containers.SS.t
 

@@ -27,6 +27,12 @@ let rec map (f_e : Expr.t -> Expr.t) (f_sl : SLCmd.t -> SLCmd.t) (lcmd : t) =
 
 let fold = List.fold_left SS.union SS.empty
 
+let rec assigned_pvars (lcmd : t) : SS.t =
+  match lcmd with
+  | If (_, lthen, lelse) -> fold (List.map assigned_pvars (lthen @ lelse))
+  | FreshSVar x -> SS.singleton x
+  | Branch _ | Macro _ | Assert _ | Assume _ | AssumeType _ | SL _ -> SS.empty
+
 let rec pvars (lcmd : t) : SS.t =
   let pvars_es es = fold (List.map Expr.pvars es) in
   let pvars_lcmds es = fold (List.map pvars es) in

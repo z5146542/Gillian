@@ -6,7 +6,7 @@
 # A run fails if gillian-c3 exits non-zero, or if it obtains no symbolic test:
 # a specification whose precondition is false passes vacuously, with "Obtained 0
 # symbolic tests". The run of a false specification (refused below) must end
-# with its postcondition not satisfied.
+# with its postcondition not satisfied, or with a loop that breaks its invariant.
 #
 # usage: Gillian-C3/scripts/testVerif.sh
 #        GILLIAN_C3=<command> overrides "dune exec -- gillian-c3".
@@ -37,7 +37,7 @@ run() {
 }
 
 # A false specification, the only one of its file: verify must refuse it at its
-# postcondition.
+# postcondition, or at the invariant of its loop.
 refused() {
   local label=$1 dir=$2
   shift 2
@@ -47,8 +47,8 @@ refused() {
   if [ "$rc" -ne 1 ]; then
     echo "FAIL $label (exit $rc, expected 1)"
     status=1
-  elif ! grep -q "Couldn't satisfy postcondition" <<<"$out"; then
-    echo "FAIL $label (not refused at its postcondition)"
+  elif ! grep -qE "Couldn't satisfy postcondition|MATCH INVARIANT FAILURE" <<<"$out"; then
+    echo "FAIL $label (not refused at its postcondition or invariant)"
     status=1
   else
     echo "ok   $label (refused)"
@@ -62,11 +62,12 @@ run "sll_a + sll_b" . sll_a.c sll_b.c
 for c in char_field_range global_points_to float_points_to array_window \
   one_past_end empty_window_ptr null_test null_test_malloced byte_is_a_byte \
   first_byte store_300_is_44 global_address branch_outs address_moved_twice \
-  loop_rounds zeros_any_size; do
+  loop_rounds zeros_any_size invariant; do
   run "checks/$c" checks "$c.c"
 done
 for c in address_moved_twice_false loop_rounds_false zeros_one_more_false \
-  zeros_last_byte_false zeros_null_false; do
+  zeros_last_byte_false zeros_null_false invariant_forgets_false \
+  invariant_pointer_false invariant_broken_false; do
   refused "checks/$c" checks "$c.c"
 done
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian

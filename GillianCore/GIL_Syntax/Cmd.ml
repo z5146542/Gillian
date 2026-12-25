@@ -61,6 +61,20 @@ let pvars (cmd : 'label t) : SS.t =
   | ReturnNormal | ReturnError -> SS.singleton Names.return_variable
   | Fail (_, es) -> pvars_es es
 
+let assigned_pvars (cmd : 'label t) : SS.t =
+  match cmd with
+  | Assignment (x, _)
+  | LAction (x, _, _)
+  | Call ({ var_name = x; _ }, _)
+  | ECall (x, _, _, _)
+  | Apply (x, _, _)
+  | Arguments x -> SS.singleton x
+  | Par fcs -> SS.of_list (List.map (fun { var_name; _ } -> var_name) fcs)
+  | PhiAssignment phis -> SS.of_list (List.map fst phis)
+  | Logic lcmd -> LCmd.assigned_pvars lcmd
+  | Skip | Goto _ | GuardedGoto _ | ReturnNormal | ReturnError | Fail _ ->
+      SS.empty
+
 let lvars (cmd : 'label t) : SS.t =
   let lvars_es es = fold (List.map Expr.lvars es) in
   let lvars_fcall { fun_name = e; args = es; _ } =

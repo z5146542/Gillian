@@ -604,7 +604,7 @@ int aws_cryptosdk_hdr_parse(struct aws_cryptosdk_hdr *hdr,
     GILLIAN(
         "invariant: \
             [[bind i, #i, #cbptr, #readLength, #readEDKs, #leftEDKs, #restEDKsAndRest, \
-                   #acc, #rest_count, #restEDKs, #restEDKLength, #restLength]] \
+                   #acc, #rest_count, #restEDKs, #restEDKLength, #restLength, #trash]] \
             any_aws_last_error() * \
             (i == int(#i)) * default_allocator(#alloc) * \
             (#hdr -> ptr(#all, #alo)) * (#alloc == ptr(#all, #alo)) * \

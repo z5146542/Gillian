@@ -1105,6 +1105,27 @@ module Make (SMemory : SMemory.S) (P : Expr.Printer) :
     in
     let known_pvars = List.map Expr.from_var_name (SS.elements pvars_a) in
     let state_lvars = get_lvars astate in
+    (* The logical variables of the invariant that [binders] leaves out are of
+       two kinds:
+       - Generated ones, which the user never sees: those that a front end
+         introduces when it compiles the invariant (such as the block and offset
+         of a pointer), and those of the predicates unfolded in it. They are
+         existential, and can differ between iterations, so we bind them here.
+         We recognise them by [Names.lvar_prefix], which their names start
+         with. Nothing else in the invariant has that prefix: it is compiled
+         before execution, so it has no variables of the state. A variable bound
+         needlessly only weakens the invariant.
+       - Ones the user wrote but did not bind. They are fixed: they have the
+         same value in every iteration. We add them to the state's [spec_vars]
+         below, the variables whose values simplification must keep. Otherwise
+         it could drop the value, and the invariant would then be
+         re-established for any other. *)
+    let generated, fixed =
+      SS.partition
+        (String.starts_with ~prefix:Names.lvar_prefix)
+        (SS.diff (Asrt.lvars a) (SS.of_list lvar_binders))
+    in
+    let lvar_binders = lvar_binders @ SS.elements generated in
     let known_lvars =
       SS.elements
         (SS.diff
@@ -1272,7 +1293,7 @@ module Make (SMemory : SMemory.S) (P : Expr.Printer) :
       match res with
       | Ok new_astate ->
           let invariant_state =
-            add_spec_vars new_astate (SS.of_list lvar_binders)
+            add_spec_vars new_astate (SS.union fixed (SS.of_list lvar_binders))
           in
           let _, invariant_states =
             simplify ~kill_new_lvars:true invariant_state

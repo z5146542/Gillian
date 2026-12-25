@@ -165,7 +165,7 @@ int aws_cryptosdk_enc_ctx_deserialize(struct aws_allocator *alloc,
         "invariant: [[bind i, #i, #togo, #length_trash, #restBuffer, #restLength, \
                         #cbptr, #consumedLength, #consumedBuffer, #restEsLength, \
                         #consumedKeys, #consumedUtf8Keys, #restKeys, #consumedUtf8Elements, \
-                        #consumedElements, #restElements, \
+                        #consumedElements, #restElements, #restUtf8Elements, \
                         #res_1_trash, #res_trash, #k_trash, #v_trash, #wc_trash, #b1, #b2]] "
             // The allocator and error global variable
             "   default_allocator(#alloc) * \

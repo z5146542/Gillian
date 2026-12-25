@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds twenty-two
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds twenty-six
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -131,3 +131,7 @@ byte-order conversions defined as the identity.
 | `checks/zeros_one_more_false.c` | `calloc`, stated to give a block one byte longer: refused at its postcondition |
 | `checks/zeros_last_byte_false.c` | a `memset` that leaves out the last byte, stated to reach it: refused at its postcondition |
 | `checks/zeros_null_false.c` | `calloc` of a size that does not fit in a `size_t`, stated to give a block: refused at its postcondition |
+| `checks/invariant.c` | a loop whose invariant does not list the variable that the loop changes in its `[[bind]]` |
+| `checks/invariant_forgets_false.c` | the same loop, with an invariant that does not say what the variable is: refused at its postcondition |
+| `checks/invariant_pointer_false.c` | an invariant with a pointer that is another in each round, and a claim that has nothing to do with it: refused at its postcondition |
+| `checks/invariant_broken_false.c` | an invariant that a round breaks: refused at the invariant |

@@ -466,6 +466,21 @@ struct
         "Malformed loop structure: current loops: %a; expected loops: %a"
         pp_str_list actual pp_str_list expected
 
+  (* The program variables that the commands of the loop [loop_id] assign in the
+     current procedure, among those that have a value in [state] *)
+  let assigned_in_loop prog cs loop_id state =
+    let pid = Call_stack.get_cur_proc_id cs in
+    let proc = Prog.get_proc_exn MP.(prog.prog) pid in
+    let assigned =
+      Array.fold_left
+        (fun assigned (annot, _, cmd) ->
+          if List.mem loop_id (Annot.get_loop_info annot) then
+            Containers.SS.union (Cmd.assigned_pvars cmd) assigned
+          else assigned)
+        Containers.SS.empty proc.Proc.proc_body
+    in
+    Containers.SS.inter assigned (Store.domain (State.get_store state))
+
   let rec loop_ids_to_frame_on_at_the_end end_ids start_ids =
     if end_ids = start_ids then []
     else
@@ -1282,12 +1297,26 @@ struct
         (* Invariant being revisited *)
         | SL (Invariant (a, binders)) when prev_loop_ids = loop_ids ->
             (* let () = Fmt.pr "\nRe-establishing invariant... @?" in *)
-            let _ = State.match_invariant true state a binders in
-            let () = L.verbose (fun fmt -> fmt "Invariant re-established.") in
-            (* let () = Fmt.pr "\nInvariant re-established. @?" in *)
-            []
+            State.match_invariant true state a binders
+            |> List.filter_map (function
+                 | Ok _ ->
+                     L.verbose (fun fmt -> fmt "Invariant re-established.");
+                     None
+                 | Error err ->
+                     Some
+                       (eval_state_to_err ~error_state:state
+                          ~errors:[ EState err ] eval_state))
         | SL (Invariant (a, binders)) ->
             assert (loop_action = FrameOff (List.hd loop_ids));
+            (* The loop is verified from any iteration, so the variables that
+               it assigns have any value that the invariant allows. If the
+               invariant says nothing of one, nothing is known of it. *)
+            let binders =
+              Containers.SS.of_list binders
+              |> Containers.SS.union
+                   (assigned_in_loop prog cs (List.hd loop_ids) state)
+              |> Containers.SS.elements
+            in
             (* let () = Fmt.pr "\nEstablishing invariant... @?" in *)
             let frames_and_states =
               State.match_invariant false state a binders
