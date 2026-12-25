@@ -88,6 +88,12 @@ Some of it needs care:
   unknown length `ret == int(#r)` does, since it states the range of the type.
 - What stands after the definitions of a `pred`, as `facts:`, is known wherever the
   predicate holds, and what folds it has to prove it.
+  A function that holds two lists needs one: where both are `NULL`, `verify` may take one
+  for the other, and does not know that their contents are equal. With
+  `facts: ((not (p == NULL)) || (alpha == nil))` it does (`reverse` in
+  `examples/annotated/linked_list.c`).
+- `p -> #x` asks for a value in the cell. One that has none yet, as a local without an
+  initial value, is `UNDEFS(p, 4)`.
 - As in Gillian-C, `verify` does not tell a leak. Nor does it always tell that a `requires`
   can never hold, one with `p -> int(#n)` twice for example: the function is then not
   checked, and all that shows it is that no line "Verifying" names it.

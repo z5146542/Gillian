@@ -13,7 +13,7 @@ They are not an evaluation on C programs.
 | `permissions` | 9 | one right of a capability each, and its check | written here |
 | `runtime` | 95 | the procedures of `runtime/` | written here |
 | `specifications` | 12 | specifications, in GIL, for the mode `verify` | written here |
-| `annotated` | 51 | specifications in the comments of C files, for `verify` | written here |
+| `annotated` | 63 | specifications in the comments of C files, for `verify` | written here |
 | `annotated_refused` | 51 | annotations that the instance refuses, one in each | written here |
 | `on_trust` | 6 | what a proof can take on trust, and the line that the run prints for it | written here |
 | `paper` | 10 | the programs of the paper's evaluation | 1 |

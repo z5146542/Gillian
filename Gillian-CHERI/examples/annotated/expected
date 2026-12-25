@@ -10,19 +10,29 @@
 # invariants: twin leaves out what the loop computes, twin2 a step of the loop, and way1 is a
 # store past the array.
 #
+# levels: each way uses one right more than the function's specification states: to store, to
+# load, to free.
+#
+# linked_list: twin2 loses the rest of the list at each step of a loop, and way1 reads a block
+# after free.
+#
 # program, mode, ending
 arrays             verify  ok
 arrays_twin        verify  postcondition in raw second
 asks               verify  ok
 asks_twin          verify  postcondition in usable
+bytes              verify  ok
+bytes_twin         verify  postcondition
 calloc             verify  ok
 calloc_twin        verify  postcondition
 cells              verify  ok
-cells_twin         verify  postcondition in store
+cells_twin         verify  postcondition in fresh heap store through
 copy               verify  ok
 copy_twin          verify  postcondition
 facts              verify  ok
 facts_twin         verify  postcondition in clamp
+global_cell        verify  ok
+global_cell_twin   verify  postcondition in keep on_a_global through
 globals            verify  ok
 globals_twin       verify  postcondition
 invariants         verify  ok
@@ -31,6 +41,14 @@ invariants_twin2   verify  invariant in kept up_to
 invariants_way1    verify  LengthViolation in by_index by_pointer local_array
 layout             verify  ok
 layout_twin        verify  postcondition
+levels             verify  ok
+levels_way1        verify  level in keep
+levels_way2        verify  level in through
+levels_way3        verify  level in release
+linked_list        verify  ok
+linked_list_twin   verify  postcondition in client pop push
+linked_list_twin2  verify  invariant in reverse
+linked_list_way1   verify  TagViolation in dispose
 list               verify  ok
 list_twin          verify  postcondition in length
 list_twin2         verify  TagViolation in release
