@@ -1123,9 +1123,9 @@ let annotation_procedure = "__builtin_annot"
     one [in_memory], the capability to its block. *)
 type visible = { name : string; variable : string; in_memory : bool }
 
-(** The loop after an annotation: the label of its first command, the names
-    there, and the variables among them that the loop changes *)
-type loop = { label : string; at_head : visible list; changed : string list }
+(** The loop after an annotation: the label of its first command, and the names
+    there *)
+type loop = { label : string; at_head : visible list }
 
 (** One annotation, which stands at [place], and the names and the loop that it
     can be about *)
@@ -1153,22 +1153,14 @@ let annotation_of (args : Expr.t list) =
         { name; variable; in_memory = kind = "block" }
     | _ -> malformed ()
   in
-  let changed : Expr.t -> string = function
-    | Lit (String x) -> x
-    | _ -> malformed ()
-  in
   match List.map lists args with
   | [ Lit (String text); Lit (String place); EList names; EList loop ] ->
       let loop =
         match loop with
         | [] -> None
-        | [ Lit (String label); EList names; EList variables ] ->
-            Some
-              {
-                label;
-                at_head = List.map visible names;
-                changed = List.map changed variables;
-              }
+        (* the last are the variables that the loop changes *)
+        | [ Lit (String label); EList names; EList _ ] ->
+            Some { label; at_head = List.map visible names }
         | _ -> malformed ()
       in
       {
@@ -1207,33 +1199,25 @@ let env_in_body (env : env) (f : Facts.func) place visible =
   in
   { env with names = List.map name visible }
 
-(** Refuses an invariant that binds too little: it leaves out the program's
-    [variables], which its loop changes, or the logical variables [logical],
-    which have no value before it. The engine would keep each at the value that
-    it has where the loop is entered, and prove claims of the later rounds that
-    are false. *)
-let refuse_unbound (env : env) ~variables ~logical =
-  let refuse_all what names =
-    if names <> [] then
-      refuse_in env
-        "%s, which the invariant does not bind: bind it and say what holds of \
-         it"
-        (what (String.concat " and " names))
-  in
-  refuse_all
-    (Fmt.str "the loop changes %s")
-    (List.map (fun { name; _ } -> name) variables);
-  refuse_all (Fmt.str "not every way to the loop gives a value to %s") logical
+(** Refuses an invariant that does not bind the logical variables [logical],
+    which have no value before it: they would be parameters of its predicate
+    ({!trans_invariant}), and the engine could not fold it. *)
+let refuse_unbound (env : env) logical =
+  if logical <> [] then
+    refuse_in env
+      "not every way to the loop gives a value to %s, which the invariant does \
+       not bind: bind it and say what holds of it"
+      (String.concat " and " logical)
 
 (** An invariant, as a predicate of its own: the commands for the head of its
-    loop, and those for the jump back to it.
+    loop.
+
+    The engine unfolds a predicate in an invariant only if it has one
+    definition, and those of a pointer have several: it is NULL or a capability.
+    In a predicate, all of them are unfolded.
 
     The parameters are the program's variables and the logical ones that the
-    annotation does not bind, and what it binds is what the predicate gives. A
-    variable inside a definition is then some value. In an assertion the engine
-    would keep it, for the loop and after it, at the value that it had at first.
-    The engine takes no notice either where the loop breaks its invariant, but
-    it does where a predicate cannot be folded. *)
+    annotation does not bind, and what it binds is what the predicate gives. *)
 let trans_invariant (env : env) ~proc loop bindings asrt =
   let logical, program =
     List.partition Gillian.Utils.Names.is_lvar_name bindings
@@ -1257,15 +1241,9 @@ let trans_invariant (env : env) ~proc loop bindings asrt =
   in
   let a = trans_asrt env asrt in
   refuse_unbound env
-    ~variables:
-      (List.filter
-         (fun v ->
-           List.mem v.variable loop.changed && not (List.mem v.variable bound))
-         loop.at_head)
-    ~logical:
-      (List.filter
-         (fun x -> not (List.mem x logical || List.mem x env.given))
-         (lvars a));
+    (List.filter
+       (fun x -> not (List.mem x logical || List.mem x env.given))
+       (lvars a));
   let a = related env @ a in
   let given, ins = List.partition (fun x -> List.mem x logical) (lvars a) in
   let bare x = String.sub x 1 (String.length x - 1) in
@@ -1313,15 +1291,11 @@ let trans_invariant (env : env) ~proc loop bindings asrt =
   let args = List.map snd ins in
   let known = List.map Option.some args in
   let var x = Expr.LVar x in
-  (* after a round these have other values, under names of their own *)
-  let again = List.map (fun x -> own_lvar ^ "again_" ^ bare x) given in
-  ( [
-      LCmd.SL
-        (Invariant ([ pred name (args @ List.map var given) ], bound @ given));
-      SL (Unfold (name, known, None, false));
-    ],
-    [ LCmd.SL (SepAssert ([ pred name (args @ List.map var again) ], again)) ]
-  )
+  [
+    LCmd.SL
+      (Invariant ([ pred name (args @ List.map var given) ], bound @ given));
+    SL (Unfold (name, known, None, false));
+  ]
 
 (** The arguments of the annotation that the command [cmd] is *)
 let annotation_args (cmd : string Cmd.t) =
@@ -1441,12 +1415,12 @@ let trans_body
         if Hashtbl.mem invariants loop.label then
           refuse "%s: the loop has two invariants" place;
         let env = within loop.at_head bindings (Some assertion) in
-        let at_head, at_back =
+        let at_head =
           trans_invariant env ~proc:f.procedure loop bindings assertion
         in
         check_once at_head;
         Hashtbl.add invariants loop.label (annot, at_head);
-        heads := { Loops.label = loop.label; place; at_back } :: !heads;
+        heads := { Loops.label = loop.label; place } :: !heads;
         [ (annot, label, Cmd.Skip) ]
     | step ->
         let bindings, asrt =

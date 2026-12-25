@@ -80,7 +80,7 @@ errors() {
     grep -v 'the init data names none' <<<"$1" |
       grep -qE 'not covered|Not_covered' && echo not_covered
     grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
-    if grep -qE 'MATCH INVARIANT FAILURE|^(Verifying .*)?Assert failed with argument i__invariant_' <<<"$1"; then
+    if grep -q 'MATCH INVARIANT FAILURE' <<<"$1"; then
       echo invariant
     elif grep -q 'Pure assertion failed' <<<"$1"; then
       echo assert

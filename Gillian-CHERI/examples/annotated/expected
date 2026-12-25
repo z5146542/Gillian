@@ -16,6 +16,9 @@
 # linked_list: twin2 loses the rest of the list at each step of a loop, and way1 reads a block
 # after free.
 #
+# loop_forgotten: the invariant says nothing of the variable that the loop changes, so the
+# variable can be anything there, and not a number either.
+#
 # program, mode, ending
 arrays             verify  ok
 arrays_twin        verify  postcondition in raw second
@@ -54,6 +57,7 @@ linked_list_way1   verify  TagViolation in dispose
 list               verify  ok
 list_twin          verify  postcondition in length
 list_twin2         verify  TagViolation in release
+loop_forgotten     verify  address_as_number comparison postcondition Type undefined_behaviour unsupported
 loop_shapes        verify  ok
 loop_shapes_twin   verify  postcondition in by_break by_do by_for by_goto caller entered_inside nested next_round outer
 loops              verify  ok

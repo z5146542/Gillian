@@ -17,9 +17,8 @@ exception Refused of string
 let refuse place reason = raise (Refused (place ^ ": " ^ reason))
 
 (** A loop that has an invariant: the [label] of its first command, which is the
-    invariant, the [place] of the invariant in the C file, and the steps to take
-    before the loop is repeated *)
-type invariant = { label : string; place : string; at_back : LCmd.t list }
+    invariant, and the [place] of the invariant in the C file *)
+type invariant = { label : string; place : string }
 
 (** Its commands, from [head] to [last] *)
 type loop = { head : int; last : int; place : string; invariant : invariant }
@@ -118,22 +117,6 @@ let names ~heads ~binds proc =
           (every, Names.bindings some, List.mem i on_the_way))
     before
 
-let again label = label ^ "_again"
-
-(** The jump [cmd], which goes to [again label] in the place of [label] *)
-let retarget (cmd : string Cmd.t) { invariant = { label; _ }; _ } =
-  let target l = if l = label then again label else l in
-  match cmd with
-  | Goto l -> Cmd.Goto (target l)
-  | GuardedGoto (e, l, l') -> GuardedGoto (e, target l, target l')
-  | cmd -> cmd
-
-(** What stands there: the steps to take, and the jump back *)
-let jump_back annot { invariant = { label; at_back; _ }; _ } =
-  (annot, Some (again label), Cmd.Skip)
-  :: List.map (fun step -> (annot, None, Cmd.Logic step)) at_back
-  @ [ (annot, None, Cmd.Goto label) ]
-
 (** [proc] with the loops on each command, where [invariants] are those of the
     loops that have one *)
 let mark invariants (proc : (Annot.Basic.t, string) Proc.t) =
@@ -151,9 +134,6 @@ let mark invariants (proc : (Annot.Basic.t, string) Proc.t) =
   let id l = Fmt.str "%s:%s" proc.proc_name l.invariant.label in
   let command i (annot, label, cmd) =
     let annot = Annot.Basic.set_loop_info (List.map id (around i)) annot in
-    let ending = List.filter (fun l -> l.last = i) loops in
-    (annot, label, List.fold_left retarget cmd ending)
-    :: List.concat_map (jump_back annot) ending
+    (annot, label, cmd)
   in
-  let body = List.concat (List.mapi command (Array.to_list proc.proc_body)) in
-  { proc with proc_body = Array.of_list body }
+  { proc with proc_body = Array.mapi command proc.proc_body }

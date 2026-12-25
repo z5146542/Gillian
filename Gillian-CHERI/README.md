@@ -146,30 +146,21 @@ address, as in C. A structure, and any variable whose address the program takes,
 value there, and naming it is refused.
 
 An invariant stands before its loop, with only straight code between. `verify` checks it
-there, runs one round from any state that it allows, and checks it again. `[[bind ..]]`
-lists what may be another in each round. The instance asks more of an invariant than
-Gillian-C:
+there, runs one round from any state that it allows, and checks it again. A variable that
+the loop changes has any value that the invariant allows, in each round and after the loop.
+So the invariant has to say what is needed of it:
 
-- **It binds every variable that the loop changes, and every logical variable that has no
-  value before the loop.** Otherwise it is refused:
+    int i = 0;
+    __builtin_annot("invariant: (0 == 0)"); /* nothing is known of i in the loop */
+    while (i < 3)
+      i++;
+    return i;
 
-      int i = 0;
-      __builtin_annot("invariant: (0 == 0)"); /* refused: the loop changes i */
-      while (i < 3)
-        i++;
-      return i;
+`[[bind ..]]` lists the logical variables that may have another value in each round. One that
+it leaves out has one value for the whole loop, and is refused if it has none before the loop.
+The program's variables need not be listed.
 
-  The engine takes a variable that is not bound as untouched by the loop, and does not
-  check that. Here `i` would be 0 in every round, the loop would have no end, and any
-  `ensures` would be proved.
-- **It holds again after a round.** The instance checks that by a step of its own, since the
-  engine drops the result of its check:
-
-      int i = 0;
-      __builtin_annot("invariant: [[bind i, #i]] (i == int(#i)) * (#i <=# 2)");
-      while (i < 3) /* fails: a round takes i from 2 to 3 */
-        i++;
-      return i;
+The instance asks more of an invariant than Gillian-C:
 
 - **A logical variable gets a value once on each way through the function.** A step or an
   invariant that binds a name which has one is refused, and so is a step of a lemma's proof

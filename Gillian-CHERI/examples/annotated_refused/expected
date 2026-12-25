@@ -20,7 +20,6 @@ in_memory               verify  refused: the annotation at in_memory.c:7: k has 
 in_memory_bound         verify  refused: the invariant at in_memory_bound.c:6: k is kept in memory, and is not bound: the invariant states its content
 layout                  verify  refused: the specification of f: struct s has another layout in the compiler, or a function declares one of the same name
 loop_entered_inside     verify  refused: the invariant at loop_entered_inside.c:6: the program jumps into the loop after it, past the invariant
-loop_forgotten          verify  refused: the invariant at loop_forgotten.c:5: the loop changes i, which the invariant does not bind: bind it and say what holds of it
 loop_forgotten_logical  verify  refused: the invariant at loop_forgotten_logical.c:5: not every way to the loop gives a value to #i, which the invariant does not bind: bind it and say what holds of it
 loop_in_rounds          verify  refused: the invariant at loop_in_rounds.c:7: it gives values to names, and is in a loop without an invariant, which would do that in each round: give that loop one too
 loop_left_by_back       verify  refused: the invariant at loop_left_by_back.c:5: a jump back to the loop after it leaves another loop that has an invariant
