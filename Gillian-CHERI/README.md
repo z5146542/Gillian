@@ -34,7 +34,7 @@ The options `-I`, `-D` and `-W` are passed on to it:
 A warning of the compiler goes to standard error, and the run goes on. So does its message
 for a function that it does not translate, under `verify`: the other functions are checked. A
 `spec` of that one is refused. An `axiomatic spec` is not, and the run says that it is taken
-on trust, with the compiler's reason.
+on trust.
 
 ## Specifications
 
@@ -86,6 +86,8 @@ Some of it needs care:
 - The range in `ints_in` is known of an element that a function reads only if the list is
   written out, as `[#a, #b]`. Otherwise a claim on that number can fail, and in an array of
   unknown length `ret == int(#r)` does, since it states the range of the type.
+- What stands after the definitions of a `pred`, as `facts:`, is known wherever the
+  predicate holds, and what folds it has to prove it.
 - As in Gillian-C, `verify` does not tell a leak. Nor does it always tell that a `requires`
   can never hold, one with `p -> int(#n)` twice for example: the function is then not
   checked, and all that shows it is that no line "Verifying" names it.
@@ -184,10 +186,33 @@ Some true claims need help, or are not proved:
 
 ### What a success rests on
 
-- An `axiomatic spec`, and a lemma without `proof:`, are taken as true.
+An author can have something taken on trust. Every run of `verify` then ends with a line
+for each such thing, below its answer:
+
+    All specs succeeded: 0.110904
+    The specification of next is taken on trust. The body of the function is not looked at.
+
+- An `axiomatic spec`: of a function that is only declared, of one that the compiler does
+  not translate, or of one that has a body.
+- A lemma without `proof:`.
+- What an `import` of a GIL file brings in: its specifications, unless it is a
+  `verify import`, its lemmas that have no proof, and the facts of its predicates. What it
+  marks as internal is never checked. The programs of `examples/` are C and import no GIL,
+  so the suites do not test these lines.
+
+These are no specifications, and no line tells of them:
+
 - "Vanished" after the name of a function says that no path reached its end. The engine
-  counts that as proved, and it proves nothing.
-- A `spec` speaks of the calls that return. `malloc` always gives a block.
+  counts that as proved, and it proves nothing. A function whose `requires` never holds has
+  no line at all.
+- A `spec` speaks of the calls that return: of a function that always calls itself, every
+  `ensures` is proved.
+- `malloc` always gives a block, so what a program does with `NULL` from it is not looked
+  at. A path ends at an `__ESBMC_assume` that does not hold.
+- `--proc`, `--lemma` and `--procs-only` name what is checked, and the rest is not.
+  `--incremental` keeps earlier answers for what has not changed.
+- A GIL file that is run with `-a` can take anything on trust, and the instance does not
+  read it for that.
 
 ## Where objects lie
 

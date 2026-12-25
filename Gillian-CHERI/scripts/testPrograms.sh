@@ -19,8 +19,8 @@
 # the one of every specification in the file, or of those named after "in". One that
 # the memory refuses stops the run before any is checked, so it stands in a file of its
 # own. So does an annotation that the front end refuses, whose ending is "refused:" and
-# the reason. "trusting" and the names of functions follow where the run says that it
-# takes their specifications on trust, since the compiler does not translate them.
+# the reason. "trusting" follows where the run says that it takes something on trust, with
+# the name of each such thing and why nothing was checked.
 #
 # A run whose log has the engine's warning that a path was dropped at the
 # branching limit does not count, whatever it answers. Only a program with an
@@ -113,6 +113,12 @@ unchecked() {
   [ -n "$vanished" ] && printf %s ", with $vanished vanished"
 }
 
+# What a run with the output $1 takes on trust: each name, and the reason up to a colon.
+trusted() {
+  sed -nE 's/^The (specification of|lemma|facts of the predicate) ([^ ,]+)(,.*,)? (is|are) taken on trust\. ([^:]*[^:.]).*/\2 (\5)/p' \
+    <<<"$1" | paste -sd ' ' -
+}
+
 # Runs the program $1 of the directory $2 under the mode $3 and compares its ending
 # with $4. The level of the log is $5, and what follows is the file and its options.
 run() {
@@ -131,8 +137,7 @@ run() {
       got="$got in $(outcome "$out" Failure)"
     fi
     if grep -q 'taken on trust' <<<"$out"; then
-      got="$got, trusting $(sed -nE 's/^The specification of (.*) is taken on trust.*/\1/p' <<<"$out" |
-        sort -u | paste -sd ' ' -)"
+      got="$got, trusting $(trusted "$out")"
     fi
   fi
   if grep -qs 'MAX BRANCHING STOP' "$WORK/file.log"; then got="$got, with a path dropped"; fi
@@ -293,7 +298,7 @@ if [ $# -gt 0 ]; then
   exit $status
 fi
 
-OWN='permissions runtime specifications annotated annotated_refused'
+OWN='permissions runtime specifications annotated annotated_refused on_trust'
 for directory in $OWN; do
   suite "$EX/$directory"
 done

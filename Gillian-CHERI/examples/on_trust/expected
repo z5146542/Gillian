@@ -1,0 +1,12 @@
+# What a proof here takes on trust, one kind in each program. The run names it, below its
+# answer, and that line is what is tested: a success here is no proof.
+#
+# In body and lemma what is taken on trust is false. In the twins of declared and
+# untranslated the caller is wrong.
+# program, mode, ending
+body               verify  ok, trusting next (The body of the function is not looked at)
+declared           verify  ok, trusting next (The function is only declared)
+declared_twin      verify  postcondition, trusting next (The function is only declared)
+lemma              verify  ok, trusting seven (It has no proof)
+untranslated       verify  ok, trusting next (The compiler does not translate the function)
+untranslated_twin  verify  postcondition, trusting next (The compiler does not translate the function)

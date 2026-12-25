@@ -804,6 +804,12 @@ let trans_pred env ~path (p : CPred.t) =
     | Some ([], f) -> split f
     | Some _ -> refuse_in env "its facts are not a formula"
   in
+  (* The engine assumes the facts of a folded predicate, and does not ask for them
+     where it folds one by itself. A definition that states them is not folded
+     without them. *)
+  let with_facts (label, a) =
+    (label, a @ List.map (fun f -> Asrt.Pure f) facts)
+  in
   Pred.
     {
       pred_name = p.name;
@@ -813,7 +819,8 @@ let trans_pred env ~path (p : CPred.t) =
       pred_num_params = List.length p.params;
       pred_params = p.params;
       ins_number = p.ins_number;
-      pred_definitions = List.map definition p.definitions;
+      pred_definitions =
+        List.map (fun d -> with_facts (definition d)) p.definitions;
       pred_facts = facts;
       pred_guard = None;
       pred_pure = p.pure;
@@ -968,15 +975,93 @@ let refusal (proc : ('a, string) Proc.t) =
       | _ -> None)
     proc.proc_body
 
-(** Says that the specification of a function without a translation is not
-    checked. *)
-let say_trusted (prog : ('a, string) Prog.t) (f : Facts.func) =
-  let reason = Option.bind (Hashtbl.find_opt prog.procs f.procedure) refusal in
-  Fmt.epr
-    "The specification of %s is taken on trust. The compiler does not \
-     translate the function: %s@."
-    f.name
-    (Option.value reason ~default:"it gives no reason")
+(** What a run of [verify] on [prog] takes for true and does not check, a line
+    for each: specifications, lemmas, and the facts of predicates. The engine
+    adds what an annotation imports to the tables of [prog], so the answer is
+    asked for when the run has ended. The facts of a predicate from the C file
+    are not among them, since its definitions state them ({!trans_pred}). *)
+let taken_on_trust (facts : Facts.t) (prog : ('a, string) Prog.t) =
+  let names table = List.of_seq (Hashtbl.to_seq_keys table) in
+  let from_c =
+    let specs = names prog.only_specs and lemmas = names prog.lemmas in
+    let preds = names prog.preds in
+    fun kind name ->
+      List.mem name
+        (match kind with
+        | `Spec -> specs
+        | `Lemma -> lemmas
+        | `Pred -> preds)
+  in
+  let line ?(verb = "is") what path why =
+    Fmt.str "The %s%a %s taken on trust. %s" what
+      Fmt.(option (any ", in " ++ string ++ any ","))
+      (Option.map Filename.basename path)
+      verb why
+  in
+  let internal = "It is marked as internal." in
+  let axiomatic (spec : Spec.t) =
+    let name = spec.spec_name in
+    match
+      List.find_opt (fun (f : Facts.func) -> f.procedure = name) facts.functions
+    with
+    | Some f when from_c `Spec name ->
+        line
+          ("specification of " ^ f.name)
+          None
+          (if f.declared then "The function is only declared."
+           else if f.refused then
+             let reason =
+               Option.bind (Hashtbl.find_opt prog.procs name) refusal
+             in
+             "The compiler does not translate the function: "
+             ^ Option.value reason ~default:"it gives no reason"
+           else "The body of the function is not looked at.")
+    | _ ->
+        let file (l : Gillian.Utils.Location.t) = l.loc_source in
+        line
+          ("specification of " ^ name)
+          (Option.map file spec.spec_location)
+          "It is axiomatic in the file that is imported."
+  in
+  let imported (proc : ('a, string) Proc.t) =
+    match proc.proc_spec with
+    | Some spec when proc.proc_internal || not spec.spec_to_verify ->
+        Some
+          (line
+             ("specification of " ^ proc.proc_name)
+             proc.proc_source_path
+             (if spec.spec_to_verify then internal
+              else "The file is imported without \"verify\"."))
+    | _ -> None
+  in
+  let lemma (l : Lemma.t) =
+    let path =
+      if from_c `Lemma l.lemma_name then None else l.lemma_source_path
+    in
+    let line = line ("lemma " ^ l.lemma_name) path in
+    if l.lemma_proof = None then Some (line "It has no proof.")
+    else if l.lemma_internal then Some (line internal)
+    else None
+  in
+  let pred (p : Pred.t) =
+    if p.pred_facts = [] || from_c `Pred p.pred_name then None
+    else
+      Some
+        (line ~verb:"are"
+           ("facts of the predicate " ^ p.pred_name)
+           p.pred_source_path "They are not checked wherever it is folded.")
+  in
+  let all f table =
+    List.filter_map f (List.of_seq (Hashtbl.to_seq_values table))
+  in
+  fun () ->
+    List.concat_map (List.sort compare)
+      [
+        all (fun s -> Some (axiomatic s)) prog.only_specs;
+        all imported prog.procs;
+        all lemma prog.lemmas;
+        all pred prog.preds;
+      ]
 
 (** The specification of [s.fname], and the C types of its logical variables.
     The parameters are named as in the program, but for a function that is only
@@ -1430,11 +1515,6 @@ let annotate
       let s, _ = trans_spec env ~axiomatic:true s in
       add prog.only_specs "specifications of" s.spec_name s)
     annots.only_specs;
-  List.iter
-    (fun (f : Facts.func) ->
-      if f.refused && Hashtbl.mem prog.only_specs f.procedure then
-        say_trusted prog f)
-    facts.functions;
   let before_body = Hashtbl.create 7 in
   List.iter
     (fun (s : CSpec.t) ->

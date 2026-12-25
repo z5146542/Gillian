@@ -92,6 +92,13 @@ let parse path ~annotate gil =
       init_data;
     }
 
+(** Has the run end with a line for each thing that it takes on trust, below the
+    engine's "All specs succeeded" and in the same stream: an answer that rests
+    on something is not to be read without it. *)
+let say_trusted_at_end facts prog =
+  let trusted = Gil_logic_gen.taken_on_trust facts prog in
+  at_exit (fun () -> List.iter (Fmt.pr "%s@.") (trusted ()))
+
 (** The program with the annotations of the C file [path], by the facts that the
     compiler wrote to [facts] *)
 let annotate path facts prog =
@@ -101,9 +108,11 @@ let annotate path facts prog =
   in
   match
     let facts = of_result (Facts.of_yojson (Yojson.Safe.from_file facts)) in
-    Gil_logic_gen.(annotate ~path facts (Reader.of_file path) prog)
+    (facts, Gil_logic_gen.(annotate ~path facts (Reader.of_file path) prog))
   with
-  | prog -> Ok prog
+  | facts, prog ->
+      say_trusted_at_end facts prog;
+      Ok prog
   | exception Gil_logic_gen.Refused msg ->
       Gillian_result.compilation_error
         (Fmt.str "Refused annotation in %s: %s" path msg)

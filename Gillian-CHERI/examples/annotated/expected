@@ -10,7 +10,6 @@
 # invariants: twin leaves out what the loop computes, twin2 a step of the loop, and way1 is a
 # store past the array.
 #
-# untranslated: the function next has an assembler statement, and an axiomatic specification.
 # program, mode, ending
 arrays             verify  ok
 arrays_twin        verify  postcondition in raw second
@@ -22,8 +21,8 @@ cells              verify  ok
 cells_twin         verify  postcondition in store
 copy               verify  ok
 copy_twin          verify  postcondition
-declared           verify  ok
-declared_twin      verify  postcondition
+facts              verify  ok
+facts_twin         verify  postcondition in clamp
 globals            verify  ok
 globals_twin       verify  postcondition
 invariants         verify  ok
@@ -61,7 +60,5 @@ types_twin         verify  postcondition in all
 unsigned           verify  ok
 unsigned_twin      verify  postcondition in large last successor
 unsigned_negative  verify  impossible_postcondition
-untranslated       verify  ok, trusting next
-untranslated_twin  verify  postcondition, trusting next
 widths             verify  ok
 widths_twin        verify  postcondition
