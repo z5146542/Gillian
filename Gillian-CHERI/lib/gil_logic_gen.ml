@@ -603,7 +603,10 @@ and trans_atom env conjs (a : CAssert.t) : Asrt.t =
            [ pred "i__malloced" [ m; fresh_lvar (); Expr.Infix.(n * width) ] ]
          else [])
   | Malloced (e, n) -> trans_about env "i__malloced" e n
-  | Zeros (e, n) -> trans_about env "i__zeros" e n
+  | Zeros _ ->
+      refuse_in env
+        "ZEROS is not covered: nothing that a function does here gives one; an \
+         ARRAY can hold zeros"
   | Undefs (e, n) -> trans_about env "i__undefined" e n
   | Perm (e, level) ->
       let a1, m = trans_expr env e in
@@ -989,8 +992,5 @@ let annotate
   in
   {
     prog with
-    imports =
-      prog.imports
-      @ [ ("logic_cap.gil", false); ("stdlib_cap256_verif.gil", false) ]
-      @ imports;
+    imports = (prog.imports @ [ ("logic_cap.gil", false) ]) @ imports;
   }

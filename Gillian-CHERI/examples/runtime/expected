@@ -49,6 +49,10 @@ bits_symbolic             wpst  ok
 byte_converted            both  unsupported
 byte_in_string            both  unsupported
 bytes_copied              both  ok
+calloc                    both  ok
+calloc_twin               both  assert
+calloc_way1               both  LengthViolation
+calloc_way2               both  LengthViolation
 divide_by_zero            both  undefined_behaviour
 division_errors           wpst  undefined_behaviour
 division_forks            wpst  ok, with a path dropped

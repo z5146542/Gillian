@@ -11,10 +11,10 @@ They are not an evaluation on C programs.
 | directory | programs | what they are | source |
 | --- | --- | --- | --- |
 | `permissions` | 9 | one right of a capability each, and its check | written here |
-| `runtime` | 79 | the procedures of `runtime/` | written here |
+| `runtime` | 83 | the procedures of `runtime/` | written here |
 | `specifications` | 12 | specifications, in GIL, for the mode `verify` | written here |
-| `annotated` | 49 | specifications in the comments of C files, for `verify`; `calloc` runs in the other modes too | written here |
-| `annotated_refused` | 32 | annotations that the instance refuses, one in each | written here |
+| `annotated` | 44 | specifications in the comments of C files, for `verify` | written here |
+| `annotated_refused` | 33 | annotations that the instance refuses, one in each | written here |
 | `paper` | 10 | the programs of the paper's evaluation | 1 |
 | `paper_twins` | 10 | the same, with one change each that turns the ending round | 1, changed |
 | `inputs` | 35 | the paper's faults with symbolic inputs, a bound that is an input, and pointers by address and by cast | written here |
@@ -46,11 +46,6 @@ Those of a C file are in its comments, and the instance's `README.md` says what 
 The files `*_twin` of `annotated` keep the specification and have a fault in the C, but for
 `segments_twin`, `widths_twin` and `unsigned_negative`, whose claims are false. None has a
 proof step inside a function.
-
-`annotated/calloc` compares the code of `calloc` with the specification that `verify` takes
-in its place: the same assertions hold in all three modes, for blocks of one to three
-structures of 48 bytes, for small arrays and for a block without a byte. That is a test, and
-no proof for the other sizes.
 
 The files of `specifications/` are GIL, written by hand and run with `-a`. They reach what
 an annotation cannot name, such as one field of a capability.
