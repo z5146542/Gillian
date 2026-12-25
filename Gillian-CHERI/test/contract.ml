@@ -120,6 +120,18 @@ let calls =
         r := "i__cheri_address_set"(q, a);
         u := "i__store"(p, r, "cap");|}
     );
+    ( "an int added to an address, and not converted",
+      {|a := "i__cheri_address_get"(q);
+        v := "i__binops_add"(a, {{ "int32", 1i }});|},
+      "operator",
+      {|a := "i__cheri_address_get"(q);
+        v := "i__binops_add"(a, {{ "uint64", 1i }});|}
+    );
+    ( "the difference of a signed and an unsigned address",
+      {|a := "i__cheri_address_get"(q); b := "i__unops_cast"("int64", a);
+        v := "i__binops_sub"(a, b);|},
+      "operator",
+      {|a := "i__cheri_address_get"(q); v := "i__binops_sub"(a, a);|} );
     ( "an undefined value stored without the type",
       {|x := undefined; u := "i__store"(p, x);|},
       "type",

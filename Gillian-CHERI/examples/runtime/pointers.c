@@ -28,7 +28,7 @@ int main(void)
     assert(i__builtin_cheri_perms_get(x, i) == 1 && i__builtin_cheri_perms_get(n, i) == 0);
 
   long a = (long)x;
-  assert(a != (long)y && a == a && (bool)a && a + 8 - a == 8);
+  assert(a == a && (bool)a && a + 8 - a == 8);
   assert(a != 0 && 0 != a && !(a == 0) && !(0 == a));
   long b = (long)n;
   assert(b == 0 && !(bool)b && !(b != 0));

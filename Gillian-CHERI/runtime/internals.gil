@@ -23,6 +23,55 @@ proc i__operand(v) {
   frg: fail[unsupported]("a byte of a capability as an operand", v)
 };
 
+(* An address, {{ block, n, type, low, high }}, is an integer of eight bytes whose
+   number is not known: it is n bytes after the start of the block, modulo 2^64, and
+   nothing says where the block starts. n is in [-2^63, 2^63), as an object is
+   smaller than that. The offsets from low to high are inside the object, one past its
+   end included. Nothing is known of them if low is above high.
+
+   What holds for every start is answered. The rest is an error by the name of what
+   was asked: address_as_number, address_order, address_equality. An address stays in
+   variables: i__store refuses to keep one in memory. *)
+
+(* n modulo 2^64, in [-2^63, 2^63) *)
+proc i__wrapped(n) {
+       ret := extern EXTERN_wrap(n, 18446744073709551616i, 9223372036854775808i,
+                                340282366920938463472597979468622987264i);
+       return
+};
+
+(* The address a, moved to n bytes after the start of its block *)
+proc i__address(a, n) {
+       n := "i__wrapped"(n);
+       ret := {{ l-nth(a, 0i), n, l-nth(a, 2i), l-nth(a, 3i), l-nth(a, 4i) }};
+       return
+};
+
+(* Whether the address a is inside its object, or one past its end. No start of the
+   block makes such an address 0, or wraps it. *)
+proc i__address_inside(a) {
+       ret := (l-nth(a, 3i) i<= l-nth(a, 1i)) and (l-nth(a, 1i) i<= l-nth(a, 4i));
+       return
+};
+
+(* That the address a is not 0, or an error *)
+proc i__address_not_zero(a) {
+       in := "i__address_inside"(a);
+       goto [ in ] yes bad;
+  yes: ret := true;
+       return;
+  bad: fail[address_equality]("whether an address outside its object is 0", a)
+};
+
+(* The number that v is, where a size, a count or a mask is due *)
+proc i__integer(v) {
+       v := "i__operand"(v);
+       goto [ (typeOf l-nth(v, 0i)) = Str ] num oth;
+  num: ret := l-nth(v, 1i);
+       return;
+  oth: fail[address_as_number]("an address or a pointer where a number is due", v)
+};
+
 (* n in the range of the type t. EXTERN_wrap(n, m, h, k) (External.ml) is n
    modulo m in [-h, m - h), for n + k >= 0: here for every n >= -2^128. *)
 proc i__number(t, n) {

@@ -17,7 +17,7 @@ proc i__unops_negb(v) {
 
 (* A cast to a pointer gives the size of the pointee, an integer; any other
    gives the type, by its name in C or in the runtime. An address stays one at
-   eight bytes, as a pointer does in Gillian-C3, and has no narrower value. *)
+   eight bytes, and has no narrower value. *)
 proc i__unops_cast(t, v) {
        goto [ (typeOf t) = Int ] ptr typ;
   ptr: r := [cap_cast](v, t);
@@ -30,32 +30,23 @@ proc i__unops_cast(t, v) {
   bcp: n := [NULL]();
        ret := "i__binops_cmp_neq"(v, n);
        return;
-  bnm: v := "i__address_number"(v);
-       ret := "i__value_of_bool"(((typeOf l-nth(v, 0i)) = Obj) or (not (l-nth(v, 1i) = 0i)));
+  bnm: goto [ (typeOf l-nth(v, 0i)) = Obj ] bnz bnb;
+  bnb: ret := "i__value_of_bool"(not (l-nth(v, 1i) = 0i));
+       return;
+  bnz: n := "i__address_not_zero"(v);
+       ret := "i__value_of_bool"(true);
        return;
   num: c := "i__is_cap"(v);
        goto [ c ] bad con;
   con: t := "i__type_named"(t);
-       v := "i__address_number"(v);
        goto [ (typeOf l-nth(v, 0i)) = Obj ] adr nmb;
   nmb: ret := "i__number"(t, l-nth(v, 1i));
        return;
   adr: goto [ (t = "int64") or (t = "uint64") ] kep nar;
-  kep: ret := v;
+  kep: ret := {{ l-nth(v, 0i), l-nth(v, 1i), t, l-nth(v, 3i), l-nth(v, 4i) }};
        return;
-  nar: fail[cast]("a cast of an address to a narrower integer", t);
+  nar: fail[address_as_number]("a cast of an address to a narrower integer", t);
   bad: fail[cast]("a cast of a pointer to an integer")
-};
-
-(* An address in NULL's block is its offset, an integer; any other value is
-   unchanged. *)
-proc i__address_number(v) {
-       n := [NULL]();
-       goto [ l-nth(v, 0i) = l-nth(n, 0i) ] nul oth;
-  nul: ret := {{ "int64", l-nth(v, 1i) }};
-       return;
-  oth: ret := v;
-       return
 };
 
 proc i__type_named(t) {

@@ -11,11 +11,11 @@ They are not an evaluation on C programs.
 | directory | programs | what they are | source |
 | --- | --- | --- | --- |
 | `permissions` | 9 | one right of a capability each, and its check | written here |
-| `runtime` | 38 | the procedures of `runtime/` | written here |
+| `runtime` | 79 | the procedures of `runtime/` | written here |
 | `specifications` | 12 | specifications, in GIL, for the mode `verify` | written here |
 | `paper` | 10 | the programs of the paper's evaluation | 1 |
 | `paper_twins` | 10 | the same, with one change each that turns the ending round | 1, changed |
-| `inputs` | 32 | the paper's faults with symbolic inputs, a bound that is an input, and pointers by address and by cast | written here |
+| `inputs` | 35 | the paper's faults with symbolic inputs, a bound that is an input, and pointers by address and by cast | written here |
 | `earlier_instance` | 11 | the other programs of the paper's instance | 1 |
 | `cheri_c_tests/as_written` | 5 | an outside test suite, unchanged | 2 |
 | `cheri_c_tests/adapted` | 5 | programs of that suite, changed | 2, changed |
@@ -35,7 +35,7 @@ Before it runs a directory, the script compares each call that the compiler prin
 the procedures of `runtime/`, by name and by number of arguments, since the engine says
 nothing of a call that does not fit. A change of the interface of a procedure there needs
 the matching compiler. The tables give the endings with the compiler's commit
-`6f4988966`; its own tests are on its branch, in `regression/c2gil-run/`, and use the
+`f30274a02`; its own tests are on its branch, in `regression/c2gil-run/`, and use the
 script.
 
 ## Specifications

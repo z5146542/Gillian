@@ -1,8 +1,8 @@
 #internal
 
 proc i__malloc(size) {
-       size := "i__operand"(size);
-       r := [alloc](l-nth(size, 1i));
+       size := "i__integer"(size);
+       r := [alloc](size);
        ret := l-nth(r, 0i);
        return
 };
@@ -19,8 +19,8 @@ proc i__free(cap) {
    A memcpy between windows that overlap is undefined in C, and is not
    reported. *)
 proc i__memmove(dst, src, n) {
-       n := "i__operand"(n);
-       u := [move](dst, src, l-nth(n, 1i));
+       n := "i__integer"(n);
+       u := [move](dst, src, n);
        ret := dst;
        return
 };
@@ -31,9 +31,9 @@ proc i__memcpy(dst, src, n) {
 };
 
 proc calloc(n, size) {
-       n := "i__operand"(n);
-       size := "i__operand"(size);
-       len := l-nth(n, 1i) i* l-nth(size, 1i);
+       n := "i__integer"(n);
+       size := "i__integer"(size);
+       len := n i* size;
        r := [alloc](len);
        ret := "memset"(l-nth(r, 0i), {{ "int32", 0i }}, {{ "uint64", len }});
        return
@@ -42,18 +42,18 @@ proc calloc(n, size) {
 (* Byte after byte, so a window that is too long is written up to the bound
    before the program stops there. Nothing is looked at if n is 0. *)
 proc memset(dst, c, n) {
-       c := "i__operand"(c);
-       n := "i__operand"(n);
-       v := "i__number"("uint8", l-nth(c, 1i));
+       c := "i__integer"(c);
+       n := "i__integer"(n);
+       v := "i__number"("uint8", c);
        v := {{ "int", l-nth(v, 1i) }};
        ret := dst;
-       goto [ 0i i< l-nth(n, 1i) ] som fin;
+       goto [ 0i i< n ] som fin;
   som: b := [cap_cast](dst, 1i);
        i := 0i;
   lop: p := [cap_add](l-nth(b, 0i), i);
        u := [store](l-nth(p, 0i), v, "int8unsigned");
        i := i i+ 1i;
-       goto [ i i< l-nth(n, 1i) ] lop fin;
+       goto [ i i< n ] lop fin;
   fin: return
 };
 

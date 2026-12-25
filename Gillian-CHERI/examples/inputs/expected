@@ -33,3 +33,6 @@ misaligned_cap_load       wpst  ok
 misaligned_cap_load_twin  wpst  BadAddressViolation
 tag_invalidation          wpst  ok
 tag_invalidation_twin     wpst  assert
+address_input             wpst  ok
+address_input_twin        wpst  assert
+address_input_way0        wpst  address_order

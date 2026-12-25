@@ -1,30 +1,68 @@
 #internal
 
 (* An operand is an integer {{ type, n }}, a capability, or an address
-   {{ block, offset }}, as i__cheri_address_get answers. i__operand
-   (internals.gil) refuses any other value, by name. *)
+   (internals.gil), as i__cheri_address_get answers. i__operand refuses any other
+   value, by name. *)
 
-(* The two numbers that a comparison is of. Two capabilities or addresses are
-   compared by their offsets in one block; their tags, bounds and permissions
-   are not looked at. *)
+(* The offsets of two capabilities in one block, {{ block, n1, n2 }}. Their tags,
+   bounds and permissions are not looked at. *)
+proc i__offsets(v1, v2) {
+       a1 := [get_address](v1);
+       a2 := [get_address](v2);
+       a1 := l-nth(a1, 0i);
+       a2 := l-nth(a2, 0i);
+       goto [ l-nth(a1, 0i) = l-nth(a2, 0i) ] sam dif;
+  sam: ret := {{ l-nth(a1, 0i), l-nth(a1, 1i), l-nth(a2, 1i) }};
+       return;
+  dif: fail[comparison]("two pointers into different blocks")
+};
+
+(* The two numbers that an order is of. In NULL's block an address is a number, an
+   unsigned one. *)
 proc i__comparands(v1, v2) {
        v1 := "i__operand"(v1);
        v2 := "i__operand"(v2);
        c1 := "i__is_cap"(v1);
        c2 := "i__is_cap"(v2);
        goto [ c1 and c2 ] cap oth;
-  cap: a1 := [get_address](v1);
-       a2 := [get_address](v2);
-       v1 := l-nth(a1, 0i);
-       v2 := l-nth(a2, 0i);
-       goto hds;
-  oth: goto [ c1 or c2 ] bad hds;
-  hds: goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] sam dif;
+  cap: p := "i__offsets"(v1, v2);
+       z := [NULL]();
+       goto [ l-nth(p, 0i) = l-nth(z, 0i) ] nul obj;
+  nul: v1 := "i__number"("uint64", l-nth(p, 1i));
+       v2 := "i__number"("uint64", l-nth(p, 2i));
+       goto sam;
+  obj: ret := {{ l-nth(p, 1i), l-nth(p, 2i) }};
+       return;
+  oth: goto [ (l-nth(v1, 0i) = l-nth(v2, 0i)) and ((typeOf l-nth(v1, 0i)) = Str) ]
+         sam dif;
   sam: ret := {{ l-nth(v1, 1i), l-nth(v2, 1i) }};
        return;
-  dif: goto [ ((typeOf l-nth(v1, 0i)) = Obj) and ((typeOf l-nth(v2, 0i)) = Obj) ] blk bad;
-  blk: fail[comparison]("two pointers into different blocks");
+  dif: goto [ c1 or c2 ] bad n1;
+  n1:  goto [ ((typeOf l-nth(v1, 0i)) = Obj) and ((typeOf l-nth(v2, 0i)) = Obj) ] adr one;
+  adr: ret := "i__address_offsets"(v1, v2);
+       return;
+  one: goto [ ((typeOf l-nth(v1, 0i)) = Obj) or ((typeOf l-nth(v2, 0i)) = Obj) ] num bad;
+  num: fail[address_as_number]("an address compared with a number", v1, v2);
   bad: fail[comparison]("two operands of different types", v1, v2)
+};
+
+(* The offsets of two addresses, where they are in the order of the addresses for
+   every start of the block: both inside the object, as unsigned numbers. An object
+   may lie across 2^63, so the signed order is known of equal ones alone. *)
+proc i__address_offsets(a1, a2) {
+       goto [ l-nth(a1, 0i) = l-nth(a2, 0i) ] sam blk;
+  sam: n1 := l-nth(a1, 1i);
+       n2 := l-nth(a2, 1i);
+       goto [ n1 = n2 ] ok dif;
+  dif: goto [ (l-nth(a1, 2i) = "uint64") and (l-nth(a2, 2i) = "uint64") ] uns sgn;
+  uns: b1 := "i__address_inside"(a1);
+       b2 := "i__address_inside"(a2);
+       goto [ b1 and b2 ] ok out;
+  ok:  ret := {{ n1, n2 }};
+       return;
+  blk: fail[address_order]("the order of two addresses in different blocks", a1, a2);
+  sgn: fail[address_order]("the order of two addresses as signed numbers", a1, a2);
+  out: fail[address_order]("the order of two addresses, one outside the object", a1, a2)
 };
 
 proc i__binops_cmp_lt(v1, v2) {
@@ -52,8 +90,9 @@ proc i__binops_cmp_geq(v1, v2) {
 };
 
 (* Two pointers into different blocks are not equal, and that is no error.
-   Neither tags nor validity is looked at. An address in a block is not 0, which
-   is NULL's, and has no other number to compare. *)
+   Neither tags nor validity is looked at. Two addresses in different blocks may be
+   equal: one past the end of an object, or in one that is freed, where another
+   starts. *)
 proc i__binops_cmp_eq(v1, v2) {
        v1 := "i__operand"(v1);
        v2 := "i__operand"(v2);
@@ -66,20 +105,26 @@ proc i__binops_cmp_eq(v1, v2) {
        v2 := l-nth(v2, 0i);
        goto adr;
   oth: goto [ c1 or c2 ] bad num;
-  num: goto [ ((typeOf l-nth(v1, 0i)) = Obj) and ((typeOf l-nth(v2, 0i)) = Obj) ] adr one;
   adr: ret := "i__value_of_bool"(v1 = v2);
        return;
-  one: v1 := "i__address_number"(v1);
-       v2 := "i__address_number"(v2);
-       goto [ (typeOf l-nth(v1, 0i)) = Obj ] fst n1;
-  fst: goto [ l-nth(v2, 1i) = 0i ] dif bad;
+  num: goto [ (typeOf l-nth(v1, 0i)) = Obj ] fst n1;
+  fst: goto [ (typeOf l-nth(v2, 0i)) = Obj ] two zer;
   n1:  goto [ (typeOf l-nth(v2, 0i)) = Obj ] snd nms;
-  snd: goto [ l-nth(v1, 1i) = 0i ] dif bad;
-  dif: ret := "i__value_of_bool"(false);
+  snd: v := v1;
+       v1 := v2;
+       v2 := v;
+  zer: goto [ l-nth(v2, 1i) = 0i ] nul nbr;
+  nul: n := "i__address_not_zero"(v1);
+       ret := "i__value_of_bool"(false);
+       return;
+  two: goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] sam blk;
+  sam: ret := "i__value_of_bool"(l-nth(v1, 1i) = l-nth(v2, 1i));
        return;
   nms: p := "i__comparands"(v1, v2);
        ret := "i__value_of_bool"(l-nth(p, 0i) = l-nth(p, 1i));
        return;
+  nbr: fail[address_as_number]("an address compared with a number", v1, v2);
+  blk: fail[address_equality]("whether two addresses in different blocks are equal", v1, v2);
   bad: fail[comparison]("two operands of different types", v1, v2)
 };
 
@@ -89,29 +134,56 @@ proc i__binops_cmp_neq(v1, v2) {
        return
 };
 
-(* A capability moves by its pointee's size, whatever its bounds. *)
+(* The capability, moved by n times its pointee's size, whatever its bounds. The
+   machine adds modulo 2^64. *)
+proc i__pointer_moved(cap, n) {
+       r := [cap_add](cap, n);
+       cap := l-nth(r, 0i);
+       a := [get_address](cap);
+       n := "i__wrapped"(l-nth(l-nth(a, 0i), 1i));
+       r := [address_set](cap, n);
+       ret := l-nth(r, 0i);
+       return
+};
+
+(* An address moves by the number, whose type is its own. *)
 proc i__binops_add(v1, v2) {
        v1 := "i__operand"(v1);
-       v2 := "i__operand"(v2);
        c1 := "i__is_cap"(v1);
        goto [ c1 ] cl n1;
-  cl:  r := [cap_add](v1, l-nth(v2, 1i));
-       ret := l-nth(r, 0i);
+  cl:  n := "i__integer"(v2);
+       ret := "i__pointer_moved"(v1, n);
        return;
-  n1:  c2 := "i__is_cap"(v2);
+  n1:  v2 := "i__operand"(v2);
+       c2 := "i__is_cap"(v2);
        goto [ c2 ] cr n2;
-  cr:  r := [cap_add](v2, l-nth(v1, 1i));
-       ret := l-nth(r, 0i);
+  cr:  n := "i__integer"(v1);
+       ret := "i__pointer_moved"(v2, n);
        return;
-  n2:  goto [ (typeOf l-nth(v1, 0i)) = Obj ] adr num;
-  adr: ret := {{ l-nth(v1, 0i), l-nth(v1, 1i) i+ l-nth(v2, 1i) }};
+  n2:  goto [ (typeOf l-nth(v1, 0i)) = Obj ] adr n3;
+  n3:  goto [ (typeOf l-nth(v2, 0i)) = Obj ] rgt num;
+  rgt: v := v1;
+       v1 := v2;
+       v2 := v;
+  adr: n := "i__address_step"(v1, v2);
+       ret := "i__address"(v1, l-nth(v1, 1i) i+ n);
        return;
   num: t := "i__common_type"(v1, v2);
        ret := "i__number"(t, l-nth(v1, 1i) i+ l-nth(v2, 1i));
        return
 };
 
-(* The difference of two pointers is in pointees. *)
+(* The number v that is added to the address a, or taken from it *)
+proc i__address_step(a, v) {
+       n := "i__integer"(v);
+       goto [ l-nth(v, 0i) = l-nth(a, 2i) ] ok bad;
+  ok:  ret := n;
+       return;
+  bad: fail[operator]("two operands of different types", a, v)
+};
+
+(* The difference of two pointers is in pointees. That of two addresses has their
+   type. *)
 proc i__binops_sub(v1, v2) {
        v1 := "i__operand"(v1);
        v2 := "i__operand"(v2);
@@ -119,22 +191,26 @@ proc i__binops_sub(v1, v2) {
        goto [ c1 ] cl n1;
   cl:  c2 := "i__is_cap"(v2);
        goto [ c2 ] two one;
-  one: r := [cap_add](v1, 0i i- l-nth(v2, 1i));
-       ret := l-nth(r, 0i);
+  one: n := "i__integer"(v2);
+       ret := "i__pointer_moved"(v1, 0i i- n);
        return;
-  two: p := "i__comparands"(v1, v2);
-       ret := {{ "int64", (l-nth(p, 0i) i- l-nth(p, 1i)) i/ l-nth(v1, 11i) }};
+  two: p := "i__offsets"(v1, v2);
+       ret := {{ "int64", (l-nth(p, 1i) i- l-nth(p, 2i)) i/ l-nth(v1, 11i) }};
        return;
   n1:  goto [ (typeOf l-nth(v1, 0i)) = Obj ] adr num;
   adr: goto [ (typeOf l-nth(v2, 0i)) = Obj ] dif off;
-  dif: p := "i__comparands"(v1, v2);
-       ret := {{ "int64", l-nth(p, 0i) i- l-nth(p, 1i) }};
+  dif: goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] sam blk;
+  sam: goto [ l-nth(v1, 2i) = l-nth(v2, 2i) ] typ bad;
+  typ: ret := "i__number"(l-nth(v1, 2i), l-nth(v1, 1i) i- l-nth(v2, 1i));
        return;
-  off: ret := {{ l-nth(v1, 0i), l-nth(v1, 1i) i- l-nth(v2, 1i) }};
+  off: n := "i__address_step"(v1, v2);
+       ret := "i__address"(v1, l-nth(v1, 1i) i- n);
        return;
   num: t := "i__common_type"(v1, v2);
        ret := "i__number"(t, l-nth(v1, 1i) i- l-nth(v2, 1i));
-       return
+       return;
+  blk: fail[address_as_number]("the difference of two addresses in different blocks", v1, v2);
+  bad: fail[operator]("two operands of different types", v1, v2)
 };
 
 proc i__binops_mul(v1, v2) {
@@ -147,10 +223,20 @@ proc i__binops_mul(v1, v2) {
 proc i__common_type(v1, v2) {
        v1 := "i__operand"(v1);
        v2 := "i__operand"(v2);
-       goto [ l-nth(v1, 0i) = l-nth(v2, 0i) ] sam bad;
+       goto [ (l-nth(v1, 0i) = l-nth(v2, 0i)) and ((typeOf l-nth(v1, 0i)) = Str) ] sam dif;
   sam: ret := l-nth(v1, 0i);
        return;
-  bad: fail[operator]("two operands of different types", v1, v2)
+  dif: u := "i__no_address"(v1);
+       u := "i__no_address"(v2);
+       fail[operator]("two operands of different types", v1, v2)
+};
+
+(* An error if the operand v is an address *)
+proc i__no_address(v) {
+       goto [ ((typeOf l-nth(v, 0i)) = Obj) and ((l-len v) = 5i) ] adr oth;
+  oth: ret := v;
+       return;
+  adr: fail[address_as_number]("the number of an address", v)
 };
 
 proc i__binops_and(v1, v2) {
@@ -252,7 +338,9 @@ proc i__shift(op, v1, v2) {
        return;
   oor: fail[undefined_behaviour]("a shift amount outside the type's width", v2);
   uns: fail[unsupported]("a shift by a symbolic amount");
-  bad: fail[operator]("a shift of these operands", v1, v2)
+  bad: u := "i__no_address"(v1);
+       u := "i__no_address"(v2);
+       fail[operator]("a shift of these operands", v1, v2)
 };
 
 (* x * 2^n, brought into the type's range *)
@@ -306,14 +394,13 @@ proc i__binops_bitwiseand(v1, v2) {
   uns: fail[unsupported]("& on symbolic operands, other than with a mask 2^k - 1")
 };
 
-(* The address a under the mask m. C casts both operands to one type, and an
-   address carries none, so the answer has m's; it is one of eight bytes, as an
-   address is. A block starts at a multiple of a capability's size, which the
-   alignment test of a capability's load assumes too, so the bits below that size
-   are the offset's. Nothing is known of the others. *)
+(* The address a under the mask m, a number of the address's type. A block starts at a
+   multiple of a capability's size, which the alignment test of a capability's load
+   assumes too, so the bits below that size are the offset's. Nothing is known of the
+   others. *)
 proc i__address_low_bits(a, m) {
        t := l-nth(m, 0i);
-       goto [ ((l-len a) = 2i) and ((t = "int64") or (t = "uint64")) ] wid bad;
+       goto [ ((l-len a) = 5i) and (t = l-nth(a, 2i)) ] wid bad;
   wid: w := [cap_width]();
        w := l-nth(w, 0i);
        p := 1i;
@@ -323,5 +410,5 @@ proc i__address_low_bits(a, m) {
   low: r := extern EXTERN_bitwise("and", l-nth(a, 1i), p i- 1i, 128i);
        ret := {{ t, l-nth(r, 1i) }};
        return;
-  bad: fail[operator]("a mask of more than an address's low bits", a, m)
+  bad: fail[address_as_number]("an address under a mask of more than its low bits", a, m)
 };
