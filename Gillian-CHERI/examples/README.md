@@ -13,8 +13,8 @@ They are not an evaluation on C programs.
 | `permissions` | 9 | one right of a capability each, and its check | written here |
 | `runtime` | 95 | the procedures of `runtime/` | written here |
 | `specifications` | 12 | specifications, in GIL, for the mode `verify` | written here |
-| `annotated` | 44 | specifications in the comments of C files, for `verify` | written here |
-| `annotated_refused` | 33 | annotations that the instance refuses, one in each | written here |
+| `annotated` | 53 | specifications in the comments of C files, for `verify` | written here |
+| `annotated_refused` | 51 | annotations that the instance refuses, one in each | written here |
 | `paper` | 10 | the programs of the paper's evaluation | 1 |
 | `paper_twins` | 10 | the same, with one change each that turns the ending round | 1, changed |
 | `inputs` | 35 | the paper's faults with symbolic inputs, a bound that is an input, and pointers by address and by cast | written here |
@@ -37,15 +37,16 @@ Before it runs a directory, the script compares each call that the compiler prin
 the procedures of `runtime/`, by name and by number of arguments, since the engine says
 nothing of a call that does not fit. A change of the interface of a procedure there needs
 the matching compiler. The tables give the endings with the compiler's commit
-`d5e507477`; its own tests are on its branch, in `regression/c2gil-run/`, and use the
+`b95dd6561`; its own tests are on its branch, in `regression/c2gil-run/`, and use the
 script.
 
 ## Specifications
 
 Those of a C file are in its comments, and the instance's `README.md` says what they mean.
 The files `*_twin` of `annotated` keep the specification and have a fault in the C, but for
-`segments_twin`, `widths_twin` and `unsigned_negative`, whose claims are false. None has a
-proof step inside a function.
+`segments_twin`, `widths_twin` and `unsigned_negative`, whose claims are false. `steps`,
+`invariants` and `loop_shapes` have annotations in the bodies too, and `loops` has a loop
+without an invariant.
 
 The files of `specifications/` are GIL, written by hand and run with `-a`. They reach what
 an annotation cannot name, such as one field of a capability.

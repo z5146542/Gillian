@@ -2,9 +2,13 @@
 # program, mode, ending
 address                 verify  refused: the specification of f: the compiler does not translate the function
 array_of_structures     verify  refused: struct s: an array of struct in is not covered
+bind_again              verify  refused: the annotation at bind_again.c:9: it binds #a, which the annotation at bind_again.c:8 names: bind another name
+bind_again_in_loop      verify  refused: the annotation at bind_again_in_loop.c:11: it binds #a, which the annotation at bind_again_in_loop.c:6 names: bind another name
+bind_hypothesis         verify  refused: the lemma equal: it binds #y, which its hypothesis names: bind another name
+bind_specification      verify  refused: the annotation at bind_specification.c:5: it binds #n, which the specification names: bind another name
+bind_unfolded           verify  refused: the annotation at bind_unfolded.c:6: it binds #p, which the specification names: bind another name
 bit_field               verify  refused: struct s: the bit-field a is not covered
-body                    verify  refused: the function f has an annotation in its body, which is not covered
-body_called             verify  refused: the function g has an annotation in its body, which is not covered
+body_called             verify  refused: the annotation at body_called.c:1: the function g has no specification, and a function with an annotation in its body needs one
 cell_size               verify  refused: the specification of f: int(#n) names a cell of 4 bytes, and that of p is int16, of 2; its value can be a variable, with an equation beside it
 declared                verify  refused: the specification of g: the function is only declared: a specification to rely on is an axiomatic one
 declared_unspecified    verify  refused: g is called and only declared, and has no axiomatic specification
@@ -12,14 +16,28 @@ field_count             verify  refused: the specification of f: struct s has 2 
 float                   verify  refused: the specification of f: float(#f): this instance has no floating-point numbers
 function_pointer        verify  refused: the specification of f: funptr(g): a pointer to a function is not covered
 global_type             verify  refused: the specification of f: g is a pointer to int32
+in_memory               verify  refused: the annotation at in_memory.c:7: k has no value here: it is kept in memory, since the program takes its address or since it is a structure
+in_memory_bound         verify  refused: the invariant at in_memory_bound.c:6: k is kept in memory, and is not bound: the invariant states its content
 layout                  verify  refused: the specification of f: struct s has another layout in the compiler, or a function declares one of the same name
+loop_entered_inside     verify  refused: the invariant at loop_entered_inside.c:6: the program jumps into the loop after it, past the invariant
+loop_forgotten          verify  refused: the invariant at loop_forgotten.c:5: the loop changes i, which the invariant does not bind: bind it and say what holds of it
+loop_forgotten_logical  verify  refused: the invariant at loop_forgotten_logical.c:5: not every way to the loop gives a value to #i, which the invariant does not bind: bind it and say what holds of it
+loop_in_rounds          verify  refused: the invariant at loop_in_rounds.c:7: it gives values to names, and is in a loop without an invariant, which would do that in each round: give that loop one too
+loop_left_by_back       verify  refused: the invariant at loop_left_by_back.c:5: a jump back to the loop after it leaves another loop that has an invariant
+loop_none               verify  refused: the invariant at loop_none.c:4: no loop that is repeated follows the invariant, with only straight code between
+loop_not_repeated       verify  refused: the invariant at loop_not_repeated.c:5: no loop that is repeated follows the invariant, with only straight code between
+loop_one_branch         verify  refused: the invariant at loop_one_branch.c:7: not every way to the loop gives a value to #m, which the invariant does not bind: bind it and say what holds of it
+loop_one_requires       verify  refused: the invariant at loop_one_requires.c:11: not every way to the loop gives a value to #k, which the invariant does not bind: bind it and say what holds of it
+loop_two_invariants     verify  refused: the invariant at loop_two_invariants.c:6: the loop has two invariants
 other_parameters        verify  refused: the specification of f: the function's parameters are (x, y)
+out_of_scope            verify  refused: the annotation at out_of_scope.c:8: k has no meaning here
 parameter_in_ensures    verify  refused: the specification of f, ensures: the parameter x has no value after the call; a requires names the one before it, as in x == #x
 pointer_array           verify  refused: the specification of f: an array of a pointer to int32 is not covered
 pointer_as_list         verify  refused: the specification of f: p is a pointer, and is not written by its fields
 pointer_by_fields       verify  refused: the specification of f: ptr(#l, #o): a pointer is not written by its fields
 range_in_formula        verify  refused: the specification of f: ints_in(..) stands beside the ARRAY that it is about, and not inside a formula
 single                  verify  refused: the specification of f: single(#f): this instance has no floating-point numbers
+step_binds_variable     verify  refused: the annotation at step_binds_variable.c:4: assert binds logical variables, and n is none
 string_literal          verify  refused: the function f uses a string literal, which is not covered
 string_literal_called   verify  refused: the function g uses a string literal, which is not covered
 structure_by_value      verify  refused: the specification of f: x is struct s, which is not covered

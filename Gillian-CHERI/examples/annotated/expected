@@ -7,6 +7,9 @@
 #
 # unsigned_negative claims what no unsigned value can be, and the engine stops at the claim.
 #
+# invariants: twin leaves out what the loop computes, twin2 a step of the loop, and way1 is a
+# store past the array.
+#
 # untranslated: the function next has an assembler statement, and an axiomatic specification.
 # program, mode, ending
 arrays             verify  ok
@@ -23,11 +26,17 @@ declared           verify  ok
 declared_twin      verify  postcondition
 globals            verify  ok
 globals_twin       verify  postcondition
+invariants         verify  ok
+invariants_twin    verify  postcondition in hidden up_to
+invariants_twin2   verify  invariant in kept up_to
+invariants_way1    verify  LengthViolation in by_index by_pointer local_array
 layout             verify  ok
 layout_twin        verify  postcondition
 list               verify  ok
 list_twin          verify  postcondition in length
 list_twin2         verify  TagViolation in release
+loop_shapes        verify  ok
+loop_shapes_twin   verify  postcondition in by_break by_do by_for by_goto caller entered_inside nested next_round outer
 loops              verify  ok
 loops_twin         verify  postcondition in up_to
 null               verify  ok
@@ -44,6 +53,9 @@ rights_way8        verify  ok
 rights_way9        verify  ok
 segments           verify  ok
 segments_twin      verify  postcondition
+steps              verify  ok
+steps_twin         verify  postcondition in concat length
+steps_twin2        verify  assert in claims
 types              verify  ok
 types_twin         verify  postcondition in all
 unsigned           verify  ok

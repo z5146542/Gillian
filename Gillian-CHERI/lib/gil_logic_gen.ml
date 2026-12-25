@@ -34,32 +34,43 @@ module Annot_parser = Cse_annotations.Annot_parser.Make (struct
   let null = null_mark
 end)
 
+module SS = Gillian.Utils.Containers.SS
 module Reader = Cse_annotations.Annot_reader.Make (Annot_parser)
 
 (** What a name in an annotation stands for: a value, of a C type if it is the
-    program's *)
-type name = { value : Expr.t; ty : Facts.ty option }
+    program's, and then [related] to the variable of the program *)
+type name = { value : Expr.t; ty : Facts.ty option; related : Asrt.t }
 
 type env = {
   facts : Facts.t;
   place : string;  (** what the annotation is about, for a message *)
-  names : (string * name) list;
-  hidden : string list;
-      (** the parameters, in an [ensures], where they have no value *)
+  names : (string * (unit -> name)) list;
+      (** One that has no value here refuses the annotation, by the reason. *)
+  mentioned : (string, Asrt.t) Hashtbl.t;
+      (** the names met so far, each with what relates it to the program *)
   logical : (string * Facts.ty) list;
       (** the C types that the annotation shows of its logical variables
           ({!learn}) *)
-  structures : (string, Pred.t) Hashtbl.t;
-      (** the predicates of the structures met so far *)
+  given : string list;
+      (** the logical variables that have a value on every way to a step in a
+          body *)
+  named : (string * string) list;
+      (** those that have one on some way to a step, each with what gives it.
+          The step may not bind them ({!check_bound}). *)
+  own_preds : (string, Pred.t) Hashtbl.t;
+      (** the predicates of the structures and the invariants met so far *)
 }
 
 let refuse_in env fmt = Fmt.kstr (fun m -> refuse "%s: %s" env.place m) fmt
+
+(** What the generator's own logical variables begin with *)
+let own_lvar = "#i__"
 
 let fresh_lvar =
   let count = ref 0 in
   fun () ->
     incr count;
-    Expr.LVar (Fmt.str "#i__%d" !count)
+    Expr.LVar (Fmt.str "%s%d" own_lvar !count)
 
 (** {1 Integers} *)
 
@@ -199,8 +210,8 @@ and struct_cells env ~loc ~ofs tag values =
   let given, due = (List.length values, List.length s.fields) in
   if given <> due then
     refuse_in env "struct %s has %d fields, and %d are given" tag due given;
-  if not (Hashtbl.mem env.structures tag) then
-    Hashtbl.replace env.structures tag (pred_of_struct env s);
+  if not (Hashtbl.mem env.own_preds tag) then
+    Hashtbl.replace env.own_preds tag (pred_of_struct env s);
   [ pred (struct_pred tag) (loc :: ofs :: values) ]
 
 (** The predicate of a structure: a cell for each field, and a hole for each
@@ -269,15 +280,18 @@ let trans_binop : CBinOp.t -> BinOp.t = function
   | And -> And
   | Or -> Or
 
+let find_name env x =
+  Option.map
+    (fun name ->
+      let name = name () in
+      Hashtbl.replace env.mentioned x name.related;
+      name)
+    (List.assoc_opt x env.names)
+
 let trans_simpl_expr env : CSimplExpr.t -> Expr.t = function
   | PVar x -> (
-      match List.assoc_opt x env.names with
+      match find_name env x with
       | Some { value; _ } -> value
-      | None when List.mem x env.hidden ->
-          refuse_in env
-            "the parameter %s has no value after the call; a requires names \
-             the one before it, as in %s == #%s"
-            x x x
       | None -> refuse_in env "%s has no meaning here" x)
   | LVar x -> LVar x
   | Loc l -> Lit (Loc l)
@@ -342,8 +356,7 @@ and trans_exprs env es =
 
 (** The C type of an expression, if it is a variable that has one *)
 let type_of env : CExpr.t -> Facts.ty option = function
-  | SExpr (PVar x) ->
-      Option.bind (List.assoc_opt x env.names) (fun { ty; _ } -> ty)
+  | SExpr (PVar x) -> Option.bind (find_name env x) (fun { ty; _ } -> ty)
   | SExpr (LVar x) -> List.assoc_opt x env.logical
   | _ -> None
 
@@ -624,8 +637,75 @@ and trans_about env name e n =
 
 (** {1 Proof steps} *)
 
+(** The generator's own logical variables in [a] *)
+let own_lvars a =
+  Asrt.lvars a |> SS.elements
+  |> List.filter (String.starts_with ~prefix:own_lvar)
+
+(** What relates the names that an annotation has mentioned to the program *)
+let related env =
+  List.concat_map
+    (fun (x, _) -> Option.value (Hashtbl.find_opt env.mentioned x) ~default:[])
+    env.names
+
+(** The generator's variables that a step with the assertion [a] binds. The
+    values of the names that it mentions are bound already ({!trans_step}). *)
+let own_binders env a =
+  let values = own_lvars (related env) in
+  List.filter (fun x -> not (List.mem x values)) (own_lvars a)
+
+(** The logical variables that a step gives a value to *)
+let bound_by : CLCmd.t -> string list = function
+  | Assert (_, bindings) | Invariant { bindings; _ } ->
+      List.filter Gillian.Utils.Names.is_lvar_name bindings
+  (* each with the predicate's own name after it *)
+  | Unfold { bindings; _ } -> List.map fst (Option.value bindings ~default:[])
+  | _ -> []
+
+(** Those that an annotation gives a value to, on whatever way through it *)
+let rec binders : CLCmd.t -> string list = function
+  | If (_, c1, c2) -> List.concat_map binders (c1 @ c2)
+  | c -> bound_by c
+
+(** Refuses a step that gives a new value to a logical variable that has one.
+    The engine forgets the old value then, but not everywhere: a variable of the
+    program that is known by the name changes its value with it, and what a
+    specification says is read with the new one. *)
+let rec check_bound env steps =
+  let bind env x =
+    Option.iter
+      (refuse_in env "it binds %s, which %s names: bind another name" x)
+      (List.assoc_opt x env.named);
+    { env with named = (x, "a step before it") :: env.named }
+  in
+  let step env : CLCmd.t -> env = function
+    | If (_, c1, c2) ->
+        { env with named = check_bound env c1 @ check_bound env c2 }
+    | c -> List.fold_left bind env (bound_by c)
+  in
+  (List.fold_left step env steps).named
+
+(** What to do after an assertion [a], which leaves the generator's own
+    predicates folded in the state. Elsewhere it holds what they stand for, and
+    of an object that takes two of them the engine opens one by itself, not
+    both. *)
+let opened (a : Asrt.t) =
+  let own : Asrt.atom -> string option = function
+    | CorePred (name, _, _) ->
+        Asrt.as_user_pred_name name
+        |> Fun.flip Option.bind (fun name ->
+               if String.starts_with ~prefix:"i__" name then Some name else None)
+    | _ -> None
+  in
+  List.filter_map own a
+  |> List.sort_uniq String.compare
+  |> List.map (fun name -> LCmd.SL (GUnfold name))
+
 let rec trans_lcmd env (c : CLCmd.t) : LCmd.t list =
-  let stated a = if a = [] then [] else [ LCmd.SL (SepAssert (a, [])) ] in
+  (* What the arguments of a step need is pure, so nothing is given up. *)
+  let stated a =
+    if a = [] then [] else [ LCmd.SL (Consume (a, own_binders env a)) ]
+  in
   let args es =
     let a, es = trans_exprs env es in
     (stated a, es)
@@ -641,7 +721,14 @@ let rec trans_lcmd env (c : CLCmd.t) : LCmd.t list =
       let a, es = args params in
       a @ [ SL (Unfold (pred, List.map Option.some es, bindings, recursive)) ]
   | Unfold_all name -> [ SL (GUnfold name) ]
-  | Assert (a, bindings) -> [ SL (SepAssert (trans_asrt env a, bindings)) ]
+  | Assert (a, bindings) ->
+      List.iter
+        (fun x ->
+          if not (Gillian.Utils.Names.is_lvar_name x) then
+            refuse_in env "assert binds logical variables, and %s is none" x)
+        bindings;
+      let a = trans_asrt env a in
+      SL (SepAssert (a, bindings @ own_binders env a)) :: opened a
   | Branch f ->
       let a, f = trans_form env f in
       stated a @ [ Branch f ]
@@ -652,10 +739,20 @@ let rec trans_lcmd env (c : CLCmd.t) : LCmd.t list =
   | Invariant _ -> refuse_in env "an invariant stands before a loop"
   | SymbExec -> [ SL SymbExec ]
 
+(** A step in a body, after what relates the names that it mentions to the
+    program's variables. That is pure, so nothing is given up. *)
+let trans_step env c =
+  let steps = trans_lcmd env c in
+  match related env with
+  | [] -> steps
+  | a -> SL (Consume (a, own_lvars a)) :: steps
+
 (** {1 Predicates, lemmas and specifications} *)
 
 (** The names of a predicate's or a lemma's parameters, which are values *)
-let parameters = List.map (fun x -> (x, { value = Expr.PVar x; ty = None }))
+let parameters =
+  List.map (fun x ->
+      (x, fun () -> { value = Expr.PVar x; ty = None; related = [] }))
 
 let trans_label { label; existentials } =
   let types =
@@ -729,6 +826,13 @@ let trans_lemma env ~path (l : CLemma.t) =
     { env with place = "the lemma " ^ l.name; names = parameters l.params }
   in
   let stated a = (trans_asrt env a, None) in
+  let hypothesis = stated l.hypothesis in
+  let proof steps =
+    let names = SS.elements (Asrt.lvars (fst hypothesis)) in
+    let named = List.map (fun x -> (x, "its hypothesis")) names in
+    ignore (check_bound { env with named } steps);
+    List.concat_map (trans_lcmd env) steps
+  in
   Lemma.
     {
       lemma_name = l.name;
@@ -740,19 +844,18 @@ let trans_lemma env ~path (l : CLemma.t) =
       lemma_specs =
         [
           {
-            lemma_hyp = stated l.hypothesis;
+            lemma_hyp = hypothesis;
             lemma_concs = List.map stated l.conclusions;
             lemma_spec_variant = None;
           };
         ];
-      lemma_proof = Option.map (List.concat_map (trans_lcmd env)) l.proof;
+      lemma_proof = Option.map proof l.proof;
       lemma_location = None;
     }
 
-(** The value that the program's variable [x] of type [ty] has in the logic, and
-    what relates the two *)
-let of_variable env x (ty : Facts.ty) =
-  let value = Expr.LVar ("#i__" ^ x) in
+(** The [value] in the logic of the program's variable [x], of type [ty] *)
+let of_variable env ?value x (ty : Facts.ty) =
+  let value = Option.value value ~default:(Expr.LVar ("#i__" ^ x)) in
   let number t (low, high) =
     pred "i__integer_of"
       [ PVar x; Expr.string t; Expr.int_z low; Expr.int_z high; value ]
@@ -765,16 +868,13 @@ let of_variable env x (ty : Facts.ty) =
     | (Void | Struct _ | Union _ | Array _ | Other _) as ty ->
         refuse_in env "%s is %a, which is not covered" x Facts.pp_ty ty
   in
-  (relation, { value; ty = Some ty })
+  { value; ty = Some ty; related = [ relation ] }
 
-let mentions (name : name) a =
-  let vars = Asrt.lvars a in
-  match name.value with
-  | LVar x -> Gillian.Utils.Containers.SS.mem x vars
-  | _ -> false
-
+(** A specification, and the C types that its [requires] shows of its logical
+    variables *)
 let trans_single_spec env (f : Facts.func) params (s : CSpec.st) =
-  let relations, names = List.split params in
+  let relations = List.concat_map (fun (_, p) -> p.related) params in
+  let names = List.map (fun (x, p) -> (x, fun () -> p)) params in
   let pre_env = learn { env with names } s.pre in
   let types, label =
     match Option.map trans_label s.spec_annot with
@@ -784,33 +884,40 @@ let trans_single_spec env (f : Facts.func) params (s : CSpec.st) =
   let post a =
     let result =
       match f.result with
-      | Void -> None
-      | ty -> Some (of_variable env "ret" ty)
+      | Void -> []
+      | ty ->
+          let ret = of_variable env "ret" ty in
+          [ ("ret", fun () -> ret) ]
     in
-    let names = Option.to_list (Option.map (fun (_, r) -> ("ret", r)) result) in
-    let hidden = List.map fst pre_env.names in
-    let env = { pre_env with place = env.place ^ ", ensures"; names; hidden } in
+    let mentioned = Hashtbl.create 1 in
+    let env = { pre_env with place = env.place ^ ", ensures"; mentioned } in
+    let hidden x () =
+      refuse_in env
+        "the parameter %s has no value after the call; a requires names the \
+         one before it, as in %s == #%s"
+        x x x
+    in
+    let names = result @ List.map (fun (x, _) -> (x, hidden x)) names in
+    let env = { env with names } in
     let a = trans_asrt env a in
-    match result with
-    | Some (relation, name) when mentions name a -> relation :: a
-    | _ -> a
+    related env @ a
   in
   if s.posts = [] then refuse_in env "there is no ensures";
-  Spec.
-    {
-      ss_pre = (types @ relations @ trans_asrt pre_env s.pre, None);
-      ss_posts = List.map (fun a -> (post a, None)) s.posts;
-      ss_variant = None;
-      ss_flag = Flag.Normal;
-      ss_to_verify = true;
-      ss_label = label;
-    }
+  ( Spec.
+      {
+        ss_pre = (types @ relations @ trans_asrt pre_env s.pre, None);
+        ss_posts = List.map (fun a -> (post a, None)) s.posts;
+        ss_variant = None;
+        ss_flag = Flag.Normal;
+        ss_to_verify = true;
+        ss_label = label;
+      },
+    pre_env.logical )
 
-(** What has no proof in the procedures that [prog] verifies: a string literal,
-    since nothing sets one before a procedure that is verified by itself, and an
-    annotation in a body, which the compiler prints as a call. A call runs the
-    body of a function without a specification, so that is looked at too. *)
-let refuse_bodies env (prog : ('a, string) Prog.t) =
+(** Refuses a string literal in the procedures that [prog] verifies, since
+    nothing sets one before a procedure that is verified by itself. A call runs
+    the body of a function without a specification, so that is looked at too. *)
+let refuse_literals env (prog : ('a, string) Prog.t) =
   let is_string l =
     List.exists (fun (s : Facts.literal) -> s.location = l) env.facts.strings
   in
@@ -832,11 +939,6 @@ let refuse_bodies env (prog : ('a, string) Prog.t) =
             (c_name name)
 
       method! visit_String name callee =
-        if callee = "__builtin_annot" then
-          refuse
-            "the function %s has an annotation in its body, which is not \
-             covered"
-            (c_name name);
         super#visit_String name callee;
         match Hashtbl.find_opt prog.procs callee with
         | Some proc
@@ -876,9 +978,9 @@ let say_trusted (prog : ('a, string) Prog.t) (f : Facts.func) =
     f.name
     (Option.value reason ~default:"it gives no reason")
 
-(** The specification of [s.fname]. The parameters are named as in the program,
-    but for a function that is only declared, whose parameters the compiler does
-    not name. *)
+(** The specification of [s.fname], and the C types of its logical variables.
+    The parameters are named as in the program, but for a function that is only
+    declared, whose parameters the compiler does not name. *)
 let trans_spec env ~axiomatic (s : CSpec.t) =
   let env = { env with place = "the specification of " ^ s.fname } in
   let f =
@@ -911,35 +1013,404 @@ let trans_spec env ~axiomatic (s : CSpec.t) =
   let params =
     List.map2
       (fun (name, variable) (p : Facts.parameter) ->
-        let relation, value = of_variable env variable p.ty in
-        (relation, (name, value)))
+        (name, of_variable env variable p.ty))
       (List.combine s.params variables)
       f.parameters
   in
-  Spec.
-    {
-      spec_name = f.procedure;
-      spec_params = variables;
-      spec_sspecs = List.map (trans_single_spec env f params) s.sspecs;
-      spec_incomplete = false;
-      spec_to_verify = not axiomatic;
-      spec_location = None;
-    }
+  let spec_sspecs, logical =
+    List.split (List.map (trans_single_spec env f params) s.sspecs)
+  in
+  ( Spec.
+      {
+        spec_name = f.procedure;
+        spec_params = variables;
+        spec_sspecs;
+        spec_incomplete = false;
+        spec_to_verify = not axiomatic;
+        spec_location = None;
+      },
+    List.concat logical )
+
+(** {1 The annotations in a body} *)
+
+(** The procedure that the compiler's calls for [__builtin_annot] name. None has
+    this name, and {!trans_body} puts something in the place of each call. *)
+let annotation_procedure = "__builtin_annot"
+
+(** A name that can stand in an annotation. [variable] holds the value, or, for
+    one [in_memory], the capability to its block. *)
+type visible = { name : string; variable : string; in_memory : bool }
+
+(** The loop after an annotation: the label of its first command, the names
+    there, and the variables among them that the loop changes *)
+type loop = { label : string; at_head : visible list; changed : string list }
+
+(** One annotation, which stands at [place], and the names and the loop that it
+    can be about *)
+type annotation = {
+  text : string;
+  place : string;
+  visible : visible list;
+  loop : loop option;
+}
+
+(** The arguments of a call that the compiler prints *)
+let annotation_of (args : Expr.t list) =
+  let rec lists : Expr.t -> Expr.t = function
+    | Lit (LList l) -> EList (List.map (fun x -> lists (Lit x)) l)
+    | EList l -> EList (List.map lists l)
+    | e -> e
+  in
+  let malformed () =
+    Fmt.failwith "the compiler's annotation is not one that is known: %a"
+      Fmt.(list ~sep:comma Expr.pp)
+      args
+  in
+  let visible : Expr.t -> visible = function
+    | EList [ Lit (String name); Lit (String variable); Lit (String kind) ] ->
+        { name; variable; in_memory = kind = "block" }
+    | _ -> malformed ()
+  in
+  let changed : Expr.t -> string = function
+    | Lit (String x) -> x
+    | _ -> malformed ()
+  in
+  match List.map lists args with
+  | [ Lit (String text); Lit (String place); EList names; EList loop ] ->
+      let loop =
+        match loop with
+        | [] -> None
+        | [ Lit (String label); EList names; EList variables ] ->
+            Some
+              {
+                label;
+                at_head = List.map visible names;
+                changed = List.map changed variables;
+              }
+        | _ -> malformed ()
+      in
+      {
+        text;
+        place = Filename.basename place;
+        visible = List.map visible names;
+        loop;
+      }
+  | _ -> malformed ()
+
+(** [env] for an annotation in the body of [f], with the names [visible] *)
+let env_in_body (env : env) (f : Facts.func) place visible =
+  let env = { env with place; mentioned = Hashtbl.create 7 } in
+  let name { name = x; variable; in_memory } =
+    let value =
+      match fresh_lvar () with
+      | LVar fresh -> Expr.LVar (fresh ^ "_" ^ x)
+      | e -> e
+    in
+    ( x,
+      fun () ->
+        let { ty; _ } : Facts.variable =
+          List.find
+            (fun (v : Facts.variable) -> v.variable = variable)
+            f.variables
+        in
+        match ty with
+        | Array (element, _) when in_memory ->
+            of_variable env ~value variable (Pointer element)
+        | _ when in_memory ->
+            refuse_in env
+              "%s has no value here: it is kept in memory, since the program \
+               takes its address or since it is a structure"
+              x
+        | ty -> of_variable env ~value variable ty )
+  in
+  { env with names = List.map name visible }
+
+(** Refuses an invariant that binds too little: it leaves out the program's
+    [variables], which its loop changes, or the logical variables [logical],
+    which have no value before it. The engine would keep each at the value that
+    it has where the loop is entered, and prove claims of the later rounds that
+    are false. *)
+let refuse_unbound (env : env) ~variables ~logical =
+  let refuse_all what names =
+    if names <> [] then
+      refuse_in env
+        "%s, which the invariant does not bind: bind it and say what holds of \
+         it"
+        (what (String.concat " and " names))
+  in
+  refuse_all
+    (Fmt.str "the loop changes %s")
+    (List.map (fun { name; _ } -> name) variables);
+  refuse_all (Fmt.str "not every way to the loop gives a value to %s") logical
+
+(** An invariant, as a predicate of its own: the commands for the head of its
+    loop, and those for the jump back to it.
+
+    The parameters are the program's variables and the logical ones that the
+    annotation does not bind, and what it binds is what the predicate gives. A
+    variable inside a definition is then some value. In an assertion the engine
+    would keep it, for the loop and after it, at the value that it had at first.
+    The engine takes no notice either where the loop breaks its invariant, but
+    it does where a predicate cannot be folded. *)
+let trans_invariant (env : env) ~proc loop bindings asrt =
+  let logical, program =
+    List.partition Gillian.Utils.Names.is_lvar_name bindings
+  in
+  let bound =
+    List.map
+      (fun x ->
+        match List.find_opt (fun v -> v.name = x) loop.at_head with
+        | None -> refuse_in env "%s has no meaning at the head of the loop" x
+        | Some { in_memory = true; _ } ->
+            refuse_in env
+              "%s is kept in memory, and is not bound: the invariant states \
+               its content"
+              x
+        | Some v -> v.variable)
+      program
+  in
+  let lvars a =
+    SS.elements (Asrt.lvars a)
+    |> List.filter (fun x -> not (String.starts_with ~prefix:own_lvar x))
+  in
+  let a = trans_asrt env asrt in
+  refuse_unbound env
+    ~variables:
+      (List.filter
+         (fun v ->
+           List.mem v.variable loop.changed && not (List.mem v.variable bound))
+         loop.at_head)
+    ~logical:
+      (List.filter
+         (fun x -> not (List.mem x logical || List.mem x env.given))
+         (lvars a));
+  let a = related env @ a in
+  let given, ins = List.partition (fun x -> List.mem x logical) (lvars a) in
+  let bare x = String.sub x 1 (String.length x - 1) in
+  let param x = "i__" ^ bare x in
+  let with_params =
+    object
+      inherit [_] Visitors.endo as super
+
+      method! visit_expr () e =
+        match e with
+        | LVar x when List.mem x (given @ ins) -> PVar (param x)
+        | e -> super#visit_expr () e
+    end
+  in
+  let ins =
+    match
+      List.map (fun x -> (x, Expr.PVar x)) (SS.elements (Asrt.pvars a))
+      @ List.map (fun x -> (param x, Expr.LVar x)) ins
+    with
+    (* the engine folds one that takes nothing again and again *)
+    | [] -> [ ("i__nothing", Expr.zero_i) ]
+    | ins -> ins
+  in
+  let params =
+    List.map (fun x -> (x, None)) (List.map fst ins @ List.map param given)
+  in
+  let name = Fmt.str "i__invariant_%s_%s" proc loop.label in
+  Hashtbl.replace env.own_preds name
+    Pred.
+      {
+        pred_name = name;
+        pred_source_path = None;
+        pred_loc = None;
+        pred_internal = true;
+        pred_num_params = List.length params;
+        pred_params = params;
+        ins_number = List.length ins;
+        pred_definitions = [ (None, with_params#visit_assertion () a) ];
+        pred_facts = [];
+        pred_guard = None;
+        pred_pure = false;
+        pred_abstract = false;
+        pred_nounfold = true;
+      };
+  let args = List.map snd ins in
+  let known = List.map Option.some args in
+  let var x = Expr.LVar x in
+  (* after a round these have other values, under names of their own *)
+  let again = List.map (fun x -> own_lvar ^ "again_" ^ bare x) given in
+  ( [
+      LCmd.SL
+        (Invariant ([ pred name (args @ List.map var given) ], bound @ given));
+      SL (Unfold (name, known, None, false));
+    ],
+    [ LCmd.SL (SepAssert ([ pred name (args @ List.map var again) ], again)) ]
+  )
+
+(** The arguments of the annotation that the command [cmd] is *)
+let annotation_args (cmd : string Cmd.t) =
+  match cmd with
+  | Call ({ fun_name = Lit (String name); args; _ }, _)
+    when name = annotation_procedure -> Some args
+  | _ -> None
+
+(** [proc] with what [f] gives in the place of each of its annotations, from the
+    place of the command *)
+let replace_annotations f (proc : ('a, string) Proc.t) =
+  let command i ((annot, label, cmd) as c) =
+    if Option.is_some (annotation_args cmd) then f i annot label else [ c ]
+  in
+  let body = List.mapi command (Array.to_list proc.proc_body) in
+  { proc with proc_body = Array.of_list (List.concat body) }
+
+(** Takes the annotations out of the bodies of [prog], and answers whether there
+    was one. *)
+let drop_annotations (prog : ('a, string) Prog.t) =
+  let found = ref false in
+  let drop _ annot label =
+    found := true;
+    [ (annot, label, Cmd.Skip) ]
+  in
+  Hashtbl.filter_map_inplace
+    (fun _ proc -> Some (replace_annotations drop proc))
+    prog.procs;
+  !found
+
+(** Whether [step] gives a value to a logical variable *)
+let rec gives_names (step : LCmd.t) =
+  match step with
+  | If (_, c1, c2) -> List.exists gives_names (c1 @ c2)
+  | SL (Invariant (_, xs) | SepAssert (_, xs) | Consume (_, xs)) ->
+      List.exists Gillian.Utils.Names.is_lvar_name xs
+  | SL (Unfold (_, _, Some (_ :: _), _)) -> true
+  | _ -> false
+
+(** [proc], the procedure of [f], with GIL in the place of its annotations. In
+    [env] is what the specification shows of its logical variables. *)
+let trans_body
+    (env : env)
+    (f : Facts.func)
+    (proc : (Annot.Basic.t, string) Proc.t) =
+  let so_far = ref env in
+  let invariants = Hashtbl.create 3 in
+  let heads = ref [] in
+  let command c = Cmd.Logic c in
+  let read (_, _, cmd) =
+    let read args =
+      let a = annotation_of args in
+      let step = Reader.of_text ~place:a.place a.text in
+      let kind =
+        match step with
+        | Invariant _ -> "invariant"
+        | _ -> "annotation"
+      in
+      (a, step, Fmt.str "the %s at %s" kind a.place)
+    in
+    Option.map read (annotation_args cmd)
+  in
+  let annotations = Array.map read proc.proc_body in
+  let names =
+    let binds = function
+      | Some (_, step, place) -> List.map (fun x -> (x, place)) (binders step)
+      | None -> []
+    in
+    let head = function
+      | Some ({ loop = Some loop; _ }, CLCmd.Invariant _, _) -> Some loop.label
+      | _ -> None
+    in
+    Loops.names proc
+      ~heads:(List.filter_map head (Array.to_list annotations))
+      ~binds:(Array.map binds annotations)
+  in
+  let trans i annot label =
+    let a, read, place = Option.get annotations.(i) in
+    if proc.proc_spec = None then
+      refuse
+        "%s: the function %s has no specification, and a function with an \
+         annotation in its body needs one"
+        place f.name;
+    let given, named, again = names.(i) in
+    let env =
+      { env with given = env.given @ given; named = env.named @ named }
+    in
+    let within visible bindings asrt =
+      let logical = !so_far.logical in
+      let env = env_in_body { env with logical } f place visible in
+      if not again then ignore (check_bound env [ read ]);
+      let kept (x, _) = not (List.mem x bindings) in
+      let env = { env with logical = List.filter kept env.logical } in
+      let env = Option.fold ~none:env ~some:(learn env) asrt in
+      so_far := { !so_far with logical = env.logical };
+      env
+    in
+    let check_once steps =
+      if again && List.exists gives_names steps then
+        refuse
+          "%s: it gives values to names, and is in a loop without an \
+           invariant, which would do that in each round: give that loop one \
+           too"
+          place
+    in
+    match read with
+    | Invariant { bindings; assertion } ->
+        let loop =
+          match a.loop with
+          | Some loop -> loop
+          | None ->
+              refuse
+                "%s: no loop that is repeated follows the invariant, with only \
+                 straight code between"
+                place
+        in
+        if Hashtbl.mem invariants loop.label then
+          refuse "%s: the loop has two invariants" place;
+        let env = within loop.at_head bindings (Some assertion) in
+        let at_head, at_back =
+          trans_invariant env ~proc:f.procedure loop bindings assertion
+        in
+        check_once at_head;
+        Hashtbl.add invariants loop.label (annot, at_head);
+        heads := { Loops.label = loop.label; place; at_back } :: !heads;
+        [ (annot, label, Cmd.Skip) ]
+    | step ->
+        let bindings, asrt =
+          match step with
+          | Assert (a, _) -> (bound_by step, Some a)
+          | _ -> (bound_by step, None)
+        in
+        let env = within a.visible bindings asrt in
+        let steps = trans_step env step in
+        check_once steps;
+        (annot, label, Cmd.Skip)
+        :: List.map (fun c -> (annot, None, command c)) steps
+  in
+  let proc = replace_annotations trans proc in
+  let at_heads =
+    List.concat_map
+      (fun ((annot, label, cmd) as c) ->
+        match Option.bind label (Hashtbl.find_opt invariants) with
+        | None -> [ c ]
+        | Some (annot', invariant) ->
+            List.mapi
+              (fun i c -> (annot', (if i = 0 then label else None), command c))
+              invariant
+            @ [ (annot, None, cmd) ])
+      (Array.to_list proc.proc_body)
+  in
+  match Loops.mark !heads { proc with proc_body = Array.of_list at_heads } with
+  | proc -> proc
+  | exception Loops.Refused reason -> refuse "%s" reason
 
 (** [prog] with the annotations of the C file [path] *)
 let annotate
     ~path
     (facts : Facts.t)
     (annots : CProg.t)
-    (prog : ('a, string) Prog.t) =
+    (prog : (Annot.Basic.t, string) Prog.t) =
   let env =
     {
       facts;
       place = "";
       names = [];
-      hidden = [];
+      mentioned = Hashtbl.create 7;
       logical = [];
-      structures = Hashtbl.create 7;
+      given = [];
+      named = [];
+      own_preds = Hashtbl.create 7;
     }
   in
   let add table kind name x =
@@ -956,7 +1427,7 @@ let annotate
     annots.lemmas;
   List.iter
     (fun s ->
-      let s = trans_spec env ~axiomatic:true s in
+      let s, _ = trans_spec env ~axiomatic:true s in
       add prog.only_specs "specifications of" s.spec_name s)
     annots.only_specs;
   List.iter
@@ -964,9 +1435,22 @@ let annotate
       if f.refused && Hashtbl.mem prog.only_specs f.procedure then
         say_trusted prog f)
     facts.functions;
+  let before_body = Hashtbl.create 7 in
   List.iter
     (fun (s : CSpec.t) ->
-      let spec = trans_spec env ~axiomatic:false s in
+      let spec, logical = trans_spec env ~axiomatic:false s in
+      (* one "requires" may give a value to a name that another does not have *)
+      let of_pre (s : Spec.st) = Asrt.lvars (fst s.ss_pre) in
+      let pres = List.map of_pre spec.spec_sspecs in
+      let over join = List.fold_left join (List.hd pres) (List.tl pres) in
+      let given = SS.elements (over SS.inter) in
+      let named =
+        List.map
+          (fun x -> (x, "the specification"))
+          (SS.elements (over SS.union))
+      in
+      Hashtbl.replace before_body spec.spec_name
+        { env with logical; given; named };
       let proc = Hashtbl.find prog.procs spec.spec_name in
       if
         Option.is_some proc.proc_spec
@@ -975,7 +1459,17 @@ let annotate
       Hashtbl.replace prog.procs spec.spec_name
         { proc with proc_spec = Some spec })
     annots.specs;
-  refuse_bodies env prog;
+  List.iter
+    (fun (f : Facts.func) ->
+      let env =
+        Option.value (Hashtbl.find_opt before_body f.procedure) ~default:env
+      in
+      Option.iter
+        (fun proc ->
+          Hashtbl.replace prog.procs f.procedure (trans_body env f proc))
+        (Hashtbl.find_opt prog.procs f.procedure))
+    facts.functions;
+  refuse_literals env prog;
   List.iter
     (fun (f : Facts.func) ->
       if f.declared && not (Hashtbl.mem prog.only_specs f.procedure) then
@@ -983,7 +1477,7 @@ let annotate
           "%s is called and only declared, and has no axiomatic specification"
           f.name)
     facts.functions;
-  Hashtbl.iter (fun _ p -> add_pred p) env.structures;
+  Hashtbl.iter (fun _ p -> add_pred p) env.own_preds;
   let imports =
     List.map
       (fun (file, verify) ->

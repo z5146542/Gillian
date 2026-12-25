@@ -70,7 +70,7 @@ Some of it needs care:
 - An `ensures` does not name a parameter, whose value may have changed. A logical variable
   names the one before the call: `x == #x`.
 - `verify` follows a loop without an invariant round by round, to the last one. It does not
-  end if the `requires` sets no limit on the rounds.
+  end if neither the `requires` nor the program sets a limit on the rounds.
 - `verify` runs the bodies of `calloc` and `memset`, as every body: the instance has no
   specification of its own that it takes on trust. They write byte after byte. With an
   unknown length that loop has no last round, so a function that calls one of the two cannot
@@ -98,9 +98,96 @@ Refused, each with its reason:
 - arrays of pointers, of structures, and of unsigned integers of 4 or 8 bytes;
 - `ZEROS`, which nothing that a function does here gives, `calloc` included. An `ARRAY` can
   hold zeros;
-- a string literal and an annotation in a body: that of a function with a `spec`, or of one
-  without any that it calls;
+- a string literal: that of a function with a `spec`, or of one without any that it calls;
+- an annotation in the body of a function without a `spec`;
 - a `spec` of a function that is only declared. It needs an `axiomatic spec`.
+
+### In the body of a function
+
+A function with a `spec` may have annotations in its body, which `verify` follows. `exec`
+and `wpst` leave them out, and say so.
+
+    /*@ spec count(n) {
+      requires: (n == int(#n)) * (0 <=# #n)
+      ensures: (ret == int(#n))
+    } */
+    int count(int n)
+    {
+      int i = 0;
+      __builtin_annot("invariant: [[bind i, #i]] (i == int(#i)) * (0 <=# #i) * (#i <=# #n)");
+      while (i < n)
+        i++;
+      return i;
+    }
+
+The proof steps are `fold p(..)`, `unfold p(..)`, `unfold_all p`, `apply` with a lemma,
+`assert`, `branch (..)`, and `if (..) { .. } else { .. }` around others. In
+`assert [[bind #a]] ..` the name `#a` is given to what the state has there, and in
+`unfold p(x) [[bind #a: #b]]` to the predicate's own `#b`. A lemma has its steps after
+`proof:`.
+
+A name of the program is the value that the variable has at that place. An array is its
+address, as in C. A structure, and any variable whose address the program takes, has no
+value there, and naming it is refused.
+
+An invariant stands before its loop, with only straight code between. `verify` checks it
+there, runs one round from any state that it allows, and checks it again. `[[bind ..]]`
+lists what may be another in each round. The instance asks more of an invariant than
+Gillian-C:
+
+- **It binds every variable that the loop changes, and every logical variable that has no
+  value before the loop.** Otherwise it is refused:
+
+      int i = 0;
+      __builtin_annot("invariant: (0 == 0)"); /* refused: the loop changes i */
+      while (i < 3)
+        i++;
+      return i;
+
+  The engine takes a variable that is not bound as untouched by the loop, and does not
+  check that. Here `i` would be 0 in every round, the loop would have no end, and any
+  `ensures` would be proved.
+- **It holds again after a round.** The instance checks that by a step of its own, since the
+  engine drops the result of its check:
+
+      int i = 0;
+      __builtin_annot("invariant: [[bind i, #i]] (i == int(#i)) * (#i <=# 2)");
+      while (i < 3) /* fails: a round takes i from 2 to 3 */
+        i++;
+      return i;
+
+- **A logical variable gets a value once on each way through the function.** A step or an
+  invariant that binds a name which has one is refused, and so is a step of a lemma's proof
+  that binds a name of the hypothesis. The engine would give the new value to a variable of
+  the program too, if it knows that one by the name.
+
+That refuses some correct programs, too. What to write instead:
+
+| refused | why | instead |
+| --- | --- | --- |
+| two loops in a row, or one in another, whose invariants both bind `#i` | `it binds #i, which the invariant at program.c:4 names: bind another name` | `#j` in the second |
+| a step with `[[bind ..]]` in a loop without an invariant | `it gives values to names, and is in a loop without an invariant, which would do that in each round: give that loop one too` | an invariant for that loop |
+| an annotation in a function without a `spec` | `the function g has no specification, and a function with an annotation in its body needs one` | a `spec` for that function |
+
+The branches of an `if`, in C or in an annotation, may bind the same name.
+
+Some true claims need help, or are not proved:
+
+- With two lists in the `requires`, a test of one pointer against `NULL` may need a step
+  after it, such as `unfold list(x)`, before the `ensures` is proved.
+- A step or an `ensures` that needs the content of two folded predicates may fail. It is
+  proved with an `unfold` of each before it.
+- A loop up to an `end` pointer needs an array of at least one element. For none the
+  addresses are not known to be in order.
+- A loop with an invariant that has another one inside it cannot be left by `break` or
+  `return` once the inner one has ended. The engine stops with "Malformed loop identifiers".
+
+### What a success rests on
+
+- An `axiomatic spec`, and a lemma without `proof:`, are taken as true.
+- "Vanished" after the name of a function says that no path reached its end. The engine
+  counts that as proved, and it proves nothing.
+- A `spec` speaks of the calls that return. `malloc` always gives a block.
 
 ## Where objects lie
 

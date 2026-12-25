@@ -109,6 +109,15 @@ let annotate path facts prog =
         (Fmt.str "Refused annotation in %s: %s" path msg)
   | exception Failure msg -> Gillian_result.compilation_error msg
 
+(** The program without the annotations in its functions, for a run that starts
+    at main: the predicates that they are about are in none of its states. *)
+let leave_out_annotations prog =
+  if Gil_logic_gen.drop_annotations prog then
+    Fmt.epr
+      "The annotations in the functions are left out: they are for verify \
+       alone.@.";
+  Ok prog
+
 (** Compiles the C file [path] and parses the result. What the compiler says of
     a program that it translates goes to standard error, and what it says of one
     that it does not is the error. *)
@@ -126,7 +135,7 @@ let compile path =
   let arguments, annotate =
     if verifying then
       ([ "--all-functions"; "--facts"; facts ], annotate path facts)
-    else ([], Result.ok)
+    else ([], leave_out_annotations)
   in
   let status =
     Sys.command

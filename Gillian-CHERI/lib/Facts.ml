@@ -62,6 +62,11 @@ type parameter = {
 }
 [@@deriving of_yojson { strict = false }]
 
+(** A variable of a function that an annotation in its body can name, by its
+    name in GIL. One in memory has the type of the object there. *)
+type variable = { variable : string; ty : ty [@key "type"] }
+[@@deriving of_yojson { strict = false }]
+
 (** One that is only [declared] has no procedure, and its parameters have no
     names. One that is [refused] has a procedure that only fails. *)
 type func = {
@@ -70,6 +75,7 @@ type func = {
   refused : bool;
   declared : bool; [@default false]
   parameters : parameter list;
+  variables : variable list; [@default []]
   result : ty;
 }
 [@@deriving of_yojson { strict = false }]

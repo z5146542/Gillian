@@ -75,24 +75,42 @@ errors() {
     grep -v 'the init data names none' <<<"$1" |
       grep -qE 'not covered|Not_covered' && echo not_covered
     grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
-    grep -q 'Pure assertion failed' <<<"$1" && echo assert
-    grep -q "Couldn't assert" <<<"$1" && echo precondition
+    if grep -qE 'MATCH INVARIANT FAILURE|^(Verifying .*)?Assert failed with argument i__invariant_' <<<"$1"; then
+      echo invariant
+    elif grep -q 'Pure assertion failed' <<<"$1"; then
+      echo assert
+    fi
+    grep -qE "^[0-9]+\. Couldn't assert" <<<"$1" && echo precondition
     grep -q 'Postcondition of .* seems invalid' <<<"$1" && echo impossible_postcondition
   } | sort -u | paste -sd ' ' -
 }
 
+# The functions and lemmas in the output $1 of "verify" that have a specification with
+# the outcome $2, which stands after what the engine says of it: Success, Failure, or
+# Vanished, where no path reaches the end.
+outcome() {
+  awk -v outcome="$2" '
+    /^Verifying .*\.\.\./ { name = $0; sub(/\.\.\..*/, "", name); sub(/.* /, "", name) }
+    name != "" && $NF ~ "^" outcome "$" { print name; name = "" }
+  ' <<<"$1" | sort -u | paste -sd ' ' -
+}
+
 # What a run of "verify" on the file $1, with the output $2, left unchecked: a
-# specification whose precondition holds nowhere has no line there.
+# specification whose precondition holds nowhere has no line there, and the engine counts
+# one of which every case vanished as proved.
 unchecked() {
-  local checked left
+  local checked left vanished
   checked=$(sed -nE 's/^Verifying .*(procedure|lemma) (.*)\.\.\. .*/\2/p' <<<"$2" | sort -u)
   left=$(sed -nE 's/^(\/\*@ *)?spec ([A-Za-z0-9_]+).*/\2/p' "$1" | sort -u |
     comm -23 - <(echo "$checked") | paste -sd ' ' -)
   if [ -z "$checked" ]; then
-    echo ", with nothing checked"
+    printf %s ", with nothing checked"
   elif [ -n "$left" ]; then
-    echo ", with $left not checked"
+    printf %s ", with $left not checked"
   fi
+  vanished=$(comm -23 <(outcome "$2" Vanished | tr ' ' '\n') \
+    <(outcome "$2" '(Success|Failure)' | tr ' ' '\n') | paste -sd ' ' -)
+  [ -n "$vanished" ] && printf %s ", with $vanished vanished"
 }
 
 # Runs the program $1 of the directory $2 under the mode $3 and compares its ending
@@ -109,9 +127,8 @@ run() {
   [ "$code" != 0 ] && [ -z "$got" ] && got="exit $code"
   if [ "$mode" = verify ] && { [ "$code" = 0 ] || grep -q '^Verifying ' <<<"$out"; }; then
     got="$got$(unchecked "${!#}" "$out")"
-    if [ "$code" != 0 ] && grep -q '^Verifying .* Success' <<<"$out"; then
-      got="$got in $(sed -nE 's/^Verifying .* (.*)\.\.\. .*Failure$/\1/p' <<<"$out" |
-        sort -u | paste -sd ' ' -)"
+    if [ "$code" != 0 ] && [ -n "$(outcome "$out" Success)" ]; then
+      got="$got in $(outcome "$out" Failure)"
     fi
     if grep -q 'taken on trust' <<<"$out"; then
       got="$got, trusting $(sed -nE 's/^The specification of (.*) is taken on trust.*/\1/p' <<<"$out" |
