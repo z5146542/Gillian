@@ -823,6 +823,13 @@ let find_list_length_eqs (pfs : PFS.t) (e : Expr.t) : Cint.t list =
   in
   List.rev found_lengths
 
+(** Whether [e], equal to the list [e1], may take its place in a sublist of size
+    [size]: it shares a variable with [size], and has none of [e1]'s, since an
+    [e] that has [e1] inside it would be replaced again without end. *)
+let replaces_list_of_sub e1 size e =
+  let shares e e' = not (SS.disjoint (Expr.lvars e) (Expr.lvars e')) in
+  shares e size && not (shares e e1)
+
 let rec reduce_binop_inttonum_const
     matching
     reduce_lvars
@@ -1122,18 +1129,13 @@ and reduce_lexpr_loop
            && List.mem (Cint.of_expr e3) (find_list_length_eqs pfs e1) -> e1
     | LstSub (e1, e2, e3)
       when SS.inter (Expr.lvars e1) (Expr.lvars e3) = SS.empty
-           && List.length
-                (List.filter
-                   (fun e ->
-                     SS.inter (Expr.lvars e) (Expr.lvars e3) != SS.empty)
-                   (get_equal_expressions pfs e1))
-              > 0 ->
-        let eqs = get_equal_expressions pfs e1 in
+           && List.exists
+                (replaces_list_of_sub e1 e3)
+                (get_equal_expressions pfs e1) ->
         let e1' =
-          List.hd
-            (List.filter
-               (fun e -> SS.inter (Expr.lvars e) (Expr.lvars e3) != SS.empty)
-               eqs)
+          List.find
+            (replaces_list_of_sub e1 e3)
+            (get_equal_expressions pfs e1)
         in
         L.verbose (fun fmt ->
             fmt "Replacement LstSub: %a -> %a" Expr.pp e1 Expr.pp e1');

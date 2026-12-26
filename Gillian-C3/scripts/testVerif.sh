@@ -67,7 +67,8 @@ for c in char_field_range global_points_to float_points_to array_window \
 done
 for c in address_moved_twice_false loop_rounds_false zeros_one_more_false \
   zeros_last_byte_false zeros_null_false invariant_forgets_false \
-  invariant_pointer_false invariant_broken_false; do
+  invariant_pointer_false invariant_broken_false \
+  copy_one_less_false; do
   refused "checks/$c" checks "$c.c"
 done
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
