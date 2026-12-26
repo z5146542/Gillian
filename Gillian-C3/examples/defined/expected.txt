@@ -87,17 +87,17 @@ range_meet.c verify g f proves known
 
 # Bi-abduction: four bytes copied, so that the source's fix is an array of any
 # content, a byte read, and the bytes asserted defined, or not.
-biab_ret_nofact.c act g 4 2 7
+biab_ret_nofact.c act g 4 5 4
 biab_ret_nofact.c act STACK: CompCertNoGlobals
-biab_ret_paired.c act g 4 2 7
+biab_ret_paired.c act g 4 2 4
 biab_ret_paired.c act STACK: CompCertNoGlobals
-biab_ret_unpaired.c act g 4 2 7
+biab_ret_unpaired.c act g 4 2 4
 biab_ret_unpaired.c act STACK: CompCertNoGlobals
 biab_if_nofact.c act g 4 0 7
 biab_if_nofact.c act STACK: CompCertNoGlobals
-biab_if_paired.c act g 4 0 7
+biab_if_paired.c act g 4 0 4
 biab_if_paired.c act STACK: CompCertNoGlobals
-biab_if_unpaired.c act g 4 0 7
+biab_if_unpaired.c act g 4 0 4
 biab_if_unpaired.c act STACK: CompCertNoGlobals
 biab_need_call.c act call 4 0 2
 biab_need_call.c act need 4 2 4

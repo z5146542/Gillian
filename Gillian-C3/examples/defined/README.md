@@ -123,10 +123,12 @@ program here is checked in the Rocq.**
     (`biab_if_*`).
   - The `*_paired` and `*_unpaired` programs then assert the four bytes defined, paired and
     not paired; the `*_nofact` programs make no assertion.
-  - **The counts.** The returning programs give 2 success and 7 bug specifications, and the
-    testing ones 0 and 7, with the assertion or without it. Two of the seven bugs are the
-    read's undefined byte, which the runtime's cast reports.
+  - **The counts.** Without the assertion the returning program gives 5 success and 4 bug
+    specifications, and the testing one 0 and 7. With it they give 2 and 4, and 0 and 4.
+  - **The read's undefined byte.** On three paths the byte read is undefined. The cast to
+    `unsigned char` gives undefined, and the returning program ends with it: three of its
+    success specifications. The testing program tests it, and gives three bugs there.
   - **What the assertion does.** It assumes the fact. The paths on which the path condition
-    already holds an unread byte undefined vanish at the entry's check.
+    already holds a byte undefined, the one read among them, vanish at the entry's check.
   - **`biab_need_call`:** `need` gives 2 success and 4 bug specifications, and `call`, which
     calls it, 0 and 2. `need`'s success specifications state the fact in their postcondition.
