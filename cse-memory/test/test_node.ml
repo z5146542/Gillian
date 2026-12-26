@@ -537,8 +537,26 @@ let () =
     (values (run (N.consume Single zeros8 ~lo:(i 0) ~hi:(i 8) ~ins:[ i64 ]))
     = [ Ok [ tlong (i 0) ] ]);
   let sp = N.Single { chunk = int64; value = SV.Sptr ("$l_b", lv "#po") } in
-  (* CellsChecks.v:106 reads the eight fragment values; an array at the byte
-     chunk holds integers in [0, 255], so it is not read over a pointer *)
+  (* CellsChecks.v:106 reads the eight fragment values, as an array of the
+     class {{ "ptr" }} does here; one with no class holds integers in [0, 255],
+     so it is not read over a pointer *)
+  check "frags_of_ptr (CellsChecks.v:106): the eight fragments"
+    (values
+       (run
+          (N.consume Array sp ~lo:(i 0) ~hi:(i 8)
+             ~ins:[ i 8; Expr.string "int8unsigned"; N.fragment_class_expr ]))
+    = [
+        Ok
+          [
+            Expr.EList
+              (List.init 8 (fun k ->
+                   Expr.EList
+                     [
+                       Expr.loc_from_loc_name "$l_b";
+                       Expr.Infix.((lv "#po" * i 8) + i k);
+                     ]));
+          ];
+      ]);
   check "frags_of_ptr (CellsChecks.v:106): no byte array over a pointer"
     (match
        values
@@ -767,8 +785,17 @@ let () =
                        defined = false;
                      };
                });
-      (* the fragments are no resource, so the leaf exported is the same cut of
-         an integer's bytes *)
+      check "the merged leaf's assertions: the fragments' class, then an array"
+        (match N.assertions right ~lo:(i 3) ~hi:(i 16) with
+        | [
+         (_, Sigs.Array, [ c1; _; cls ], _); (_, Sigs.Array, [ c2; ch2 ], _);
+        ] ->
+            c1 = i 5
+            && N.is_fragment_class cls
+            && c2 = i 1
+            && ch2 = A.chunk_expr int64
+        | _ -> false);
+      (* the same cut of an integer's bytes *)
       let a' =
         N.Array
           {
@@ -856,7 +883,19 @@ let () =
          ranged = true;
          defined = false;
        })
-    (i 0) (i 3)
+    (i 0) (i 3);
+  roundtrip "a run of a pointer's fragments"
+    (N.Array
+       {
+         chunk = int8u;
+         values =
+           Expr.EList
+             (List.init 3 (fun k ->
+                  Expr.EList [ loc; Expr.Infix.((lv "#po" * i 8) + i k) ]));
+         ranged = false;
+         defined = false;
+       })
+    (i 3) (i 6)
 
 (* floats: the port's own single, the value at its chunk and undefined at
    any other, as Gillian-C's *)

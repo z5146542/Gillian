@@ -2,14 +2,15 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds twenty-six
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds forty-four
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
 
 runs all of them. It fails if a run fails, or if a run obtains no symbolic test, which is how a
-specification with a false precondition passes vacuously. Two programs state a false
-specification, and the script fails if one is proved.
+specification with a false precondition passes vacuously. Sixteen programs state a false
+specification, and the script fails if one is proved. Four more state a specification that
+this instance refuses by name, and the script checks the message.
 
 ## How the logic differs from Gillian-C's
 
@@ -30,6 +31,23 @@ specification, and the script fails if one is proved.
   or `int` is undefined or an integer in the range of its chunk: `[0, 2^8)`, `[0, 2^16)`,
   `[-2^31, 2^31)`. An element of an `ARRAY` of `long` may also be a pointer, which is stored
   at the same chunk.
+- **An `ARRAY` of `char` may state a pointer's bytes instead.** Byte `i` of the pointer
+  `[ #l, #o ]` is its fragment `[ #l, #o * 8 + i ]`. An array whose list is written out, every
+  element such a pair, is an array of fragments: `ARRAY(p, char, 4, [ [ #l, #o * 8 ], .. ])` is
+  the first half of a stored pointer. The eight fragments in order are the pointer, and one of
+  them read as a `char` is undefined, as in CompCert.
+  - The front end marks the array for the memory, with the class `{{ "ptr" }}` beside the
+    `{{ "int" }}` of `ints_in`. At a call the memory answers before it sees the list, so the
+    mark is what tells it that fragments are asked for.
+  - Anywhere else an `ARRAY` of `char`, `int16` or `int` holds integers, and a pointer or a
+    fragment in one is refused by name. That covers a list that mixes fragments and integers, a
+    list given through a variable (`#q == [ .. ]` beside `ARRAY(p, char, 8, #q)`), and a
+    callee's `ARRAY(p, char, 8, #q)` where the caller holds a pointer's bytes.
+  - A list that a predicate still folded hides, beside an array outside it, is not seen when
+    the array is stated. The array is then one of integers. Where a byte of it is read after
+    the predicate is unfolded, the run stops with a type error. Where it is read before, the
+    path is dropped: the run says `Vanished`, and proves whatever is claimed. Write such a
+    list in the array itself.
 - **A pointer is valid where the specification owns its byte.** C's test of a pointer against
   `NULL`, and its comparisons of pointers, ask whether a pointer is valid. The memory answers
   from the block's bound where the specification owns it (`MALLOCED`, `-m>`). Elsewhere it
@@ -139,3 +157,17 @@ byte-order conversions defined as the identity.
 | `checks/copy_one_less_false.c` | a `memcpy` of one byte less than the block, stated to copy it all: refused at its postcondition |
 | `checks/loop_copy.c` | a loop that copies a block of a size that is not known, and may hold undefined bytes: the match of its postcondition unfolds more than one predicate of the invariant |
 | `checks/loop_copy_false.c` | the same loop, storing another value: refused at the invariant |
+| `checks/fragments_load.c` | a pointer's eight bytes, stated one by one and loaded together, are the pointer |
+| `checks/fragments_and_pointer.c` | the same eight bytes stated as fragments and as a pointer: each states what the other does |
+| `checks/fragments_half.c` | a callee is given each half of a stored pointer's bytes in turn and gives it back: the pointer is whole again |
+| `checks/fragments_overwritten.c` | a store over one byte of a pointer leaves the other seven as they were |
+| `checks/fragments_call_false.c` | a caller that passes one byte of a pointer on, stated to return another value: refused at its postcondition |
+| `checks/fragments_half_false.c` | `fragments_half.c` with the first half, stated to find another value through the pointer: refused at its postcondition |
+| `checks/fragments_swapped_false.c` | the eight bytes with two the other way round, stated to be the pointer: refused at its postcondition |
+| `checks/fragments_overwritten_false.c` | the store over one byte, stated to leave the pointer: refused at its postcondition |
+| `checks/fragments_wrong_byte_false.c` | a callee that asks for byte 6 of a pointer where byte 7 is: refused at the call |
+| `checks/fragments_mixed.c` | an array of a fragment and an integer: refused by name |
+| `checks/fragments_variable.c` | a pointer's bytes in a list that a variable names: refused by name |
+| `checks/fragments_predicate.c` | the same in a predicate, unfolded in the body: refused by name there |
+| `checks/fragments_unknown_list.c` | a callee that asks for eight bytes, and is given a pointer's: refused by name at the call |
+| `checks/fragments_unknown_list_false.c` | the same, where the caller's claim is false and would be proved if the callee were given the bytes: refused by name at the call |

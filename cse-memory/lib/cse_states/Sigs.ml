@@ -21,7 +21,10 @@ type decline = string [@@deriving show, yojson]
     passes separately:
 
     - [Single]: ins [[chunk]], outs [[value]];
-    - [Array]: ins [[count; chunk]], outs [[values]], a GIL list;
+    - [Array]: ins [[count; chunk]], or [[count; chunk; class]] where every
+      element is in one class, outs [[values]], a GIL list. The classes are
+      [{{ "int" }}], an integer in the chunk's range, and [{{ "ptr" }}], a
+      fragment of a pointer;
     - [Hole]: ins [[hi]], no outs: undefined memory up to [hi];
     - [Zeros]: ins [[hi]], no outs.
 

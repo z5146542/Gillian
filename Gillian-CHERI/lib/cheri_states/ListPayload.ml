@@ -71,6 +71,10 @@ let cut c i = CapValue.fragment (Expr.int i) c
 let frag_value f = f
 let frag_of_value v = v
 
+(** No specification writes a capability's fragments out ([CheriNode.produce]).
+*)
+let written_fragment _ = None
+
 (** [srun] *)
 let join fs =
   let c = CapValue.fragment_cap (List.hd fs) in

@@ -793,7 +793,8 @@ module Make_unsealed (N : Sigs.NODE) = struct
         let* () = Delayed.assume_types [ (n, Type.IntType) ] in
         produce_bound t n
     | Node_pred p, lo :: rest -> (
-        (* An array with a class list ([Node.is_defined_class]) has a third in. *)
+        (* An array with a class list ([Node.defined_class_expr]) has a third
+           in. *)
         let n_ins =
           match p with
           | Sigs.Array when List.length rest = 4 -> 3

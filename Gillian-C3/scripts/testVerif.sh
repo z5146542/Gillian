@@ -7,6 +7,7 @@
 # a specification whose precondition is false passes vacuously, with "Obtained 0
 # symbolic tests". The run of a false specification (refused below) must end
 # with its postcondition not satisfied, or with a loop that breaks its invariant.
+# A run that stops elsewhere (stopped below) must end with the message it names.
 #
 # usage: Gillian-C3/scripts/testVerif.sh
 #        GILLIAN_C3=<command> overrides "dune exec -- gillian-c3".
@@ -55,6 +56,24 @@ refused() {
   fi
 }
 
+# A specification that verify stops at, with the message given.
+stopped() {
+  local label=$1 dir=$2 message=$3
+  shift 3
+  local out rc
+  out=$(cd "$WORK/$dir" && $CMD verify "$@" -l disabled 2>&1)
+  rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "FAIL $label (exit $rc, expected 1)"
+    status=1
+  elif ! grep -qF "$message" <<<"$out"; then
+    echo "FAIL $label (not stopped with: $message)"
+    status=1
+  else
+    echo "ok   $label (stopped)"
+  fi
+}
+
 for p in sll dll priQ sort vector array batch; do
   run "$p" . "$p.c"
 done
@@ -63,15 +82,27 @@ for c in char_field_range global_points_to float_points_to array_window \
   one_past_end empty_window_ptr null_test null_test_malloced byte_is_a_byte \
   first_byte store_300_is_44 global_address branch_outs address_moved_twice \
   loop_rounds zeros_any_size invariant copy_undefined \
-  loop_copy; do
+  loop_copy fragments_load fragments_and_pointer fragments_half \
+  fragments_overwritten; do
   run "checks/$c" checks "$c.c"
 done
 for c in address_moved_twice_false loop_rounds_false zeros_one_more_false \
   zeros_last_byte_false zeros_null_false invariant_forgets_false \
   invariant_pointer_false invariant_broken_false \
-  copy_one_less_false loop_copy_false; do
+  copy_one_less_false loop_copy_false fragments_call_false \
+  fragments_half_false fragments_swapped_false fragments_overwritten_false; do
   refused "checks/$c" checks "$c.c"
 done
+for c in fragments_mixed fragments_variable fragments_predicate; do
+  stopped "checks/$c" checks \
+    "an array of integers is given a pointer, or a fragment of one" "$c.c"
+done
+for c in fragments_unknown_list fragments_unknown_list_false; do
+  stopped "checks/$c" checks \
+    "an array of integers is asked of memory that holds a pointer" "$c.c"
+done
+stopped "checks/fragments_wrong_byte_false" checks "Couldn't assert" \
+  fragments_wrong_byte_false.c
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
 
 exit $status

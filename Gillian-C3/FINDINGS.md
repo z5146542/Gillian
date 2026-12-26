@@ -845,8 +845,9 @@ Gillian-C also learns `[0, 255]` of each element of a `char` array it produces o
 (`SVArr.learn_chunk`, `lib/MonadicSVal.ml:373`; `lib/SHeapTree.ml:483`, `:891`). What the
 lemma's `#something` is over the pointers' cells was not traced.
 
-In this instance a `char` array does not describe a pointer's bytes, so the lemma is false and
-its proof fails. Only the proof of one other lemma applies it, and no procedure does
+In this instance a `char` array describes a pointer's bytes only where its list is written out as
+the pointer's fragments (`examples/verification/README.md`), so the lemma is false and its proof
+fails. Only the proof of one other lemma applies it, and no procedure does
 (`examples/amazon/PORT.md`).
 
 ### 2.16 Its concrete memory runs no program with a global

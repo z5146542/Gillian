@@ -692,6 +692,21 @@ let paired_ints_in conjs =
       | _ -> None)
     conjs
 
+(** Whether the content of an [ARRAY] of [char] is written out as fragments of
+    pointers, every element a pair of a location and an integer. Such an array
+    is the array of the class [{{ "ptr" }}] ([Constr.Others.array_ptr_frags]). A
+    C value written as an element, [int(5)], is a pair too, of its type's name
+    and a number. *)
+let lists_fragments (chunk : Chunk.t) (content : Expr.t) =
+  let is_pair : Expr.t -> bool = function
+    | EList [ Lit (String _); _ ] -> false
+    | EList [ _; _ ] -> true
+    | _ -> false
+  in
+  match (chunk, content) with
+  | Mint8unsigned, EList (_ :: _ as elems) -> List.for_all is_pair elems
+  | _ -> false
+
 let rec trans_asrt ~fname ~ann asrt =
   let conjs = star_conjuncts asrt in
   let paired = paired_ints_in conjs in
@@ -734,7 +749,9 @@ and trans_atom ~fname ~ann ~paired asrt =
         window_placement ~ptr ~align:(Z.of_int elt) ~size:(size * Expr.int elt)
       in
       let array_ptr =
-        if defined then Constr.Others.array_ptr_def else Constr.Others.array_ptr
+        if defined then Constr.Others.array_ptr_def
+        else if lists_fragments chunk content then Constr.Others.array_ptr_frags
+        else Constr.Others.array_ptr
       in
       a1 @ a2 @ a3
       @ [ array_ptr ~ptr ~chunk ~size ~content ]

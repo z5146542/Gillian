@@ -67,6 +67,12 @@ module type PAYLOAD = sig
 
   val frag_of_value : Expr.t -> frag
 
+  (** The facts that make an element a specification writes out at the byte
+      chunk a fragment's value; [None] where it does not have the form of one,
+      and for every element where no specification writes this payload's
+      fragments out. *)
+  val written_fragment : Expr.t -> Expr.t list option
+
   (** The whole one that the fragments, not none, are in order ([srun]), and the
       conditions under which they are, those that hold visibly left out. *)
   val join : frag list -> Expr.t * Expr.t list
@@ -134,6 +140,23 @@ module Pointer = struct
     | _ ->
         let r = A.fmod o z8 in
         (EList [ l; BinOp (Expr.Infix.(o - r), IDiv, Expr.int_z z8) ], r)
+
+  (** A pair of a location and an integer: at any integer it is some pointer's
+      fragment ([frag_of_value]). *)
+  let written_fragment : Expr.t -> Expr.t list option =
+    let typed ty : Expr.t -> Expr.t list option = function
+      | Lit l when Type.equal (Literal.type_of l) ty -> Some []
+      | ALoc _ when Type.equal ObjectType ty -> Some []
+      | Lit _ | ALoc _ | EList _ | ESet _ -> None
+      | e -> Some [ Expr.Infix.(Expr.typeof e == Expr.type_ ty) ]
+    in
+    function
+    | Lit (LList [ Loc _; Int _ ]) -> Some []
+    | EList [ l; o ] -> (
+        match (typed ObjectType l, typed IntType o) with
+        | Some a, Some b -> Some (a @ b)
+        | _ -> None)
+    | _ -> None
 
   let sval_of_raw (e : Expr.t) : SVal.t =
     match ptr_parts e with

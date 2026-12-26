@@ -76,16 +76,17 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             whose length is the range's width over the chunk's. At the pointer
             chunk an element may be a pointer, at the byte chunk a fragment
             value ([PAYLOAD.frag_value]), and any element may be undefined.
-            [ranged]: the run is a specification's array at an integer chunk, or
-            a part of one, and every element is undefined or an integer in the
-            chunk's range ([ranged_chunk]); a read tests the undefined case of
-            the element it reads and, on the other side, learns its type and
-            range, testing no other kind. [defined]: the run is a
-            specification's array whose list is stated to be in the one class
-            [{{ "int" }}] ([defined_class_expr]), or a part of one: no element
-            is undefined. It implies [ranged]. A read tests no undefined case,
-            and a consume at a literal width learns each element's type and
-            range *)
+            [ranged]: the run is a specification's array of integers, one at an
+            integer chunk and not in the class [{{ "ptr" }}]
+            ([fragment_class_expr]), or a part of one, and every element is
+            undefined or an integer in the chunk's range ([ranged_chunk]); a
+            read tests the undefined case of the element it reads and, on the
+            other side, learns its type and range, testing no other kind.
+            [defined]: the run is a specification's array whose list is stated
+            to be in the class [{{ "int" }}] ([defined_class_expr]), or a part
+            of one: no element is undefined. It implies [ranged]. A read tests
+            no undefined case, and a consume at a literal width learns each
+            element's type and range *)
     | Merged of { left : t; lwidth : Expr.t; right : t }
         (** two adjacent pieces no single form holds, the left [lwidth] bytes
             wide ([Compact_Node.SMergedZ] and the slices [arr_slice] cuts):
@@ -272,13 +273,14 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   (** The chunks at which the elements of a specification's array are integers
       in the chunk's range: every chunk but the pointer chunk, whose elements
-      may be pointers, and the float chunks. At the byte chunk this leaves out
-      pointer fragments, which CSE keeps there as a second kind of element. The
-      rule is CSE's ([Int_Single.elem_srel] at a chunk of its [Range_Config]).
-      CSE publishes the range of a list of symbolic count as one fact
-      ([Int_Single.kind_pc], [Op1AllIn]), where the port learns each element's
-      range when it reads it ([byte_range_facts]). Gillian-C learns [[0, 255]]
-      of the byte chunk's elements alone ([SVArray.learn_chunk]). *)
+      may be pointers, and the float chunks. At the byte chunk CSE keeps pointer
+      fragments as a second kind of element, in any array there; here an array
+      whose elements are fragments says so by its class ([fragment_class_expr]).
+      The rule is CSE's ([Int_Single.elem_srel] at a chunk of its
+      [Range_Config]). CSE publishes the range of a list of symbolic count as
+      one fact ([Int_Single.kind_pc], [Op1AllIn]), where the port learns each
+      element's range when it reads it ([byte_range_facts]). Gillian-C learns
+      [[0, 255]] of the byte chunk's elements alone ([SVArray.learn_chunk]). *)
   let ranged_chunk ch = not (is_pointer_chunk ch || A.is_float_chunk ch)
 
   (** The least and the greatest integer a [ranged_chunk] holds: the range an
@@ -292,16 +294,58 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       chunk's range. *)
   let ranged_facts ch e = [ is_int e; A.in_range ch e ]
 
-  (** The class list of an array resource, its third in: the classes every
-      element of its list is in. The port records one, [{{ "int" }}], every
-      element an integer in the chunk's range and none undefined ([defined]); an
-      element of an array with no class list may be undefined. *)
+  (** The class list of an array resource, its third in: the class every element
+      of its list is in. [{{ "int" }}]: every element is an integer in the
+      chunk's range and none is undefined ([defined]). [{{ "ptr" }}]: the array
+      is at the byte chunk and every element is a fragment of a pointer. An
+      array with no class list holds integers, any of them possibly undefined.
+
+      A consume answers from the ins alone, and what it answers is compared with
+      the specification's list afterwards. So the class, and not the list, is
+      what says at a call that fragments are asked for. *)
   let defined_class_expr = Expr.EList [ Expr.string "int" ]
 
-  let is_defined_class (e : Expr.t) =
+  let fragment_class_expr = Expr.EList [ Expr.string "ptr" ]
+
+  let is_class name (e : Expr.t) =
     match e with
-    | EList [ Lit (String "int") ] | Lit (LList [ String "int" ]) -> true
+    | EList [ Lit (String s) ] | Lit (LList [ String s ]) -> String.equal s name
     | _ -> false
+
+  let is_defined_class = is_class "int"
+  let is_fragment_class = is_class "ptr"
+
+  (** The elements of a list that is written out. *)
+  let written_elems : Expr.t -> Expr.t list option = function
+    | EList l -> Some l
+    | Lit (LList l) -> Some (List.map (fun v -> Expr.Lit v) l)
+    | _ -> None
+
+  (** The facts that make every element of [xs] a fragment's value; [None] where
+      [xs] is not written out, is empty, or has an element of another form. *)
+  let written_fragments (xs : Expr.t) : Expr.t list option =
+    match written_elems xs with
+    | None | Some [] -> None
+    | Some es ->
+        List.fold_right
+          (fun e acc ->
+            match (P.written_fragment e, acc) with
+            | Some facts, Some rest -> Some (facts @ rest)
+            | _ -> None)
+          es (Some [])
+
+  let is_written_fragment e = Option.is_some (P.written_fragment e)
+
+  (** Whether an element that the list [xs] shows passes [test]: one of a list
+      that is written out, or of such a list in a join, a repeat or a sublist.
+  *)
+  let rec shows_element test (xs : Expr.t) =
+    match (written_elems xs, xs) with
+    | Some es, _ -> List.exists test es
+    | None, NOp (LstCat, parts) -> List.exists (shows_element test) parts
+    | None, BinOp (x, LstRepeat, _) -> test x
+    | None, LstSub (l, _, _) -> shows_element test l
+    | None, _ -> false
 
   (** The kind of the element [e] of a run at [ch]. In a [ranged] run it is
       undefined or an integer, the integer's type and range learned, with no
@@ -343,6 +387,10 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       [Ptr_Single.cell]): an integer byte, a fragment of a pointer, or an
       undefined byte. *)
   type cell = Byte of Expr.t | Frag of P.frag | UCell
+
+  let is_fragment_cell = function
+    | Frag _ -> true
+    | Byte _ | UCell -> false
 
   let rec take n = function
     | x :: r when n > 0 -> x :: take (n - 1) r
@@ -1173,6 +1221,52 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     Fmt.failwith "CSE Node: %s with ins %a and outs %a does not have its shape"
       name (Fmt.Dump.list Expr.pp) ins (Fmt.Dump.list Expr.pp) outs
 
+  (** The run of an array of [count] elements [xs] at [ch] in the class
+      [{{ "ptr" }}], and its width: the byte array a cut of a stored pointer
+      leaves ([bytes_node]). It is false where [count] is not the list's length.
+      A list that is not written out raises, and so does an element that is no
+      pair of a location and an integer: nothing here would say which pointer
+      the fragments are of. *)
+  let fragment_array ch (xs : Expr.t) (count : Expr.t) : (t * Expr.t) Delayed.t
+      =
+    match (written_elems xs, written_fragments xs) with
+    | Some es, Some learned when Chunk.equal ch A.byte_chunk -> (
+        let length = List.length es in
+        let run =
+          (arr_node ~ranged:false ch xs (Expr.int length), Expr.int length)
+        in
+        match A.lit_int_opt count with
+        | Some k when k <> length -> Delayed.vanish ()
+        | Some _ -> Delayed.return ~learned run
+        | None ->
+            Delayed.return
+              ~learned:(Expr.Infix.(count == Expr.int length) :: learned)
+              run)
+    | _ ->
+        failwith
+          "Node.produce: an array of a pointer's fragments, the class {{ \
+           \"ptr\" }}, is bytes in a list that is written out, each element a \
+           pair of a location and an integer"
+
+  (** Whether an array of integers is given a pointer, or a fragment of one, as
+      an element ([PAYLOAD.written_fragment]). Its list, or an element, may be a
+      variable that the path condition states equal to one written out. The
+      array would be false; it is refused by name instead, since CSE's array at
+      the byte chunk holds fragments, and a path that vanishes proves whatever
+      is claimed of it. *)
+  let given_fragment (xs : Expr.t) : bool Delayed.t =
+    Delayed.of_resolver (fun ~curr_pc ->
+        let forms : Expr.t -> Expr.t list = function
+          | LVar _ as x ->
+              (* with the facts learned on the way, as an unfolded predicate's *)
+              let pfs = FOSolver.build_full_pfs curr_pc in
+              x :: Engine.Reduction.get_equal_expressions pfs x
+          | e -> [ e ]
+        in
+        let is_fragment e = List.exists is_written_fragment (forms e) in
+        Delayed.resolve ~curr_pc
+          (Delayed.return (List.exists (shows_element is_fragment) (forms xs))))
+
   let produce
       (pred : Sigs.node_pred)
       ~lo
@@ -1186,6 +1280,13 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             let hi = lo + Expr.int (A.size ch) in
             Delayed.map (store_node ch v) (fun n -> (n, hi))
         | None -> ill_shaped pred ~ins ~outs)
+    | Array, [ count; c; cls ], [ xs ] when is_fragment_class cls -> (
+        match chunk_of_ins_expr c with
+        | Some ch ->
+            Delayed.map (fragment_array ch xs count) (fun (n, w) -> (n, lo + w))
+        | None -> ill_shaped pred ~ins ~outs)
+    | Array, [ _; _; cls ], _ when Stdlib.not (is_defined_class cls) ->
+        ill_shaped pred ~ins ~outs
     | Array, ([ count; c ] | [ count; c; _ ]), [ xs ] -> (
         let defined =
           match ins with
@@ -1196,12 +1297,22 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         | Some ch when Stdlib.(defined && not (ranged_chunk ch)) ->
             ill_shaped pred ~ins ~outs
         | Some ch -> (
-            let hi = lo + (Expr.int (A.size ch) * count) in
-            match array_facts ~defined ch xs count with
-            | Some learned ->
-                Delayed.return ~learned
-                  (arr_node ~defined ~ranged:(ranged_chunk ch) ch xs count, hi)
-            | None -> Delayed.vanish ())
+            let* refused =
+              if ranged_chunk ch then given_fragment xs
+              else Delayed.return false
+            in
+            if refused then
+              failwith
+                "Node.produce: an array of integers is given a pointer, or a \
+                 fragment of one, as an element; an array of fragments is \
+                 written out whole, every element a fragment"
+            else
+              let hi = lo + (Expr.int (A.size ch) * count) in
+              match array_facts ~defined ch xs count with
+              | Some learned ->
+                  Delayed.return ~learned
+                    (arr_node ~defined ~ranged:(ranged_chunk ch) ch xs count, hi)
+              | None -> Delayed.vanish ())
         | None -> ill_shaped pred ~ins ~outs)
     | Hole, [ hi ], [] -> Delayed.return ~learned:[ lo < hi ] (Undef, hi)
     | Zeros, [ hi ], [] -> Delayed.return ~learned:[ lo < hi ] (Zeros, hi)
@@ -1363,9 +1474,9 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       ([Compact_Node.scells_array_c]): at the byte chunk each cell's byte; at a
       wider chunk each [size ch] cells decoded; [undefined] for an undefined
       cell, or a group of undefined cells; [None] where a group is partly
-      undefined, or, at the byte chunk, a cell is a pointer fragment, which a
-      specification's array there does not hold ([ranged_chunk]; CSE's
-      [scells_array_c] reads it as its fragment value). *)
+      undefined, or, at the byte chunk, a cell is a pointer fragment, which an
+      array of integers does not hold (CSE's [scells_array_c] reads it as its
+      fragment value; here [consume_fragments] does). *)
   let elements_of_cells (cs : cell list) (ch : Chunk.t) :
       Expr.t list option Delayed.t =
     if Chunk.equal ch A.byte_chunk then
@@ -1411,7 +1522,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       their values at any width: at a symbolic one as a repeat of the value
       ([array_vals]), at a literal one through their cells. At a [ranged_chunk]
       the answer holds undefined values and integers in the chunk's range, and
-      over a pointer fragment the read declines. *)
+      over a pointer or a fragment of one the read declines and says so. *)
   let consume_array (t : t) ~(w : Expr.t) (ch : Chunk.t) :
       (Expr.t list, decline) DR.t =
     let through_cells () =
@@ -1436,6 +1547,10 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             let* els = elements_of_cells cs ch in
             match els with
             | Some l -> ok [ Expr.EList l ]
+            | None when ranged_chunk ch && List.exists is_fragment_cell cs ->
+                decline
+                  "Node.consume: an array of integers is asked of memory that \
+                   holds a pointer, or a fragment of one"
             | None ->
                 decline
                   "Node.consume: array over cells that decode to undefined \
@@ -1454,6 +1569,44 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         match v with
         | Some xs -> ok [ xs ]
         | None -> through_cells ())
+
+  (** The array of the class [{{ "ptr" }}] read off a node [w] bytes wide: the
+      values of the fragments its bytes are, in the form a produce of the class
+      takes. A run of fragments answers its own list; any other node is read
+      through its cells, at a literal width, every one of which has to be a
+      fragment ([scells_array_c]). *)
+  let consume_fragments (t : t) ~(w : Expr.t) (ch : Chunk.t) :
+      (Expr.t list, decline) DR.t =
+    let answer xs =
+      if Option.is_some (written_fragments xs) then ok [ xs ]
+      else
+        decline
+          "Node.consume: an array of a pointer's fragments is asked of memory \
+           that holds something else"
+    in
+    match t with
+    | _ when not (Chunk.equal ch A.byte_chunk) ->
+        decline
+          "Node.consume: an array of a pointer's fragments is one of bytes"
+    | Array { chunk; values; ranged = false; _ }
+      when Chunk.equal chunk ch && Option.is_some (written_elems values) ->
+        answer values
+    | _ -> (
+        match A.lit_int_opt w with
+        | None ->
+            decline
+              "Node.consume: an array of a pointer's fragments read through \
+               cells at a symbolic width"
+        | Some n ->
+            let** cs = cells t ~w n in
+            answer
+              (Expr.EList
+                 (List.map
+                    (function
+                      | Frag f -> P.frag_value f
+                      | Byte b -> b
+                      | UCell -> Expr.Lit Undefined)
+                    cs)))
 
   (** [consume_array], and, over a node that holds a [defined] run and visibly
       holds no undefined value ([node_defined]), at a [ranged_chunk] and a
@@ -1576,8 +1729,14 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         match chunk_of_ins_expr c with
         | Some ch -> consume_array_defined t ~w ch
         | None -> decline "Node.consume: array with no chunk name")
+    | Array, [ _; c; cls ] when is_fragment_class cls -> (
+        match chunk_of_ins_expr c with
+        | Some ch -> consume_fragments t ~w ch
+        | None -> decline "Node.consume: array with no chunk name")
     | Array, [ _; _; _ ] ->
-        decline "Node.consume: an array whose class list is not {{ \"int\" }}"
+        decline
+          "Node.consume: an array whose class list is neither {{ \"int\" }} \
+           nor {{ \"ptr\" }}"
     | _ -> decline "Node.consume: ill-formed ins"
 
   (* ------------------------------------------------------------------ *)
@@ -1586,19 +1745,12 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   let gil_of_sval_undelayed v = fst (SVal.to_gil_expr_undelayed v)
 
-  (** Whether the list [xs] visibly holds a pointer value (at the byte chunk, a
-      fragment's): a literal one, in a literal list or in a join, repeat or
-      sublist of such lists. A run cut out of a stored pointer holds its
-      fragments as literals ([bytes_node]). *)
-  let rec list_holds_fragment (xs : Expr.t) =
-    let is_ptr e = syntactic_kind e = Some KPtr in
-    match xs with
-    | EList l -> List.exists is_ptr l
-    | Lit (LList l) -> List.exists (fun v -> is_ptr (Expr.Lit v)) l
-    | NOp (LstCat, parts) -> List.exists list_holds_fragment parts
-    | BinOp (x, LstRepeat, _) -> is_ptr x
-    | LstSub (l, _, _) -> list_holds_fragment l
-    | _ -> false
+  (** Whether the list [xs] visibly holds a fragment's value, or a pointer. A
+      run cut out of a stored pointer holds its fragments as literals
+      ([bytes_node]). *)
+  let holds_fragment =
+    shows_element (fun e ->
+        syntactic_kind e = Some KPtr || is_written_fragment e)
 
   (** The resources a leaf over [\[lo, hi)] is, each with where it starts: a
       zeros node is [zeros], an undefined one [undef], a single a [single] at
@@ -1606,10 +1758,11 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       A summary with no cells is no leaf and has none. A slice has none either:
       no one resource holds part of a value of unknown kind, and CSE does not
       export a slice ([BiAbductionInstance.leaf_res]). A [ranged] run is
-      exported as an [array], which a produce makes [ranged] again. A run at a
-      [ranged_chunk] holding a pointer value, which at the byte chunk is a
-      fragment, has none: an [array] there is a specification's, whose elements
-      are integers, so a produce of it would be false. *)
+      exported as an [array], which a produce makes [ranged] again. A run of
+      pointer fragments, as a cut of a stored pointer leaves, is the [array] of
+      the class [{{ "ptr" }}]. A run that holds fragments beside other bytes, or
+      a part of a run of them, has none: no class says it, and an [array] with
+      no class is of integers. *)
   let rec assertions (t : t) ~lo ~hi :
       (Expr.t * Sigs.node_pred * Expr.t list * Expr.t list) list =
     match t with
@@ -1620,14 +1773,19 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
           (lo, Single, [ A.chunk_expr chunk ], [ gil_of_sval_undelayed value ]);
         ]
     | Array { chunk; values; ranged; defined } ->
-        if (not ranged) && ranged_chunk chunk && list_holds_fragment values then
-          failwith
-            "Node.assertions: a run of bytes holding a pointer fragment is not \
-             exported"
-        else
-          let count = count_of Expr.Infix.(hi - lo) (A.size chunk) in
-          let cls = if defined then [ defined_class_expr ] else [] in
-          [ (lo, Array, [ count; A.chunk_expr chunk ] @ cls, [ values ]) ]
+        let cls =
+          if defined then [ defined_class_expr ]
+          else if ranged || not (ranged_chunk chunk && holds_fragment values)
+          then []
+          else if Option.is_some (written_fragments values) then
+            [ fragment_class_expr ]
+          else
+            failwith
+              "Node.assertions: a run of bytes that holds pointer fragments \
+               beside other bytes is not exported"
+        in
+        let count = count_of Expr.Infix.(hi - lo) (A.size chunk) in
+        [ (lo, Array, [ count; A.chunk_expr chunk ] @ cls, [ values ]) ]
     | Merged { left; lwidth; right } ->
         let mid = Expr.Infix.(lo + lwidth) in
         assertions left ~lo ~hi:mid @ assertions right ~lo:mid ~hi

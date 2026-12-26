@@ -2,7 +2,8 @@
    integers in the chunk's range, and integers in range alone where it is in
    the class {{ "int" }}: the answers of the node layer, and of the block tree
    over it, for such an array produced, read, stored into, consumed, cut,
-   merged and exported, and for the values a program stores. Every branch is resolved with
+   merged and exported, and for the values a program stores; and, for an array
+   of the class {{ "ptr" }}, a pointer's fragments. Every branch is resolved with
    the solver and taken back as the engine takes it ([Pc.to_gpc]). With [-show]
    the answers are printed instead of checked. *)
 
@@ -139,6 +140,7 @@ let cons_array ?(cls = []) ~ofs ~count ch s =
   B.consume (B.Node_pred Array) s ([ ofs; count; A.chunk_expr ch ] @ cls)
 
 let int_class = [ N.defined_class_expr ]
+let ptr_class = [ N.fragment_class_expr ]
 
 (* the one value the last step of a chain answered *)
 let last d =
@@ -415,15 +417,18 @@ let () =
 (* produce over literals, and the export *)
 let () =
   let branches xs =
-    count
-      (run
-         (N.produce Array ~lo:(i 0)
-            ~ins:[ i 1; A.chunk_expr int8u ]
-            ~outs:[ xs ]))
+    match
+      run
+        (N.produce Array ~lo:(i 0)
+           ~ins:[ i 1; A.chunk_expr int8u ]
+           ~outs:[ xs ])
+    with
+    | bs -> count bs
+    | exception Failure _ -> "raises"
   in
   check "a char array produced holding 300: branches" "0"
     (branches (Expr.EList [ i 300 ]));
-  check "a char array produced holding a fragment value: branches" "0"
+  check "a char array produced holding a fragment value: branches" "raises"
     (branches (Expr.EList [ Expr.EList [ Expr.Lit (Loc "$l_b"); i 24 ] ]));
   check "a char array produced holding 7: branches" "1"
     (branches (Expr.EList [ i 7 ]));
@@ -488,18 +493,132 @@ let () =
 (* the export of a run of a pointer's bytes *)
 let () =
   let ptr = N.Single { chunk = int64; value = SV.Sptr ("$l_b", lv "#po") } in
-  check "the first three bytes of a pointer, exported" "raises"
+  check "the first three bytes of a pointer, exported"
+    "an array of 3, \"int8unsigned\", {{ \"ptr\" }}: {{ {{ $l_b, (#po i* 8) \
+     }}, {{ $l_b, ((#po i* 8) i+ 1) }}, {{ $l_b, ((#po i* 8) i+ 2) }} }}"
     (answers
        (function
          | Ok (l, _) -> (
              match N.assertions l ~lo:(i 0) ~hi:(i 3) with
-             | [ (_, _, _, [ v ]) ] -> "an array of " ^ e_str v
+             | [ (_, Array, ins, [ v ]) ] ->
+                 Fmt.str "an array of %s: %s"
+                   (String.concat ", " (List.map e_str ins))
+                   (e_str v)
              | _ -> "?"
              | exception Failure _ -> "raises")
          | Error _ -> "declines")
        (run
           ~types:[ ("#po", Type.IntType) ]
           (N.split ptr ~lo:(i 0) ~hi:(i 8) ~at:(i 3))))
+
+(* arrays of the class {{ "ptr" }}: the fragments of the pointer {{ #l, #o }} *)
+let () =
+  let l = lv "#l" and o = lv "#o" in
+  let types =
+    [
+      ("#q", Type.ListType);
+      ("#l", Type.ObjectType);
+      ("#o", Type.IntType);
+      ("#n", Type.IntType);
+    ]
+  in
+  let frag k = Expr.EList [ l; (o * i 8) + i k ] in
+  let frags ks = Expr.EList (List.map frag ks) in
+  let whole = [ 0; 1; 2; 3; 4; 5; 6; 7 ] in
+  let bytes ?(cls = ptr_class) ?count ks =
+    let count = Option.value ~default:(i (List.length ks)) count in
+    prod_array ~cls ~ofs:(i 0) ~count int8u (frags ks)
+  in
+  let or_raises f = try f () with Failure _ -> "raises" in
+  let branches d = or_raises (fun () -> count (run ~types d)) in
+  let answer d = or_raises (fun () -> reads (run ~types (last d))) in
+  check "eight fragments produced and loaded as a pointer" "{{ #l, #o }}"
+    (answer (start >>> bytes whole >>> load int64 (i 0)));
+  check "two of them the other way round" "undefined"
+    (answer (start >>> bytes [ 1; 0; 2; 3; 4; 5; 6; 7 ] >>> load int64 (i 0)));
+  check "one of them loaded as a byte" "undefined"
+    (answer (start >>> bytes whole >>> load int8u (i 0)));
+  check "one of them written over, the rest loaded as a pointer" "undefined"
+    (answer
+       (start >>> bytes whole
+       >>> store int8u (i 0) (int_v (i 0))
+       >>> load int64 (i 0)));
+  let of_stored k n cls =
+    start
+    >>> prod_array ~ofs:(i 0) ~count:(i 1) int64
+          (Expr.EList [ Expr.EList [ Expr.ALoc "#loc_b"; o ] ])
+    >>> cons_array ~cls ~ofs:(i k) ~count:(i n) int8u
+  in
+  check "three bytes of a stored pointer consumed as fragments: their values"
+    "{{ {{ #loc_b, ((#o i* 8) i+ 4) }}, {{ #loc_b, ((#o i* 8) i+ 5) }}, {{ \
+     #loc_b, ((#o i* 8) i+ 6) }} }}"
+    (answer (of_stored 4 3 ptr_class));
+  check "... with no class, or in the class {{ \"int\" }}" "fails, fails"
+    (answer (of_stored 4 4 []) ^ ", " ^ answer (of_stored 4 4 int_class));
+  check "integers consumed as fragments" "fails"
+    (answer
+       (start
+       >>> prod_array ~ofs:(i 0) ~count:(i 2) int8u (Expr.EList [ i 1; i 2 ])
+       >>> cons_array ~cls:ptr_class ~ofs:(i 0) ~count:(i 2) int8u));
+  check "undefined bytes consumed as fragments" "fails"
+    (answer
+       (start
+       >>> prod_array ~ofs:(i 0) ~count:(i 1) int8u
+             (Expr.EList [ Expr.Lit Undefined ])
+       >>> cons_array ~cls:ptr_class ~ofs:(i 0) ~count:(i 1) int8u));
+  check "a count that is the list's length, another, and one that is not known"
+    "1, 0, 1"
+    (String.concat ", "
+       [
+         branches (start >>> bytes [ 0; 1 ]);
+         branches (start >>> bytes ~count:(i 3) [ 0; 1 ]);
+         branches (start >>> bytes ~count:(lv "#n") [ 0; 1 ]);
+       ]);
+  check "... the last count is the length" "true"
+    (all_entail ~types
+       (Delayed.map
+          (start >>> bytes ~count:(lv "#n") [ 0; 1 ])
+          (Result.map ignore))
+       (fun () -> lv "#n" == i 2));
+  let produced ?(pfs = []) ?(cls = []) ?(ch = int8u) xs =
+    or_raises (fun () ->
+        count
+          (run ~pfs ~types
+             (N.produce Array ~lo:(i 0)
+                ~ins:([ i 2; A.chunk_expr ch ] @ cls)
+                ~outs:[ xs ])))
+  in
+  check "fragments with no class, or in the class {{ \"int\" }}"
+    "raises, raises"
+    (produced (frags [ 0; 1 ]) ^ ", " ^ produced ~cls:int_class (frags [ 0; 1 ]));
+  check "a fragment beside an integer, with no class and in {{ \"ptr\" }}"
+    "raises, raises"
+    (let mixed = Expr.EList [ frag 0; i 7 ] in
+     produced mixed ^ ", " ^ produced ~cls:ptr_class mixed);
+  check "a pointer in an array of int" "raises"
+    (produced ~ch:int32 (Expr.EList [ Expr.EList [ l; o ]; i 7 ]));
+  check "a list the path states equal to fragments, or an element of one"
+    "raises, raises"
+    (produced ~pfs:[ lv "#q" == frags [ 0; 1 ] ] (lv "#q")
+    ^ ", "
+    ^ produced ~pfs:[ lv "#e" == frag 0 ] (Expr.EList [ lv "#e"; i 7 ]));
+  check "a list that a fact learned on the way states equal to fragments"
+    "raises"
+    (or_raises (fun () ->
+         count
+           (run ~types
+              (let open Delayed.Syntax in
+               let* () =
+                 Delayed.return ~learned:[ lv "#q" == frags [ 0; 1 ] ] ()
+               in
+               N.produce Array ~lo:(i 0)
+                 ~ins:[ i 2; A.chunk_expr int8u ]
+                 ~outs:[ lv "#q" ]))));
+  check "a list that is not known, in {{ \"ptr\" }}, and with no class"
+    "raises, 1"
+    (produced ~cls:ptr_class (lv "#q") ^ ", " ^ produced (lv "#q"));
+  check "a class that is neither" "raises"
+    (produced ~cls:[ Expr.EList [ str "float" ] ] (Expr.EList [ i 1; i 2 ]))
 
 let () =
   Fmt.pr "@.%d checks, %d failures@." !checks !failures;
