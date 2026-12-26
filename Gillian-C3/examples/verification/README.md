@@ -135,3 +135,4 @@ byte-order conversions defined as the identity.
 | `checks/invariant_forgets_false.c` | the same loop, with an invariant that does not say what the variable is: refused at its postcondition |
 | `checks/invariant_pointer_false.c` | an invariant with a pointer that is another in each round, and a claim that has nothing to do with it: refused at its postcondition |
 | `checks/invariant_broken_false.c` | an invariant that a round breaks: refused at the invariant |
+| `checks/copy_undefined.c` | an `unsigned char` and a `short` that nothing has set, copied: a cast to a narrow type gives an undefined value for one |

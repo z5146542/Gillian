@@ -222,7 +222,8 @@ proc i__unop_negint (i) {
 };
 
 proc i__unop_cast8signed (i) {
-       goto [ l-nth(i, 0i) = "int" ] ctn und;
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "int" ] ctn und;
   ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 256i, 128i, 2147483776i);
        ret := {{ "int", v }};
        return;
@@ -231,7 +232,8 @@ proc i__unop_cast8signed (i) {
 };
 
 proc i__unop_cast8unsigned (i) {
-       goto [ l-nth(i, 0i) = "int" ] ctn und;
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "int" ] ctn und;
   ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 256i, 0i, 2147483648i);
        ret := {{ "int", v }};
        return;
@@ -240,7 +242,8 @@ proc i__unop_cast8unsigned (i) {
 };
 
 proc i__unop_cast16signed (i) {
-       goto [ l-nth(i, 0i) = "int" ] ctn und;
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "int" ] ctn und;
   ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 65536i, 32768i, 2147516416i);
        ret := {{ "int", v }};
        return;
@@ -249,7 +252,8 @@ proc i__unop_cast16signed (i) {
 };
 
 proc i__unop_cast16unsigned (i) {
-       goto [ l-nth(i, 0i) = "int" ] ctn und;
+       goto [ i = undefined ] und nm;
+  nm:  goto [ l-nth(i, 0i) = "int" ] ctn und;
   ctn: v := extern EXTERN_wrap(l-nth(i, 1i), 65536i, 0i, 2147483648i);
        ret := {{ "int", v }};
        return;
