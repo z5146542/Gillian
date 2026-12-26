@@ -83,7 +83,7 @@ for c in char_field_range global_points_to float_points_to array_window \
   first_byte store_300_is_44 global_address branch_outs address_moved_twice \
   loop_rounds zeros_any_size invariant copy_undefined \
   loop_copy fragments_load fragments_and_pointer fragments_half \
-  fragments_overwritten; do
+  fragments_overwritten nested_loops; do
   run "checks/$c" checks "$c.c"
 done
 for c in address_moved_twice_false loop_rounds_false zeros_one_more_false \
@@ -103,6 +103,9 @@ for c in fragments_unknown_list fragments_unknown_list_false; do
 done
 stopped "checks/fragments_wrong_byte_false" checks "Couldn't assert" \
   fragments_wrong_byte_false.c
+for c in rebound_false rebound_frame_false; do
+  stopped "checks/$c" checks "already has a value outside the loop" "$c.c"
+done
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
 
 exit $status

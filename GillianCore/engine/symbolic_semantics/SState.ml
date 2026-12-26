@@ -1216,6 +1216,12 @@ module Make (SMemory : SMemory.S) (P : Expr.Printer) :
     (* TODO: Should the frame state have the subst produced? *)
     let frame_state = copy new_state in
     let frame_state = set_store frame_state (SStore.init []) in
+    (* The frame uses the fixed variables, and no longer those that we have
+       renamed in it *)
+    let frame_state =
+      let spec_vars = SS.diff frame_state.spec_vars vars_to_forget in
+      { frame_state with spec_vars = SS.union spec_vars fixed }
+    in
 
     let lbinders = List.map (fun x -> Expr.LVar x) lvar_binders in
     let new_bindings =

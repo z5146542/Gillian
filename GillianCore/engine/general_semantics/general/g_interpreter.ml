@@ -466,6 +466,29 @@ struct
         "Malformed loop structure: current loops: %a; expected loops: %a"
         pp_str_list actual pp_str_list expected
 
+  (* The logical variables that [lcmd] would give a value to, although the frame
+     of a loop that we are in uses them. The frame comes back by name when we
+     leave the loop, so they must have the same value until then. *)
+  let rebound_in_loop prog iframes loop_ids state (lcmd : LCmd.t) =
+    let union f = List.fold_left (fun s x -> SS.union s (f x)) SS.empty in
+    let rec bound known : LCmd.t -> SS.t = function
+      | SL sl_cmd -> SLCmd.bound_lvars ~known sl_cmd
+      | If (_, lthen, lelse) -> union (bound known) (lthen @ lelse)
+      | Macro (name, _) ->
+          Macro.get MP.(prog.prog.macros) name
+          |> Option.fold ~none:SS.empty ~some:(fun (macro : Macro.t) ->
+                 union (bound known) macro.macro_definition)
+      | _ -> SS.empty
+    in
+    match List.filter (fun (id, _) -> List.mem id loop_ids) iframes with
+    | [] -> SS.empty
+    | frames ->
+        let bound = bound (State.get_lvars state) lcmd in
+        if SS.is_empty bound then bound
+        else
+          SS.inter bound
+            (union (fun (_, frame) -> State.get_lvars frame) frames)
+
   (* The program variables that the commands of the loop [loop_id] assign in the
      current procedure, among those that have a value in [state] *)
   let assigned_in_loop prog cs loop_id state =
@@ -1286,7 +1309,28 @@ struct
           eval_state
         in
         DL.log ~v:true (fun m -> m "LCmd");
+        let rebound = rebound_in_loop prog iframes loop_ids state lcmd in
         match lcmd with
+        | _ when not (SS.is_empty rebound) ->
+            let fail_msg =
+              Fmt.str
+                "%a already has a value outside the loop: bind another name"
+                Fmt.(iter ~sep:comma SS.iter string)
+                rebound
+            in
+            [
+              eval_state_to_err ~error_state:state
+                ~errors:
+                  [
+                    Exec_err.EFailReached
+                      {
+                        fail_code = "rebound";
+                        fail_params = [];
+                        fail_msg = Some fail_msg;
+                      };
+                  ]
+                eval_state;
+            ]
         | SL SymbExec ->
             symb_exec_next := true;
             [

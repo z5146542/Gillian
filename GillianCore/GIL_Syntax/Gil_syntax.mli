@@ -611,6 +611,11 @@ module SLCmd : sig
   (** @deprecated Use {!Visitors.endo} instead *)
   val map : (Asrt.t -> Asrt.t) -> (Expr.t -> Expr.t) -> t -> t
 
+  (** The logical variables that the command gives a value to, in a state whose
+      logical variables are [known]: its binders, and the ones that it names but
+      the state does not know *)
+  val bound_lvars : known:SS.t -> t -> SS.t
+
   (** Pretty-printer of folding info *)
   val pp_folding_info : (string * (string * Expr.t) list) option Fmt.t
 

@@ -87,6 +87,18 @@ let lvars (slcmd : t) : SS.t =
   | Invariant (a, _) | Produce a -> Asrt.lvars a
   | SymbExec -> SS.empty
 
+let bound_lvars ~(known : SS.t) (slcmd : t) : SS.t =
+  let binders =
+    match slcmd with
+    | ApplyLem (_, _, binders)
+    | SepAssert (_, binders)
+    | Consume (_, binders)
+    | Invariant (_, binders) -> List.filter Names.is_lvar_name binders
+    | Unfold (_, _, Some info, _) -> List.map fst info
+    | _ -> []
+  in
+  SS.union (SS.of_list binders) (SS.diff (lvars slcmd) known)
+
 let locs (slcmd : t) : SS.t =
   let locs_es es = fold (List.map Expr.locs es) in
   match slcmd with
