@@ -311,6 +311,22 @@ let produce_posts
                | _ -> ());
            Some s)
 
+(** Whether an unfolding of the predicate [name] can hold [name] again. *)
+let is_recursive_pred (name : string) : bool =
+  let pred_defs = MP.get_pred_defs () in
+  let rec reaches visited = function
+    | [] -> false
+    | n :: _ when String.equal n name -> true
+    | n :: rest when List.mem n visited -> reaches visited rest
+    | n :: rest -> reaches (n :: visited) (held_by n @ rest)
+  and held_by n =
+    match Hashtbl.find_opt pred_defs n with
+    | None -> []
+    | Some MP.{ pred; _ } ->
+        List.concat_map (fun (_, a) -> Asrt.pred_names a) pred.pred_definitions
+  in
+  reaches [] (held_by name)
+
 let rec match_ins_outs_lists
     (ops : ('s, 'err) ops)
     (s : 's)
@@ -765,7 +781,11 @@ and match_
   let subst_i = SVal.SESubst.copy subst in
   let can_fix errs = List.exists ops.can_fix errs in
 
-  let rec handle_ret ?prev_id ~fuel ~tried ret =
+  (* [astate_i] is the state that the next recovery starts from. It keeps the
+     unfoldings so far, as a match may need several, but not one of a recursive
+     predicate: its unfolding holds the predicate again, which each recovery
+     could choose until the fuel is spent. *)
+  let rec handle_ret ?prev_id ~astate_i ~fuel ~tried ret =
     L.set_previous ~force_none:true prev_id;
     match ret with
     | Ok successes ->
@@ -790,7 +810,7 @@ and match_
         | Error msg ->
             L.normal (fun m -> m "Match. Recovery tactic failed: %s" msg);
             Res_list.just_errors errs
-        | Ok (sp, tried, tactic) -> (
+        | Ok (sp, tried', tactic) -> (
             let open Syntaxes.List in
             let recovery_report_id =
               let id = ref None in
@@ -813,14 +833,22 @@ and match_
             | Some (_, astate) ->
                 let subst'' = SVal.SESubst.copy subst_i in
                 let prev_id = recovery_report_id () in
+                let astate_i =
+                  match tried' with
+                  | (name, _) :: _
+                    when List.compare_lengths tried' tried > 0
+                         && is_recursive_pred name -> astate_i
+                  | _ -> ops.copy astate
+                in
                 let new_ret =
                   match_mp ops ?prev_id ([ (astate, subst'', mp) ], [])
                 in
-                handle_ret ?prev_id ~fuel:(fuel - 1) ~tried new_ret))
+                handle_ret ?prev_id ~astate_i ~fuel:(fuel - 1) ~tried:tried'
+                  new_ret))
     | Error errors ->
         L.verbose (fun fmt -> fmt "Matcher.match: Failure");
         Res_list.just_errors errors
   in
   ops.log.with_match_parent astate subst mp match_kind (fun () ->
       let ret = match_mp ops ([ (astate, subst, mp) ], []) in
-      handle_ret ~fuel:10 ~tried:[] ret)
+      handle_ret ~astate_i ~fuel:10 ~tried:[] ret)

@@ -137,3 +137,5 @@ byte-order conversions defined as the identity.
 | `checks/invariant_broken_false.c` | an invariant that a round breaks: refused at the invariant |
 | `checks/copy_undefined.c` | an `unsigned char` and a `short` that nothing has set, copied: a cast to a narrow type gives an undefined value for one |
 | `checks/copy_one_less_false.c` | a `memcpy` of one byte less than the block, stated to copy it all: refused at its postcondition |
+| `checks/loop_copy.c` | a loop that copies a block of a size that is not known, and may hold undefined bytes: the match of its postcondition unfolds more than one predicate of the invariant |
+| `checks/loop_copy_false.c` | the same loop, storing another value: refused at the invariant |
