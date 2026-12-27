@@ -555,6 +555,32 @@ let element env ptr (word : Chunk.t) : Facts.ty =
     when size_of env ty = size_of env named -> ty
   | _ -> named
 
+(** Refuses the value of a part that is written at another type than [ty], or as
+    a number that a [ty] does not hold: no memory has such a part, and the
+    specification would have no case. *)
+let check_part_value env asrt (ty : Facts.ty) (value : CExpr.t) =
+  let other () =
+    refuse_in env "%a: the value is not one of the type named" CAssert.pp asrt
+  in
+  let number name sizes (n : CSimplExpr.t) =
+    if not (List.mem (size_of env ty) sizes) then other ();
+    let low, high =
+      if name = "_Bool" then (Z.zero, Z.one) else range (integer env name)
+    in
+    match n with
+    | Int n when Z.lt n low || Z.gt n high ->
+        refuse_in env "%a: the value is not in the range of the type named"
+          CAssert.pp asrt
+    | _ -> ()
+  in
+  match (ty, value) with
+  | Integer _, SVal v when v = null_mark -> other ()
+  | Integer name, SVal (Sint n) -> number name [ 1; 2; 4 ] n
+  | Integer name, SVal (Slong n) -> number name [ 8 ] n
+  | Pointer _, SVal (Sint _ | Slong _) -> other ()
+  | _, SExpr (Int _ | Bool _ | String _ | Loc _) -> other ()
+  | _ -> ()
+
 (** The facts [ints_in(l, lo, hi)] of a star whose list is an array's content
     and whose range is the element's: such an array has only integers in it
     ([i__array_defined]). *)
@@ -624,6 +650,7 @@ and trans_atom env conjs (a : CAssert.t) : Asrt.t =
         refuse_in env
           "%a: the value has bytes 0 to %d, and a part is one or more of them"
           CAssert.pp a size;
+      check_part_value env a ty value;
       let a1, m = trans_expr env ptr in
       let a2, v = trans_expr env value in
       let kind, args =

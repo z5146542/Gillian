@@ -8,7 +8,7 @@ open ShapedTree
 (** [value_plain] *)
 let value_plain : UndefinedSingle.value -> bool = function
   | Inner (Piece _) -> false
-  | Inner (Inner _) | Undefined | Float _ -> true
+  | Inner (Inner _) | Undefined | Float _ | Float_byte _ -> true
 
 (** [CheriMoveEntry.v] [values_plain] *)
 let values_plain : CN.node -> bool = function

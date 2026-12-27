@@ -32,6 +32,9 @@ other_parameters        verify  refused: the specification of f: the function's 
 out_of_scope            verify  refused: the annotation at out_of_scope.c:8: k has no meaning here
 parameter_in_ensures    verify  refused: the specification of f, ensures: the parameter x has no value after the call; a requires names the one before it, as in x == #x
 part_bounds             verify  refused: the specification of f: PART(p, ptr, 8, 17, #v): the value has bytes 0 to 16, and a part is one or more of them
+part_null_as_number     verify  refused: the specification of f: PART(p, int32, 0, 2, ptr(0, 0)): the value is not one of the type named
+part_number_as_pointer  verify  refused: the specification of f: PART(p, ptr, 0, 8, int(5)): the value is not one of the type named
+part_out_of_range       verify  refused: the specification of f: PART(p, int16unsigned, 0, 1, int(70000)): the value is not in the range of the type named
 pointer_array           verify  refused: the specification of f: an array of a pointer to int32 is not covered
 pointer_as_list         verify  refused: the specification of f: p is a pointer, and is not written by its fields
 pointer_by_fields       verify  refused: the specification of f: ptr(#l, #o): a pointer is not written by its fields

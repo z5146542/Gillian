@@ -31,6 +31,10 @@ dune exec -- gillian-c3 verify Gillian-C3/examples/findings/nullary_in_invariant
 dune exec -- gillian-c  verify Gillian-C3/examples/findings/infeasible_path_outcomes.c -l disabled
 dune exec -- gillian-c3 verify Gillian-C3/examples/findings/infeasible_path_outcomes.c -l disabled
 
+# the verification program of 1.28, on each instance
+dune exec -- gillian-c  verify Gillian-C3/examples/findings/signed_zero.c -l disabled
+dune exec -- gillian-c3 verify Gillian-C3/examples/findings/signed_zero.c -l disabled
+
 # the bi-abduction program of 1.17, on transformers' C stack (no result at 9f4297c6; on this
 # branch it ends, with no specification for l) and on each instance
 dune build ./transformers
@@ -43,7 +47,7 @@ dune exec -- gillian-c3 act Gillian-C3/examples/findings/act_load.c -l disabled
 dune exec -- gillian-c  act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
 dune exec -- gillian-c3 act Gillian-C3/examples/findings/<program>.c -l disabled --specs-to-stdout
 
-# the concrete runs of 1.22 to 1.24 and 2.16 to 2.26, on each instance (<file> as each entry
+# the concrete runs of 1.22 to 1.24, 2.16 to 2.26 and 2.33, on each instance (<file> as each entry
 # names it; --debug prints the final state or the error)
 dune exec -- gillian-c  exec Gillian-C3/examples/<file>.c -l disabled --debug
 dune exec -- gillian-c3 exec Gillian-C3/examples/<file>.c -l disabled --debug
@@ -670,6 +674,22 @@ A `fold` in a function's body asks for it. The matcher does not when it folds a 
 own, to establish a postcondition for one. So a fact that does not follow from the definition goes
 unnoticed there, and what rests on it can be false. In the examples only the AWS one has facts.
 
+### 1.28 `0.0` and `-0.0` are one number
+
+**Reproduced:** `examples/findings/signed_zero.c` under `verify`, on both instances: it proves
+`ret == int(0)` of a function that returns 1 when it is compiled.
+
+The engine's equality on two numbers is `Stdlib.compare` (`GIL_Syntax/Literal.ml:24`) or OCaml's
+`=` (`engine/FOLogic/Reduction.ml:1896`), and a number is a rational to the solver
+(`smt/smt.ml:1005`). Each takes `0.0` for `-0.0`, which C's `==` does too. But a logical variable
+stands for one value, and a specification that names one twice accepts the two zeros for it. What
+is proved from there holds of one value: that 1 divided by it is one infinity, or that it has one
+list of bytes. A NaN is no rational either, and is not equal to itself under OCaml's `=`.
+
+- **This instance's memory** asks for the same bits where the pieces of a float are put together
+  (`cse-memory/lib/cse_states/Node.ml`, `same_bytes`), so a program does not make one zero of
+  the two. A specification still can, as above.
+
 ## 2. Gillian-C
 
 ### 2.1 Its integers are unbounded
@@ -1121,6 +1141,16 @@ specification.
 `i__memset` counts down from the length to 0, and a `size_t` of `2^63` or more is a negative number
 there, so the loop has no round. C's `memset` writes past the block. Here zeros are one store, which
 stops as out of bounds, and any other byte goes through Gillian-C's loop.
+
+### 2.33 `>=` on a NaN is true in a concrete run
+
+**Reproduced:** `examples/findings/nan_compare.c` under `exec`, on both instances: it returns 1,
+where C returns 0. `wpst` returns 0.
+
+`i__binop_cmpfs_ge` is written `not (a < b)` (`runtime/binops_common.gil:50`), and no order holds of
+a NaN. The symbolic run's reducer turns the negation into `b <= a`
+(`engine/FOLogic/Reduction.ml:1471`), which is what C computes, so the two modes differ there.
+`<=` is written as itself, and is false in both.
 
 ## 3. Not explained
 

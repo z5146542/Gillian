@@ -22,7 +22,7 @@ let place_up a =
 (** [value_untag] *)
 let value_untag : UndefinedSingle.value -> UndefinedSingle.value = function
   | Inner (Piece v) -> Inner (Piece (CheriTags.fragment_untag v))
-  | (Inner (Inner _) | Undefined | Float _) as x -> x
+  | (Inner (Inner _) | Undefined | Float _ | Float_byte _) as x -> x
 
 (** [leaf_untag], [tnode_untag]: the same node, of the same size *)
 let node_untag : TN.tnode -> TN.tnode = function

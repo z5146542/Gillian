@@ -12,9 +12,11 @@
 
     The port adds its float here ([GILLIAN_PORT.md] §8: the value at its chunk,
     undefined at any other): [Float f], a [single] at [float32] or a [float] at
-    [float64], the chunk being its node's. Its bytes are undefined, as Gillian-C
-    reads a float at another chunk, and as the port's symbolic node holds it
-    ([Node.ml], [KFloat]). A load at a float chunk is the compact layer's
+    [float64], the chunk being its node's. A byte of one is a byte of that float
+    ([Float_byte]), as a pointer's is its fragment, and all of them in order are
+    the float again: what the port's symbolic node keeps as a slice ([Node.ml],
+    [Sliced]). At an integer chunk each reads undefined, as Gillian-C reads a
+    float at another chunk. A load at a float chunk is the compact layer's
     ([CompactNode.float_load]). *)
 
 open NodeConfig
@@ -26,18 +28,27 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | Inner of S.value  (** [VInner]: the fragment single's value *)
     | Undefined  (** [VUndefined] *)
     | Float of float  (** the port's float, at its node's float chunk *)
+    | Float_byte of float * chunk * int
+        (** at the byte chunk, byte [i] of a float stored at a chunk *)
+
+  (** One float: the same bits. [0.] and [-0.] differ in a byte. *)
+  let equal_float f1 f2 =
+    Int64.equal (Int64.bits_of_float f1) (Int64.bits_of_float f2)
 
   let equal_value a b =
     match (a, b) with
     | Inner x, Inner y -> S.equal_value x y
     | Undefined, Undefined -> true
-    | Float f1, Float f2 -> Float.equal f1 f2
+    | Float f1, Float f2 -> equal_float f1 f2
+    | Float_byte (f1, c1, i1), Float_byte (f2, c2, i2) ->
+        equal_float f1 f2 && Chunk.equal c1 c2 && i1 = i2
     | _ -> false
 
   let pp_value fmt = function
     | Inner x -> S.pp_value fmt x
     | Undefined -> Fmt.string fmt "undef"
     | Float f -> Fmt.pf fmt "%g" f
+    | Float_byte (f, _, i) -> Fmt.pf fmt "frag(%g)#%d" f i
 
   (** The value of a node at [ch] ([FragmentSingle.pp_at]). *)
   let pp_at ch fmt = function
@@ -64,54 +75,74 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             if chunk_wf ch || is_float_chunk ch then Some Undefined else None)
 
   (** [values_inner]: the fragment single's bytes of a byte list, or [None] at
-      the first undefined one. *)
+      the first that is undefined or a float's. *)
   let rec values_inner : value list -> S.value list option = function
     | [] -> Some []
     | Inner y :: r -> Option.map (fun ys -> y :: ys) (values_inner r)
-    | (Undefined | Float _) :: _ -> None
+    | (Undefined | Float _ | Float_byte _) :: _ -> None
 
-  (** [value_bytes]; a float's bytes are undefined. *)
+  (** [value_bytes] *)
   let value_bytes (x : value) (ch : chunk) : value list =
     match x with
     | Inner y -> List.map (fun b -> Inner b) (S.value_bytes y ch)
-    | Undefined | Float _ -> List.init (chunk_size ch) (fun _ -> Undefined)
+    | Undefined -> List.init (chunk_size ch) (fun _ -> Undefined)
+    | Float f -> List.init (chunk_size ch) (fun i -> Float_byte (f, ch, i))
+    | Float_byte _ -> [ x ]
 
-  (** [bytes_decode]: any undefined byte makes the read [VNull]. *)
+  (** The float whose bytes these are, all of them and in order, with its chunk.
+  *)
+  let bytes_float (bs : value list) : (float * chunk) option =
+    match bs with
+    | Float_byte (f, ch, 0) :: _
+      when List.equal equal_value bs (value_bytes (Float f) ch) -> Some (f, ch)
+    | _ -> None
+
+  (** [bytes_decode]: any byte that is undefined or a float's makes the read
+      [VNull]. *)
   let bytes_decode (bs : value list) (ch : chunk) : Val.t option =
     match values_inner bs with
     | Some ys -> S.bytes_decode ys ch
     | None -> Some VNull
 
-  (** [bytes_reconstitute] *)
+  (** [bytes_reconstitute]; the bytes of a float are that float. *)
   let bytes_reconstitute (bs : value list) : (value * chunk) option =
     match values_inner bs with
     | Some ys -> (
         match S.bytes_reconstitute ys with
         | Some (y, c) -> Some (Inner y, c)
         | None -> None)
-    | None -> None
+    | None -> Option.map (fun (f, c) -> (Float f, c)) (bytes_float bs)
 
   (** [zero_value] *)
   let zero_value : value = Inner S.zero_value
 
-  (** A cell ([cell_ind]): the fragment single's, or undefined. *)
-  type cell = CInner of S.cell | CUndefined
+  (** A cell ([cell_ind]): the fragment single's, undefined, or a float's byte.
+  *)
+  type cell =
+    | CInner of S.cell
+    | CUndefined
+    | CFloat of float * chunk * int  (** as [Float_byte] *)
 
   let equal_cell a b =
     match (a, b) with
     | CInner x, CInner y -> S.equal_cell x y
     | CUndefined, CUndefined -> true
+    | CFloat (f1, c1, i1), CFloat (f2, c2, i2) ->
+        equal_float f1 f2 && Chunk.equal c1 c2 && i1 = i2
     | _ -> false
 
   let pp_cell fmt = function
     | CInner c -> S.pp_cell fmt c
     | CUndefined -> Fmt.string fmt "U"
+    | CFloat (f, _, i) -> Fmt.pf fmt "frag(%g)#%d" f i
 
-  (** [single_cells]; a float's cells are undefined. *)
+  (** [single_cells] *)
   let single_cells (x : value) (ch : chunk) : cell list =
     match x with
     | Inner y -> List.map (fun c -> CInner c) (S.single_cells y ch)
-    | Undefined | Float _ -> List.init (chunk_size ch) (fun _ -> CUndefined)
+    | Undefined -> List.init (chunk_size ch) (fun _ -> CUndefined)
+    | Float f -> List.init (chunk_size ch) (fun i -> CFloat (f, ch, i))
+    | Float_byte (f, c, i) -> [ CFloat (f, c, i) ]
 
   (** {1 The family of runs} *)
 

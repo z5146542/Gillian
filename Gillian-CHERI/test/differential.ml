@@ -135,7 +135,7 @@ let items vs =
         | None, _ -> put (value x) rest)
     | Inner (Inner x) -> put ("i" ^ text x) rest
     | Undefined -> put "undef" rest
-    | Float _ -> put "?" rest
+    | Float _ | Float_byte _ -> put "?" rest
   in
   List.fold_right item vs []
 

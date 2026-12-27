@@ -128,9 +128,15 @@ stopped "checks/fragments_wrong_byte_false" checks "Couldn't assert" \
 for c in rebound_false rebound_frame_false; do
   stopped "checks/$c" checks "already has a value outside the loop" "$c.c"
 done
+stopped "checks/cut_float_zero_false" checks "Couldn't reduce l-nth(undefined" \
+  cut_float_zero_false.c
 stopped "checks/part_other_bytes_false" checks \
   "are asked of memory that is not known to hold them" part_other_bytes_false.c
 malformed "checks/part_bounds" checks "a part is one or more of them" part_bounds.c
+malformed "checks/part_other_type" checks "the value is not one of the type named" \
+  part_other_type.c
+malformed "checks/part_out_of_range" checks \
+  "the value is not in the range of the type named" part_out_of_range.c
 run "checks/big_endian (--big-endian)" checks big_endian.c --big-endian
 
 exit $status

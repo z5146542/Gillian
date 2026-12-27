@@ -992,7 +992,100 @@ let float_checks () =
       st 1 4 "float32" (VSingle 2.5);
       ld 4 "float32";
     ]
-    (VSingle 2.5)
+    (VSingle 2.5);
+  (* the bytes of a float: the float again where they are all of it, in order *)
+  List.iter
+    (fun ch ->
+      let w = NodeConfig.chunk_size ch in
+      let name s = Fmt.str "float bytes at %a: %s" Chunk.pp ch s in
+      let whole f = AN.Single_node (U.Float f, ch) in
+      let halves f1 f2 =
+        AN.arr_merge
+          (AN.arr_slice (whole f1) 0 (w / 2))
+          (AN.arr_slice (whole f2) (w / 2) (w / 2))
+      in
+      check_bool
+        (name "cut anywhere and merged, the float")
+        true
+        (List.for_all
+           (fun f ->
+             List.for_all
+               (fun k ->
+                 match AN.arr_split (whole f) (k + 1) with
+                 | Some (a, b) -> AN.equal_node (AN.arr_merge a b) (whole f)
+                 | None -> false)
+               (List.init (w - 1) Fun.id))
+           [ 2.5; 0.; -0.; nan; infinity ]);
+      check_load
+        (name "two halves of one float")
+        (emb (halves 2.5 2.5))
+        ch (fval ch 2.5);
+      check_load (name "halves of two") (emb (halves 2.5 3.5)) ch VNull;
+      check_load
+        (name "halves of 0.0 and -0.0")
+        (emb (halves 0. (-0.)))
+        ch VNull;
+      check_load
+        (name "the halves in the wrong order")
+        (emb
+           (AN.arr_merge
+              (AN.arr_slice (whole 2.5) (w / 2) (w / 2))
+              (AN.arr_slice (whole 2.5) 0 (w / 2))))
+        ch VNull;
+      check_load
+        (name "bytes of 0.0 beside zero bytes")
+        (emb
+           (AN.arr_merge
+              (AN.arr_slice (whole 0.) 0 (w / 2))
+              (AN.Array_node
+                 (List.init (w / 2) (fun _ -> inner 0), Mint8unsigned))))
+        ch VNull;
+      check_load
+        (name "at the integer chunk of its width")
+        (emb (whole 0.))
+        (if w = 4 then Mint32 else Mint64)
+        VNull;
+      check_load (name "one byte")
+        (emb (AN.arr_slice (whole 2.5) 1 1))
+        Mint8unsigned VNull;
+      check_bool
+        (name "a cut inside an array's element, merged, reads each element")
+        true
+        (let run =
+           AN.Array_node ([ U.Float 1.5; U.Float 2.5; U.Float 3.5 ], ch)
+         in
+         let cut =
+           AN.arr_merge
+             (AN.arr_slice run 0 (w + 1))
+             (AN.arr_slice run (w + 1) ((2 * w) - 1))
+         in
+         List.for_all2
+           (fun k f ->
+             CN.node_load (emb (AN.arr_slice cut (k * w) w)) ch
+             = Some (fval ch f))
+           [ 0; 1; 2 ] [ 1.5; 2.5; 3.5 ]))
+    [ f32; f64 ];
+  check_last "float run: a double moved in two pieces, read at float64"
+    [
+      alloc8;
+      alloc8;
+      st 2 0 "float64" (VFloat 2.5);
+      st 1 0 "float64" (VFloat 1.5);
+      (SM.move, [ ptr 1 0; ptr 2 0; V.VInt (z 3) ]);
+      (SM.move, [ ptr 1 3; ptr 2 3; V.VInt (z 5) ]);
+      ld 0 "float64";
+    ]
+    (VFloat 2.5);
+  check_last "float run: a double with one piece of another in it"
+    [
+      alloc8;
+      alloc8;
+      st 2 0 "float64" (VFloat 2.5);
+      st 1 0 "float64" (VFloat 1.5);
+      (SM.move, [ ptr 1 0; ptr 2 0; V.VInt (z 3) ]);
+      ld 0 "float64";
+    ]
+    VNull
 
 (* ------------------------------------------------------------------ *)
 (* A branch's node, read without computing it                        *)

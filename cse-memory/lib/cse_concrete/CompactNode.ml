@@ -125,22 +125,23 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     arr_merge n1 n2
 
   (** The port's float load: at [float32] or [float64]. The float stored at that
-      chunk; [0.0] over content whose bytes are all the integer byte zero,
-      however they were stored; [undefined] over anything else, a float at the
-      other chunk, a pointer or a piece of one, or any undefined byte included.
-  *)
+      chunk, whole or in pieces that are side by side again; [0.0] over content
+      whose bytes are all the integer byte zero, however they were stored;
+      [undefined] over anything else, a float at the other chunk, bytes of two
+      floats, a pointer or a piece of one, or any undefined byte included. *)
   let float_load (n : node) (ch : NodeConfig.chunk) : Val.t =
     let float_val f =
       if Chunk.equal ch Mfloat32 then Val.VSingle f else VFloat f
     in
     match n with
-    | FromArray (AN.Single_node (S.Float f, c)) when Chunk.equal c ch ->
-        float_val f
     | Compact (S.UZeros, _) -> float_val 0.
     | Compact (S.UUndef, _) -> VNull
-    | FromArray a when List.for_all (S.equal_value S.zero_value) (AN.bytes_of a)
-      -> float_val 0.
-    | FromArray _ -> VNull
+    | FromArray a -> (
+        let bs = AN.bytes_of a in
+        match S.bytes_float bs with
+        | Some (f, c) when Chunk.equal c ch -> float_val f
+        | None when List.for_all (S.equal_value S.zero_value) bs -> float_val 0.
+        | _ -> VNull)
 
   (** [node_load]: the node's bytes, decoded by the single; at a float chunk,
       [float_load]. *)

@@ -523,6 +523,23 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | _ when from = 0 && len = value_width base -> base
     | _ -> Sliced { base; from; len }
 
+  (** The numbers of a term, each as its bits. *)
+  let numbers (e : Expr.t) : int64 list =
+    let found = ref [] in
+    let visitor =
+      object
+        inherit [_] Visitors.iter
+        method! visit_Num () f = found := Int64.bits_of_float f :: !found
+      end
+    in
+    visitor#visit_expr () e;
+    !found
+
+  (** Whether two terms are one value, byte by byte. The engine's equality takes
+      [0.0] for [-0.0], whose last bytes differ. *)
+  let same_bytes a b =
+    Expr.equal a b && List.equal Int64.equal (numbers a) (numbers b)
+
   (** The value two slices are of, if it is one: equal terms, or an element of
       an array beside the single that holds the same value at its chunk, whose
       cells are the element's. What one records of the value holds of it
@@ -530,7 +547,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   let one_value (a : t) (b : t) : t option =
     match (a, b) with
     | Array x, Array y
-      when Chunk.equal x.chunk y.chunk && Expr.equal x.values y.values ->
+      when Chunk.equal x.chunk y.chunk && same_bytes x.values y.values ->
         Some
           (Array
              {
@@ -541,9 +558,14 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | (Array { chunk; values; ranged; _ } as run), (Single v as single)
     | (Single v as single), (Array { chunk; values; ranged; _ } as run)
       when Chunk.equal chunk v.chunk
-           && Expr.equal values (EList [ raw_of_sval v.value ]) ->
+           && same_bytes values (EList [ raw_of_sval v.value ]) ->
         Some (if ranged then run else single)
-    | Single _, Single _ when a = b -> Some a
+    | Single x, Single y
+      when Chunk.equal x.chunk y.chunk
+           &&
+           let kind, e = kind_and_raw x.value
+           and kind', e' = kind_and_raw y.value in
+           kind = kind' && same_bytes e e' -> Some a
     | _ -> None
 
   (** Two slices of one value that touch, as one ([Compact_Node.stouch]). *)

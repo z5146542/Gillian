@@ -2,14 +2,14 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds sixty-nine
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seventy-two
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
 
 runs all of them. It fails if a run fails, or if a run obtains no symbolic test, which is how a
-specification with a false precondition passes vacuously. Twenty-nine programs state a false
-specification, and the script fails if one is proved. Five more state a specification that
+specification with a false precondition passes vacuously. Thirty programs state a false
+specification, and the script fails if one is proved. Seven more state a specification that
 this instance refuses by name, and the script checks the message.
 
 ## How the logic differs from Gillian-C's
@@ -53,8 +53,8 @@ this instance refuses by name, and the script checks the message.
   `ARRAY`. `PART(p, ptr, 3, 8, ptr(#l, #o))` is what is left of a stored pointer when its first
   three bytes are written over, for `p` three bytes past the pointer's place.
   - `v` is a value that a cell of the type holds: a pointer or `NULL`, a float, or an integer
-    in the type's range. `i` and `j` are numbers. Bytes that the value does not have, and a
-    value written at another type, are refused by name.
+    in the type's range. `i` and `j` are numbers. Bytes that the value does not have, a value
+    written at another type, and a number that the type does not hold are refused by name.
   - Parts of one value, side by side, are the value. Two parts under two names are not, unless
     the specification says that the names are equal.
   - It does not state that the value's place is aligned, as a points-to does: a program may keep
@@ -86,6 +86,8 @@ this instance refuses by name, and the script checks the message.
   `../defined/README.md` says how it is carried and what it cannot be. `UNDEFS` describes
   undefined bytes, and `ZEROS` zeros.
 - **`ARRAY`, `ZEROS` and `UNDEFS` of size 0 own nothing.**
+- **A float is a number to the engine**, so a specification takes `0.0` and `-0.0`, which are
+  equal, for one value (`../../FINDINGS.md` §1.28).
 - **Integers wrap**, as in CompCert, so a specification whose arithmetic can overflow states
   the bound under which it holds.
 - **A loop without an invariant is followed to its last round.** Gillian-C ends a path after 100
@@ -199,6 +201,7 @@ byte-order conversions defined as the identity.
 | `checks/cut_pointer_false.c` | the same, with the byte moved back to the place after its own: refused at its postcondition |
 | `checks/cut_float.c` | a double copied in two pieces with a loop between them is the double |
 | `checks/cut_float_false.c` | a double copied in two halves, stated to leave undefined memory: refused at its postcondition |
+| `checks/cut_float_zero_false.c` | half of 0.0 beside half of -0.0, which are equal and differ in a byte, stated to be 0.0: it reads undefined, and the run stops there |
 | `checks/part_join.c` | two parts of one pointer, side by side, are the pointer |
 | `checks/part_join_false.c` | parts of two pointers, stated to be the first: refused at its postcondition |
 | `checks/part_away.c` | a part of a pointer kept elsewhere, also where no pointer could lie, and put back |
@@ -213,3 +216,5 @@ byte-order conversions defined as the identity.
 | `checks/part_invariant.c` | an invariant that names a part of a pointer |
 | `checks/part_invariant_false.c` | the same, with a part of another pointer: refused at the invariant |
 | `checks/part_bounds.c` | bytes that an `int` does not have: refused by name |
+| `checks/part_other_type.c` | a part of a pointer whose value is written as an `int`: refused by name |
+| `checks/part_out_of_range.c` | a part of a `short` that is 70000: refused by name |

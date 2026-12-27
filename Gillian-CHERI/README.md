@@ -86,7 +86,9 @@ Some of it needs care:
   The other way round it works: with `ZEROS` one can call a function that asks for an
   `ARRAY`.
 - In `PART(p, T, i, j, v)`, `i` and `j` are numbers, and `T` is one of the types that `ARRAY`
-  names, or `ptr`: `PART(p, ptr, 8, 16, #v)` is the upper half of a pointer. Two parts of one
+  names, or `ptr`: `PART(p, ptr, 8, 16, #v)` is the upper half of a pointer. Bytes that a `T`
+  does not have, a value written at another type, and a number that a `T` does not hold are
+  refused by name. Two parts of one
   value, side by side, are the value. For an integer they give `p -> T` too. For a pointer that
   asks for more, which no part says: that it lies at a multiple of 16, and the rights to load
   and to store capabilities.

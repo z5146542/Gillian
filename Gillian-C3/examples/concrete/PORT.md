@@ -73,9 +73,11 @@ names the block, the free layer the reason.
 - **Floats** (§8): a `single` at `float32` and a `float` at `float64` are stored as a value of
   the full single at their own chunk (`UndefinedSingle.Float`). They are read back at their own
   chunk, read as `0.0` over a window whose bytes are all the integer zero, however they were
-  stored, and as `undefined` anywhere else (`CompactNode.float_load`). A float's bytes are
-  undefined: a store over part of it leaves the rest undefined, and merged with its neighbours
-  it is an array, which does not fold, so its own leaf keeps it. CSE has no float chunk.
+  stored, and as `undefined` anywhere else (`CompactNode.float_load`). A byte of a float is a
+  byte of that float (`Float_byte`), as a pointer's is its fragment: a store over part of it
+  leaves the others, all of them in order are the float again, and at an integer chunk each
+  reads `undefined`. Bytes are one float's where the bits agree, so `-0.0` is not `0.0`, and a
+  NaN is itself. CSE has no float chunk.
 - **The chunk `ptr`** is `int64`, as the symbolic memory's `ByteArith.norm_chunk` reads it.
 - **Globals** are allocated at their location, holding zeros at level 3 (`allocglobal`), then
   stored and given their permission by `dropperm`, as the symbolic memory does them. CSE's map
@@ -94,9 +96,10 @@ Gillian-C's concrete memory is CompCert's `Mem` behind Gillian-C's runtime
 - **A read before a block is an error.** Gillian-C's `malloc` keeps the size in the 8 bytes
   before the pointer, so `*(p - 1)` reads it (`wrapped_offset.c`, `FINDINGS.md` §2.20).
 - **A float is a float at its own chunk only.** CompCert stores a float's bits, so it can be
-  read back as an integer, or copied byte by byte; here that reads `undefined` (§8), and so
-  does a `float` read over integer bytes that are not all zero, which CompCert decodes (below).
-  Over zero bytes both read 0.
+  read back as an integer, or copied by a loop over `char`; here that reads `undefined` (§8), and
+  so does a `float` read over integer bytes that are not all zero, or over bytes of two floats,
+  which CompCert decodes (below). Over zero bytes both read 0, and a float copied in pieces by
+  `memcpy` is the float on both.
 - **A `float` reads back as stored.** Gillian-C's concrete memory crosses a `float` into
   CompCert's as a `double`'s bits and reads `2.5f` back as about `1.9e-09` (`FINDINGS.md`
   §2.21).
@@ -174,6 +177,7 @@ Each returns 0 in C (checked with gcc 16.2 at `-O0 -fwrapv`), and under `bulk-ex
 | `pass/address_wraps.c` | an address moved by `2^63` twice, up and down, as an `unsigned long` and as a pointer: it is where it was |
 | `pass/calloc_sizes.c` | `calloc` of 16384 bytes, of none, and of a product that does not fit in a `size_t`: `NULL`; `memset` of zeros inside a block, and of no byte |
 | `pass/float_from_calloc.c` | a `float` and a `double` read from `calloc`'d memory |
+| `pass/float_cut.c` | a `float` and a `double` copied in pieces by `memcpy`: in halves, across an array's elements, inside a structure, and with one byte away while its place holds another; a NaN in halves |
 | `pass/float_zeroed.c` | a `float` and a `double` read over zero bytes: set by `memset`, copied in by `memcpy` from an `int` 0, a `long` 0 and `calloc`'d bytes, stored a byte at a time |
 
 **Floats, as the front end compiles them** (this instance and Gillian-C alike, `FINDINGS.md`
@@ -188,22 +192,24 @@ floats for equality with `<=` and `>=`.
 | --- | --- | --- | --- | --- |
 | `differs/float_single.c` | 0 | returns 1 | returns 1 | `float` arithmetic is done in double precision (`FINDINGS.md` §2.23); Gillian-C does the same |
 | `differs/float_from_int_bytes.c` | 0 | fails | fails | a `float` over integer bytes that are not all zero reads `undefined` (below) |
+| `differs/float_two_floats.c` | 0 | fails | fails | a `double` over the low half of one and the high half of another reads `undefined` (below) |
 
 **A `float` read over integer bytes.** A `float` load reads the float stored at its chunk; `0.0`
 over a window whose bytes are all the integer zero, however they were stored (by `calloc` or
 `memset`, as an `int` or a `long` 0, or copied in by `memcpy`); and `undefined` over anything
-else: a float at the other chunk, a pointer or a piece of one, an undefined byte, an integer byte
-that is not zero. Both memories read it so (`float_load` in
+else: a float at the other chunk, bytes of two floats, a pointer or a piece of one, an undefined
+byte, an integer byte that is not zero. Both memories read it so (`float_load` in
 `cse-memory/lib/cse_concrete/CompactNode.ml`, `load_read` in
 `cse-memory/lib/cse_states/Node.ml`); the symbolic one, over bytes whose values the
 path does not decide, has two outcomes, `0.0` where they are all zero and `undefined` where they are
-not. It is the load only: a store, a split and a merge are unchanged, and a specification's `float`
-points-to is not found over zero bytes.
+not. It is the load only: a store over zero bytes is of the value stored, and a specification's
+`float` points-to is not found over zero bytes.
 
 C defines the `float` that `float_from_int_bytes.c` reads, the one the bytes of the `int` 1
-encode, so the program differs from C rather than failing as the programs at this directory's
-top do, each of which does something C leaves undefined. Gillian-C's concrete memory decodes
-the bytes, as C does, and returns 0 (`FINDINGS.md` §2.24).
+encode, and the `double` that `float_two_floats.c` reads, so these programs differ from C rather
+than failing as the programs at this directory's top do, each of which does something C leaves
+undefined. Gillian-C's concrete memory decodes the bytes, as C does, and returns 0 for the first
+(`FINDINGS.md` §2.24).
 
 ## Measured beside Gillian-C
 

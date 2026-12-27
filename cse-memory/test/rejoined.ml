@@ -298,6 +298,46 @@ let () =
              ~lo:(i 0) ~hi:(i 3)
              ~ins:[ i 3; A.chunk_expr int8u; N.defined_class_expr ])))
 
+(* a float: one value where the bits agree *)
+let () =
+  let num f = Expr.Lit (Num f) in
+  let single f : N.t = Single { chunk = Mfloat64; value = SVfloat (num f) } in
+  let element f = one ~ranged:false ~chunk:Mfloat64 (num f) in
+  let halves (a : N.t) (b : N.t) =
+    beside [ (N.slice a ~from:0 ~len:4, i 4) ] (N.slice b ~from:4 ~len:4)
+  in
+  let joined a b = not (kept (halves a b)) in
+  check "the halves of a float, stored alone or an element: the float"
+    (N.rejoin (halves (single 2.5) (single 2.5)) = single 2.5
+    && joined (element 2.5) (element 2.5)
+    && joined (element 2.5) (single 2.5));
+  check "... of 0.0 beside -0.0, which are equal: left as they are"
+    (List.for_all
+       (fun (a, b) -> not (joined a b))
+       [
+         (single 0., single (-0.));
+         (single (-0.), single 0.);
+         (element 0., element (-0.));
+         (element 0., single (-0.));
+         (single (-0.), element 0.);
+       ]);
+  check "... of -0.0, and of a NaN, which is not equal to itself: joined"
+    (List.for_all
+       (fun f ->
+         joined (single f) (single f)
+         && joined (element f) (element f)
+         && joined (element f) (single f))
+       [ -0.; nan ]);
+  check "... of a double beside a float's, or of two terms: left as they are"
+    (let f32 : N.t = Single { chunk = Mfloat32; value = SVsingle (num 2.5) } in
+     let named x : N.t = Single { chunk = Mfloat64; value = SVfloat (lv x) } in
+     kept
+       (beside
+          [ (N.slice (single 2.5) ~from:0 ~len:2, i 2) ]
+          (N.slice f32 ~from:2 ~len:2))
+     && kept (halves (named "#v") (named "#w"))
+     && joined (named "#v") (named "#v"))
+
 let () =
   Fmt.pr "%d checks, %d failures@." !checks !failures;
   if !failures > 0 then exit 1

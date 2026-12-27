@@ -81,7 +81,7 @@ let svalue = function
 let uvalue = function
   | U.Inner x -> "VInner (" ^ svalue x ^ ")"
   | U.Undefined -> "VUndefined"
-  | U.Float _ -> failwith "differential: a float value"
+  | U.Float _ | Float_byte _ -> failwith "differential: a float value"
 
 let an = function
   | AN.Single_node (v, c) ->

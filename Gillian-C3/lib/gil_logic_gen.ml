@@ -727,14 +727,22 @@ let trans_part_value asrt (chunk : Chunk.t) (value : CExpr.t) : Asrt.t * Expr.t
     ( a @ [ Asrt.pred getter [ v; n ] []; types NumberType n ],
       Expr.list [ Expr.string typ; n ] )
   in
+  let outside (lo, hi) n = Stdlib.(Z.lt n lo || Z.gt n hi) in
   match (chunk, value) with
+  | (Mint8unsigned | Mint16unsigned | Mint32), SVal (Sint (Int n))
+    when outside (Option.get (chunk_int_range chunk)) n ->
+      Fmt.failwith "%a: the value is not in the range of the type named"
+        CAssert.pp asrt
+  | Mint64, SVal (Slong (Int n)) when outside long_range n ->
+      Fmt.failwith "%a: the value is not in the range of the type named"
+        CAssert.pp asrt
   | Mfloat64, SVal (Sfloat _) | Mfloat32, SVal (Ssingle _) -> (a, v)
   | Mptr, SVal (Sptr _ | Sfunptr _) | Mint32, SVal (Sint _) -> (a, v)
   | Mint64, SVal (Slong _) -> (a, v)
   | Mptr, SVal (Slong (Int z)) when Z.equal z Z.zero -> (a, v)
   | (Mint8unsigned | Mint16unsigned), SVal (Sint _) ->
       int (Option.get (chunk_int_range chunk))
-  | _, SVal _ ->
+  | _, (SVal _ | SExpr (Int _ | Bool _ | String _ | Loc _)) ->
       Fmt.failwith "%a: the value is not one of the type named" CAssert.pp asrt
   | Mptr, _ -> (a @ [ Asrt.pred Internal_Predicates.is_ptr_opt [ v ] [] ], v)
   | Mfloat64, _ ->

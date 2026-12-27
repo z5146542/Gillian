@@ -124,6 +124,7 @@ differs() {
 
 differs '{{ "int", 1i }}' '{{ "int", 1i }}' float_single
 differs fails fails float_from_int_bytes
+differs fails fails float_two_floats
 
 # 5. Programs that must fail: the exit status, and the reason the run prints
 #    with --debug.
