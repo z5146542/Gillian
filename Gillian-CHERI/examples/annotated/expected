@@ -16,6 +16,8 @@
 # linked_list: twin2 loses the rest of the list at each step of a loop, and way1 reads a block
 # after free.
 #
+# parts: way1 gives a function other bytes of a pointer than it asks for.
+#
 # loop_forgotten: the invariant says nothing of the variable that the loop changes, so the
 # variable can be anything there, and not a number either.
 #
@@ -64,6 +66,9 @@ loops              verify  ok
 loops_twin         verify  postcondition in up_to
 null               verify  ok
 null_twin          verify  postcondition in by_nothing is_null not_null second
+parts              verify  ok
+parts_twin         verify  postcondition in around cut halves lent
+parts_way1         verify  other_bytes in cut
 rights_way0        verify  precondition in element
 rights_way1        verify  precondition in element
 rights_way2        verify  precondition in element

@@ -30,7 +30,8 @@ let owned n lo hi = leaf (Owned n) (lo, hi)
 let one c : N.t = Single { chunk = cap16; value = Scap c }
 
 (* bytes [from, from + len) of a capability, or of what may be one *)
-let part c from len : N.t = Sliced { chunk = cap16; elem = c; from; len }
+let part c from len : N.t =
+  N.slice (N.arr_node ~ranged:false cap16 (EList [ c ]) Expr.one_i) ~from ~len
 
 (* the elements of a list, as many as it has *)
 let many ?(ranged = false) chunk l : N.t =

@@ -14,7 +14,7 @@ type mem_ac =
 type genv_ac = GetDef
 type ac = AGEnv of genv_ac | AMem of mem_ac
 
-type ga = Single | Array | Hole | Zeros | Bounds | Freed
+type ga = Single | Array | Part | Hole | Zeros | Bounds | Freed
 [@@deriving yojson, show]
 
 (* Some things about the semantics of these Actions *)
@@ -73,6 +73,7 @@ let ac_from_str str =
 let str_ga = function
   | Single -> "mem_single"
   | Array -> "mem_array"
+  | Part -> "mem_part"
   | Hole -> "mem_hole"
   | Zeros -> "mem_zeros"
   | Bounds -> "mem_bounds"
@@ -81,6 +82,7 @@ let str_ga = function
 let ga_from_str_exn = function
   | "mem_single" -> Single
   | "mem_array" -> Array
+  | "mem_part" -> Part
   | "mem_bounds" -> Bounds
   | "mem_zeros" -> Zeros
   | "mem_hole" -> Hole

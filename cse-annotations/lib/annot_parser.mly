@@ -258,6 +258,8 @@ assertion:
     { CAssert.Array { ptr; size; chunk; content; malloced = false } }
   | MALLOCED_ARRAY; LBRACE; ptr = expression; COMMA; chunk = typ; COMMA; size = expression; COMMA; content = expression; RBRACE
     { CAssert.Array { ptr; size; chunk; content; malloced = true }}
+  | PART; LBRACE; ptr = expression; COMMA; chunk = typ; COMMA; from = INTEGER; COMMA; upto = INTEGER; COMMA; value = expression; RBRACE
+    { CAssert.Part { ptr; chunk; from = Z.to_int from; upto = Z.to_int upto; value } }
   | UNDEFS; LBRACE; ptr = expression; COMMA; size = expression; RBRACE
     { CAssert.Undefs (ptr, size)}
   | MALLOCED; LBRACE; ptr = expression; COMMA; ofs = expression; RBRACE
@@ -462,6 +464,7 @@ any_C_token:
   | LDBRACK
   | MALLOCED
   | ARRAY
+  | PART
   | ZEROS
   | PTRPLUS
   | MINUS

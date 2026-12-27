@@ -79,6 +79,7 @@ errors() {
     grep -q 'the init data names none' <<<"$1" && echo unnamed_global
     grep -v 'the init data names none' <<<"$1" |
       grep -qE 'not covered|Not_covered' && echo not_covered
+    grep -q 'asked of memory that is not known to hold them' <<<"$1" && echo other_bytes
     grep -q "Couldn't satisfy postcondition" <<<"$1" && echo postcondition
     if grep -q 'MATCH INVARIANT FAILURE' <<<"$1"; then
       echo invariant

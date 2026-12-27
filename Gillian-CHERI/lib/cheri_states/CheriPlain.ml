@@ -28,7 +28,7 @@ let rec node_plain : CheriNode.t -> bool = function
   | Single _ -> true
   | Array { chunk; values; ranged; _ } ->
       ranged || chunk_plain chunk || list_plain values
-  | Sliced { chunk; elem; _ } -> chunk_plain chunk || elem_plain elem
+  | Sliced { base; _ } -> node_plain base
   | Merged { left; right; _ } -> node_plain left && node_plain right
 
 (** [window_plain] *)

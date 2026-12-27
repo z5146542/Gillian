@@ -13,7 +13,7 @@ They are not an evaluation on C programs.
 | `permissions` | 9 | one right of a capability each, and its check | written here |
 | `runtime` | 109 | the procedures of `runtime/` | written here |
 | `specifications` | 12 | specifications, in GIL, for the mode `verify` | written here |
-| `annotated` | 67 | specifications in the comments of C files, for `verify` | written here |
+| `annotated` | 71 | specifications in the comments of C files, for `verify` | written here |
 | `annotated_refused` | 50 | annotations that the instance refuses, one in each | written here |
 | `on_trust` | 6 | what a proof can take on trust, and the line that the run prints for it | written here |
 | `paper` | 10 | the programs of the paper's evaluation | 1 |
@@ -46,8 +46,8 @@ script.
 Those of a C file are in its comments, and the instance's `README.md` says what they mean.
 The files `*_twin` of `annotated` keep the specification and have a fault in the C, but for
 `segments_twin`, `widths_twin` and `unsigned_negative`, whose claims are false. `steps`,
-`invariants` and `loop_shapes` have annotations in the bodies too, and `loops` has a loop
-without an invariant.
+`invariants`, `loop_shapes` and `parts` have annotations in the bodies too, and `loops` has a
+loop without an invariant.
 
 Nothing in `annotated` is taken on trust. A program of `on_trust` rests on something
 that is not checked, false in three of them, and the run has to say so: a success there is

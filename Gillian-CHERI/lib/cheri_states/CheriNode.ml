@@ -97,7 +97,7 @@ let produce (pred : Cse_states.Sigs.node_pred) ~lo ~ins ~outs =
         else refuse_program_form vs
   in
   match (pred, ins, outs) with
-  | Single, [ ch ], [ v ] when is_cap_chunk ch ->
+  | (Single, [ ch ], [ v ] | Part, ch :: _, [ v ]) when is_cap_chunk ch ->
       let* v = Delayed.reduce v in
       refuse_program_form [ v ]
   | Array, count :: ch :: _, [ xs ] when is_cap_chunk ch ->

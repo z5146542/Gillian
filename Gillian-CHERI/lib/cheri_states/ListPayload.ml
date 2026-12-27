@@ -18,7 +18,6 @@ let aligned ofs ch =
   else Expr.true_
 
 let byte_stores = true
-let slices = true
 
 (** A fragment, as its value *)
 type frag = Expr.t

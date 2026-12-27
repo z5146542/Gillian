@@ -25,11 +25,17 @@ type decline = string [@@deriving show, yojson]
       element is in one class, outs [[values]], a GIL list. The classes are
       [{{ "int" }}], an integer in the chunk's range, and [{{ "ptr" }}], a
       fragment of a pointer;
+    - [Part]: ins [[chunk; from; upto]], outs [[value]]: bytes [\[from, upto)]
+      of what a store of the value at the chunk builds, the window starting at
+      byte [from]; or [[chunk; from; upto; {{ "elem" }}]], where the out is an
+      element of any kind as an array's list holds it. [from] and [upto] are
+      literals;
     - [Hole]: ins [[hi]], no outs: undefined memory up to [hi];
     - [Zeros]: ins [[hi]], no outs.
 
     A resource over an empty window is false, not emp. *)
-type node_pred = Single | Array | Hole | Zeros [@@deriving show, yojson]
+type node_pred = Single | Array | Part | Hole | Zeros
+[@@deriving show, yojson]
 
 (** What an owned tree node holds: CSE's [Owned_Node] at the CompCert
     configuration. Values cross this interface as Gillian-C's GIL values
@@ -96,9 +102,9 @@ module type NODE = sig
 
   (** The resources a leaf over [\[lo, hi)] is, as (start, resource, ins, outs)
       with the ins leaving out the start, and the pure facts that go with them.
-      A leaf may be several resources: the two sides of a cut through one array
-      element keep the values beside the cut at their chunk and the cut value's
-      bytes beside them, which no one resource describes. *)
+      A leaf may be several resources: a cut through one array element keeps the
+      values beside the cut at their chunk and a part of the cut value beside
+      them, which no one resource describes. *)
   val assertions :
     t ->
     lo:Expr.t ->

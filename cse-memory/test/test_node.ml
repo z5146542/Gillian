@@ -174,7 +174,8 @@ let () =
   let load n ch w = values (run (N.load n ~lo:(i 0) ~hi:(i w) ~chunk:ch)) in
   check "load_ptr (:142)" (load ptr_node int64 8 = [ Ok (ptr 3) ]);
   check "load_int (:154)" (load int_node int64 8 = [ Ok (tlong (i 5)) ]);
-  (* a cut inside the pointer: the fragment arrays (split_ptr_3, :176) *)
+  (* a cut inside the pointer: a slice of it on each side, whose cells are the
+     fragment arrays' of split_ptr_3 (:185) *)
   let frag k = Expr.EList [ loc; i ((3 * 8) + k) ] in
   let frags a b =
     N.Array
@@ -185,9 +186,16 @@ let () =
         defined = false;
       }
   in
-  check "split_ptr_3 (:176)"
-    (values (run (N.split ptr_node ~lo:(i 0) ~hi:(i 8) ~at:(i 3)))
-    = [ Ok (frags 0 3, frags 3 8) ]);
+  let cells n w = values (run (N.cells n ~w:(i w) w)) in
+  (match values (run (N.split ptr_node ~lo:(i 0) ~hi:(i 8) ~at:(i 3))) with
+  | [ Ok (left, right) ] ->
+      check "a cut inside a pointer: two slices of it"
+        (left = N.slice ptr_node ~from:0 ~len:3
+        && right = N.slice ptr_node ~from:3 ~len:5);
+      check "split_ptr_3 (:185): the cells"
+        (cells left 3 = cells (frags 0 3) 3
+        && cells right 5 = cells (frags 3 8) 5)
+  | _ -> check "a cut inside a pointer" false);
   (* one fragment reads undefined at the byte chunk (frag_array_load, :196) *)
   check "a fragment loads undefined (frag_array_load, :196)"
     (values
@@ -617,32 +625,16 @@ let () =
              (N.Single { chunk = int16s; value = SV.SVint (i (-1)) })
              ~lo:(i 0) ~hi:(i 2) ~chunk:int16u))
     = [ Ok (tint (i 65535)) ]);
-  (* a cut through an int32 keeps its bytes *)
+  (* a cut through an int32 keeps the integer, a slice of it on each side *)
   let e = lv "#e" in
   let s32 = N.Single { chunk = int32; value = SV.SVint e } in
   (match values (run (N.split s32 ~lo:(i 0) ~hi:(i 4) ~at:(i 1))) with
-  | [
-   Ok
-     ( N.Single { chunk = c; value = SV.SVint b },
-       N.Array
-         {
-           chunk = c';
-           values = Expr.EList rest;
-           ranged = false;
-           defined = false;
-         } );
-  ] ->
-      check "split of an int32 at 1: a byte, then three bytes at int8u"
-        (Chunk.equal c int8u && Chunk.equal c' int8u
-        && List.length rest = 3
-        && b = A.byte_of e 0);
-      check "the byte reads back with no fork"
-        (values
-           (run
-              (N.load
-                 (N.Single { chunk = int8u; value = SV.SVint b })
-                 ~lo:(i 0) ~hi:(i 1) ~chunk:int8u))
-        = [ Ok (tint b) ])
+  | [ Ok (first, rest) ] ->
+      check "split of an int32 at 1: two slices of it"
+        (first = N.slice s32 ~from:0 ~len:1 && rest = N.slice s32 ~from:1 ~len:3);
+      check "the first byte reads back with no fork"
+        (values (run (N.load first ~lo:(i 0) ~hi:(i 1) ~chunk:int8u))
+        = [ Ok (tint (A.byte_of e 0)) ])
   | _ -> check "split of an int32 at 1" false);
   check "split of an int32 at a symbolic point: one branch per byte boundary"
     (List.length
@@ -707,14 +699,18 @@ let () =
     N.Array { chunk = int64; values = edk; ranged = false; defined = false }
   in
   let e0 = Expr.list_nth edk 0 in
-  let sl from len = N.Sliced { chunk = int64; elem = e0; from; len } in
+  let sl from len =
+    N.slice
+      (N.arr_node ~ranged:false int64 (Expr.EList [ e0 ]) (i 1))
+      ~from ~len
+  in
   let bs = run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3)) in
   check
     "a cut inside element 0 of a 2-element int64 array: one branch, no kind \
      read"
     (List.length bs = 1);
   match values bs with
-  | [ Ok (left, right) ] -> (
+  | [ Ok (left, right) ] ->
       check
         "the left side is a slice of element 0; the right one beside element 1 \
          at int64"
@@ -736,93 +732,68 @@ let () =
       check "a slice cut again: two slices of the element, one branch"
         (values (run (N.split (sl 3 5) ~lo:(i 3) ~hi:(i 8) ~at:(i 5)))
         = [ Ok (sl 3 2, sl 5 3) ]);
-      match N.assertions right ~lo:(i 3) ~hi:(i 16) with
-      | _ -> check "a slice is not exported (CSE's leaf_res)" false
-      | exception Failure _ ->
-          check "a slice is not exported (CSE's leaf_res)" true)
+      check "the right side's export: a part of the element, then an array"
+        (match N.assertions right ~lo:(i 3) ~hi:(i 16) with
+        | [ (s1, Part, ins, [ e ]); (s2, Array, _, _) ] ->
+            s1 = i 3
+            && s2 = i 8
+            && ins
+               = [ A.chunk_expr int64; i 3; i 8; EList [ Expr.string "elem" ] ]
+            && e = e0
+        | _ -> false)
   | _ -> check "a cut inside element 0 of a 2-element int64 array" false
 
-(* a cut inside one element of known kind: the element's cells on each side,
+(* a cut inside one element of known kind: a slice of the element on each side,
    and the merged leaf exports both of its resources *)
 let () =
   let e1 = Expr.list_nth edk 1 in
-  let a =
+  let int64s values =
     N.Array
       {
         chunk = int64;
-        values = Expr.EList [ ptr 3; e1 ];
+        values = Expr.EList values;
         ranged = false;
         defined = false;
       }
   in
-  let frag k = Expr.EList [ loc; i ((3 * 8) + k) ] in
-  let frags a b =
-    N.Array
-      {
-        chunk = int8u;
-        values = Expr.EList (List.init (b - a) (fun k -> frag (a + k)));
-        ranged = false;
-        defined = false;
-      }
+  let cut first =
+    values
+      (run ~types:ints
+         (N.split (int64s [ first; e1 ]) ~lo:(i 0) ~hi:(i 16) ~at:(i 3)))
   in
-  match values (run ~types:ints (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3))) with
-  | [ Ok (left, right) ] ->
+  let sides (whole : N.t) =
+    ( N.slice whole ~from:0 ~len:3,
+      N.Merged
+        {
+          left = N.slice whole ~from:3 ~len:5;
+          lwidth = i 5;
+          right = int64s [ e1 ];
+        } )
+  in
+  let exported right =
+    match N.assertions right ~lo:(i 3) ~hi:(i 16) with
+    | [
+     (s1, Sigs.Part, [ ch1; from; upto ], [ v ]);
+     (s2, Sigs.Array, [ count; ch2 ], _);
+    ] -> Some ((s1, ch1, from, upto, v), (s2, count, ch2))
+    | _ -> None
+  in
+  let part v = (i 3, A.chunk_expr int64, i 3, i 8, v) in
+  let rest = (i 8, i 1, A.chunk_expr int64) in
+  match (cut (ptr 3), cut (i 0x0102)) with
+  | [ Ok pointer ], [ Ok number ] ->
       check
-        "a cut inside a pointer element of an int64 array: one branch, its \
-         fragments on each side, element 1 at int64"
-        (left = frags 0 3
-        && right
-           = N.Merged
-               {
-                 left = frags 3 8;
-                 lwidth = i 5;
-                 right =
-                   N.Array
-                     {
-                       chunk = int64;
-                       values = Expr.EList [ e1 ];
-                       ranged = false;
-                       defined = false;
-                     };
-               });
-      check "the merged leaf's assertions: the fragments' class, then an array"
-        (match N.assertions right ~lo:(i 3) ~hi:(i 16) with
-        | [
-         (_, Sigs.Array, [ c1; _; cls ], _); (_, Sigs.Array, [ c2; ch2 ], _);
-        ] ->
-            c1 = i 5
-            && N.is_fragment_class cls
-            && c2 = i 1
-            && ch2 = A.chunk_expr int64
-        | _ -> false);
-      (* the same cut of an integer's bytes *)
-      let a' =
-        N.Array
-          {
-            chunk = int64;
-            values = Expr.EList [ i 0x0102; e1 ];
-            ranged = false;
-            defined = false;
-          }
-      in
-      check "the merged leaf's assertions: two resources, the second at 8"
-        (match
-           values (run ~types:ints (N.split a' ~lo:(i 0) ~hi:(i 16) ~at:(i 3)))
-         with
-        | [ Ok (_, right') ] -> (
-            match N.assertions right' ~lo:(i 3) ~hi:(i 16) with
-            | [
-             (s1, Sigs.Array, [ c1; ch1 ], _); (s2, Sigs.Array, [ c2; ch2 ], _);
-            ] ->
-                s1 = i 3
-                && s2 = i 8
-                && c1 = i 5
-                && c2 = i 1
-                && ch1 = A.chunk_expr int8u
-                && ch2 = A.chunk_expr int64
-            | _ -> false)
-        | _ -> false)
-  | _ -> check "a cut inside a pointer element of an int64 array" false
+        "a cut inside a pointer element of an int64 array: one branch, a slice \
+         of the pointer on each side, element 1 at int64"
+        (pointer
+        = sides (Single { chunk = int64; value = SV.Sptr ("$l_b", i 3) }));
+      check "... inside an integer element: slices of the integer"
+        (number = sides (Single { chunk = int64; value = SVlong (i 0x0102) }));
+      check "the merged leaf's assertions: a part of the pointer, then an array"
+        (exported (snd pointer) = Some (part (ptr 3), rest));
+      check "the merged leaf's assertions: a part of the integer, then an array"
+        (exported (snd number) = Some (part (tlong (i 0x0102)), rest))
+  | _ -> check "a cut inside a known element of an int64 array" false
 
 (* assertions round-trip: producing a leaf's resources gives the leaf back *)
 let () =
@@ -895,7 +866,54 @@ let () =
          ranged = false;
          defined = false;
        })
-    (i 3) (i 6)
+    (i 3) (i 6);
+  roundtrip "a slice of a pointer" (N.slice ptr_node ~from:3 ~len:5) (i 3) (i 8);
+  roundtrip "a slice of an integer"
+    (N.slice
+       (N.Single { chunk = int32; value = SV.SVint (lv "#x") })
+       ~from:1 ~len:2)
+    (i 5) (i 7)
+    ~types:[ ("#x", Type.IntType) ];
+  let element ?(ranged = false) ?(defined = false) chunk =
+    N.slice
+      (N.arr_node ~ranged ~defined chunk
+         (Expr.EList [ Expr.list_nth edk 0 ])
+         (i 1))
+      ~from:1 ~len:2
+  in
+  roundtrip "a slice of an element of unknown kind" (element int64) (i 1) (i 3)
+    ~types:ints;
+  roundtrip "a slice of an element at int32"
+    (element ~ranged:true int32)
+    (i 1) (i 3) ~types:ints;
+  roundtrip "a slice of a float"
+    (N.slice
+       (N.Single { chunk = Chunk.Mfloat64; value = SV.SVfloat (lv "#fl") })
+       ~from:1 ~len:2)
+    (i 1) (i 3)
+    ~types:[ ("#fl", NumberType) ];
+  check "a slice of an element of a defined array: a part of the integer"
+    (match
+       N.assertions
+         (element ~ranged:true ~defined:true int32)
+         ~lo:(i 1) ~hi:(i 3)
+     with
+    | [ (_, Part, [ _; from; upto ], [ EList [ Lit (String "int"); e ] ]) ] ->
+        Expr.equal from (i 1)
+        && Expr.equal upto (i 3)
+        && Expr.equal e (Expr.list_nth edk 0)
+    | _ -> false);
+  check "... with its type and its range"
+    (N.assertions_others
+       (element ~ranged:true ~defined:true int32)
+       ~lo:(i 1) ~hi:(i 3)
+    = List.map
+        (fun e -> Asrt.Pure e)
+        (N.ranged_facts int32 (Expr.list_nth edk 0)));
+  check "a slice of an element that may be out of its chunk's range: refused"
+    (match N.assertions (element int32) ~lo:(i 1) ~hi:(i 3) with
+    | _ -> false
+    | exception Failure _ -> true)
 
 (* floats: the port's own single, the value at its chunk and undefined at
    any other, as Gillian-C's *)
@@ -911,9 +929,22 @@ let () =
     (values (run (N.load sf ~lo:(i 0) ~hi:(i 4) ~chunk:f32)) = [ Ok fl ]);
   check "a float loads undefined at int32"
     (values (run (N.load sf ~lo:(i 0) ~hi:(i 4) ~chunk:int32)) = [ Ok undef ]);
-  check "a cut float leaves undefined halves"
+  let low = N.slice sf ~from:0 ~len:2 and high = N.slice sf ~from:2 ~len:2 in
+  check "a cut float leaves a slice of it on each side"
     (values (run (N.split sf ~lo:(i 0) ~hi:(i 4) ~at:(i 2)))
-    = [ Ok (N.Undef, N.Undef) ])
+    = [ Ok (low, high) ]);
+  let both = N.Merged { left = low; lwidth = i 2; right = high } in
+  check "... which put together again are the float"
+    (values (run (N.load both ~lo:(i 0) ~hi:(i 4) ~chunk:f32)) = [ Ok fl ]);
+  check "... and are no undefined memory"
+    (List.for_all
+       (fun n ->
+         match
+           values (run (N.consume Hole n ~lo:(i 0) ~hi:(i 2) ~ins:[ i 2 ]))
+         with
+         | [ Error _ ] -> true
+         | _ -> false)
+       [ low; both ])
 
 (* a float load over other content: the window read as an integer of its
    width, 0.0 where that integer is 0 and undefined elsewhere; at float32 and
@@ -986,8 +1017,7 @@ let () =
         (N.Merged { left = N.Zeros; lwidth = i (w - 1); right = N.Undef })
         ch undef;
       reads "pieces of a pointer read undefined" (bytes (frags 0 w)) ch undef;
-      (* at float32, half of a float64, which the cut leaves undefined; at
-         float64, two floats at float32 *)
+      (* at float32, half of a float64; at float64, two floats at float32 *)
       reads "a float at the other chunk reads undefined"
         (if w = 4 then
            match
@@ -1105,68 +1135,22 @@ let () =
   in
   match values (run (N.split a ~lo:(i 0) ~hi:(i 16) ~at:(i 3))) with
   | [ Ok (left, right) ] ->
-      let b k = i ((0x0102 lsr (8 * k)) land 255) in
-      check "a cut at 3 of an int64 array: three bytes on the left"
-        (left
-        = N.Array
-            {
-              chunk = int8u;
-              values = Expr.EList [ b 0; b 1; b 2 ];
-              ranged = false;
-              defined = false;
-            });
-      check "the right side: five bytes, then the second value at int64"
-        (right
-        = N.Merged
-            {
-              left =
-                N.Array
-                  {
-                    chunk = int8u;
-                    values = Expr.EList [ b 3; b 4; b 5; b 6; b 7 ];
-                    ranged = false;
-                    defined = false;
-                  };
-              lwidth = i 5;
-              right = N.Single { chunk = int64; value = SV.SVlong (i 7) };
-            });
+      let first : N.t = Single { chunk = int64; value = SVlong (i 0x0102) } in
+      let second : N.t = Single { chunk = int64; value = SVlong (i 7) } in
+      let bytes from upto = N.slice first ~from ~len:(upto - from) in
+      check "a cut at 3 of an int64 array: three bytes of a value on the left"
+        (left = bytes 0 3);
+      check "the right side: its five others, then the second value at int64"
+        (right = N.Merged { left = bytes 3 8; lwidth = i 5; right = second });
       check "cut at the pieces' boundary"
         (values (run (N.split right ~lo:(i 3) ~hi:(i 16) ~at:(i 8)))
-        = [
-            Ok
-              ( N.Array
-                  {
-                    chunk = int8u;
-                    values = Expr.EList [ b 3; b 4; b 5; b 6; b 7 ];
-                    ranged = false;
-                    defined = false;
-                  },
-                N.Single { chunk = int64; value = SV.SVlong (i 7) } );
-          ]);
+        = [ Ok (bytes 3 8, second) ]);
       check "cut inside the left piece"
         (values (run (N.split right ~lo:(i 3) ~hi:(i 16) ~at:(i 5)))
         = [
             Ok
-              ( N.Array
-                  {
-                    chunk = int8u;
-                    values = Expr.EList [ b 3; b 4 ];
-                    ranged = false;
-                    defined = false;
-                  },
-                N.Merged
-                  {
-                    left =
-                      N.Array
-                        {
-                          chunk = int8u;
-                          values = Expr.EList [ b 5; b 6; b 7 ];
-                          ranged = false;
-                          defined = false;
-                        };
-                    lwidth = i 3;
-                    right = N.Single { chunk = int64; value = SV.SVlong (i 7) };
-                  } );
+              ( bytes 3 5,
+                N.Merged { left = bytes 5 8; lwidth = i 3; right = second } );
           ]);
       let rejoined =
         Delayed.bind

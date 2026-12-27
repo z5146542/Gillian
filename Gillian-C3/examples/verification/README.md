@@ -2,20 +2,20 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds forty-four
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds sixty-nine
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
 
 runs all of them. It fails if a run fails, or if a run obtains no symbolic test, which is how a
-specification with a false precondition passes vacuously. Sixteen programs state a false
-specification, and the script fails if one is proved. Four more state a specification that
+specification with a false precondition passes vacuously. Twenty-nine programs state a false
+specification, and the script fails if one is proved. Five more state a specification that
 this instance refuses by name, and the script checks the message.
 
 ## How the logic differs from Gillian-C's
 
 - **A block's permission is stated once, by its own assertion.** A points-to, a struct, `ARRAY`,
-  `ZEROS` or `UNDEFS` states no permission:
+  `ZEROS`, `UNDEFS` or `PART` states no permission:
   - `MALLOCED(p, n)`, and with it `-m>` and `MARRAY`, states the block's bound `n` and the
     permission `malloc` gives it, `Freeable`;
   - `x -g> v` states the global's permission, at the level CompCert gives the global;
@@ -48,6 +48,23 @@ this instance refuses by name, and the script checks the message.
     the predicate is unfolded, the run stops with a type error. Where it is read before, the
     path is dropped: the run says `Vanished`, and proves whatever is claimed. Write such a
     list in the array itself.
+- **`PART(p, type, i, j, v)` states some bytes of a value**: bytes `i` to `j`, the last left
+  out, of `v` stored at `type`, the first of them where `p` points. The types are those of
+  `ARRAY`. `PART(p, ptr, 3, 8, ptr(#l, #o))` is what is left of a stored pointer when its first
+  three bytes are written over, for `p` three bytes past the pointer's place.
+  - `v` is a value that a cell of the type holds: a pointer or `NULL`, a float, or an integer
+    in the type's range. `i` and `j` are numbers. Bytes that the value does not have, and a
+    value written at another type, are refused by name.
+  - Parts of one value, side by side, are the value. Two parts under two names are not, unless
+    the specification says that the names are equal.
+  - It does not state that the value's place is aligned, as a points-to does: a program may keep
+    some bytes of a value where the value could not lie. A function that puts a pointer together
+    from its parts has to know that its place is aligned from elsewhere, as from
+    `p == ptr(#a, 0)`.
+  - A part of a pointer is what the pointer's fragments in an `ARRAY` of `char` say, in one
+    line. A function that asks for the fragments can be given a `PART`, and gives back the
+    fragments. A list of fragments can be claimed or given as a `PART` only where it is the
+    whole pointer.
 - **A pointer is valid where the specification owns its byte.** C's test of a pointer against
   `NULL`, and its comparisons of pointers, ask whether a pointer is valid. The memory answers
   from the block's bound where the specification owns it (`MALLOCED`, `-m>`). Elsewhere it
@@ -56,8 +73,8 @@ this instance refuses by name, and the script checks the message.
   verification fails.
 - **A points-to states its alignment** and that its object lies in the address space. So
   does `ARRAY`, and `MARRAY` with it: its offset is a multiple of the element's size, and its
-  elements end below `2^64`. `ZEROS` and `UNDEFS` state that their bytes end there, and
-  `MALLOCED(p, n)` that `n` is below `2^64`. A block is smaller than `2^64` and these lie
+  elements end below `2^64`. `ZEROS`, `UNDEFS` and `PART` state that their bytes end there,
+  and `MALLOCED(p, n)` that `n` is below `2^64`. A block is smaller than `2^64` and these lie
   inside it, so the pointer one past their end is a pointer too.
 - **A pointer's offset lies in `[0, 2^64)`**, as CompCert's `Ptrofs.unsigned`. A pointer a
   specification gives, `ptr(l, o)` and a struct's pointer member each state it. C's pointer
@@ -174,3 +191,25 @@ byte-order conversions defined as the identity.
 | `checks/nested_loops.c` | two nested loops whose invariants bind the same variable, each for its own value |
 | `checks/rebound_false.c` | a loop that gives another value to a variable that its invariant leaves unbound: refused by name |
 | `checks/rebound_frame_false.c` | the same for a variable that the invariant does not mention, and the state outside the loop does: refused by name |
+| `checks/cut_array.c` | four ints copied in two pieces, the first of which ends inside an int: the copy is the list |
+| `checks/cut_array_false.c` | the same, with the second piece one byte early: refused at its postcondition |
+| `checks/cut_element.c` | a byte of an array of a length that is not known, moved away before a loop and back after it: the array holds the list that it held, whether or not its elements are stated defined |
+| `checks/cut_element_false.c` | the same, with the byte moved back to another place: refused at its postcondition |
+| `checks/cut_pointer.c` | the same for a stored pointer, and a byte of it whose place is not known |
+| `checks/cut_pointer_false.c` | the same, with the byte moved back to the place after its own: refused at its postcondition |
+| `checks/cut_float.c` | a double copied in two pieces with a loop between them is the double |
+| `checks/cut_float_false.c` | a double copied in two halves, stated to leave undefined memory: refused at its postcondition |
+| `checks/part_join.c` | two parts of one pointer, side by side, are the pointer |
+| `checks/part_join_false.c` | parts of two pointers, stated to be the first: refused at its postcondition |
+| `checks/part_away.c` | a part of a pointer kept elsewhere, also where no pointer could lie, and put back |
+| `checks/part_away_false.c` | the same, with one byte less put back: refused at its postcondition |
+| `checks/part_lent.c` | a function that is given a part of a pointer, which may be `NULL`, and copies it |
+| `checks/part_lent_false.c` | a function that is given a part of a pointer, whose caller states another value for what the pointer points at: refused at its postcondition |
+| `checks/part_other_bytes_false.c` | a function that is given other bytes of a pointer than it asks for: refused by name at the call |
+| `checks/part_integer.c` | parts of an `int`, an `unsigned short` and a `long` |
+| `checks/part_integer_false.c` | half of an array's element, stated to be of another element: refused at its postcondition |
+| `checks/part_float.c` | parts of a double and of a float |
+| `checks/part_float_false.c` | parts of two doubles, stated to be the first: refused at its postcondition |
+| `checks/part_invariant.c` | an invariant that names a part of a pointer |
+| `checks/part_invariant_false.c` | the same, with a part of another pointer: refused at the invariant |
+| `checks/part_bounds.c` | bytes that an `int` does not have: refused by name |

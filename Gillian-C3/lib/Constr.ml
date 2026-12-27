@@ -71,6 +71,11 @@ module Others = struct
     let chunk_str = Expr.string (Chunk.to_string chunk) in
     pred Internal_Predicates.array_ptr_frags [ ptr; size; chunk_str; content ]
 
+  (** Bytes [\[from, upto)] of [value] at the chunk, the first at [ptr]. *)
+  let part_ptr ~ptr ~chunk ~from ~upto ~value =
+    let chunk_str = Expr.string (Chunk.to_string chunk) in
+    pred Internal_Predicates.part_ptr [ ptr; chunk_str; from; upto; value ]
+
   let ptr_add ~ptr ~to_add ~res =
     pred Internal_Predicates.ptr_add [ ptr; to_add; res ]
 end

@@ -38,16 +38,17 @@ let elem_untag ch e : Expr.t Delayed.t =
     capabilities and whose length is not known has no expression for its
     elements with their tags off. *)
 let rec node_untag (n : CheriNode.t) ~w : (CheriNode.t, string) DR.t =
-  let elem ch e = Delayed.map (elem_untag ch e) Result.ok in
   if CheriPlain.node_plain n then DR.ok n
   else
     match n with
     | Single { chunk; value = Scap c } ->
         DR.ok (CheriNode.Single { chunk; value = Scap (CapValue.untag c) })
     | Zeros | Undef | Single _ -> DR.ok n
-    | Sliced { chunk; elem = e; from; len } ->
-        let++ elem = elem chunk e in
-        CheriNode.Sliced { chunk; elem; from; len }
+    | Sliced { base; from; len } ->
+        let++ base =
+          node_untag base ~w:(Expr.int (CheriNode.value_width base))
+        in
+        CheriNode.slice base ~from ~len
     | Merged { left; lwidth; right } ->
         let** left = node_untag left ~w:lwidth in
         let++ right = node_untag right ~w:Expr.Infix.(w - lwidth) in

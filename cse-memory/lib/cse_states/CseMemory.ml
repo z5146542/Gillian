@@ -745,7 +745,7 @@ struct
   let adapt_pred_args name args =
     let open Delayed.Syntax in
     match (name, args) with
-    | ("single" | "array" | "hole" | "zeros"), loc :: ofs :: rest ->
+    | ("single" | "array" | "part" | "hole" | "zeros"), loc :: ofs :: rest ->
         let+ ofs = wrap ofs in
         loc :: ofs :: rest
     | _ -> Delayed.return args
@@ -765,6 +765,9 @@ struct
       | "single", [ loc; ofs; chunk; v ] ->
           let+ v = resolve_pointer s v in
           [ loc; ofs; chunk; v ]
+      | "part", [ loc; ofs; chunk; from; upto; v ] ->
+          let+ v = resolve_pointer s v in
+          [ loc; ofs; chunk; from; upto; v ]
       | _ -> Delayed.return args
     in
     produce p s args

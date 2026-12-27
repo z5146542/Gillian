@@ -48,6 +48,7 @@ rule read =
   | "MALLOCED" { MALLOCED }
   | "MARRAY"   { MALLOCED_ARRAY }
   | "ARRAY"    { ARRAY }
+  | "PART"     { PART }
   | "UNDEFS"   { UNDEFS }
   | "PERM"     { PERM }
   | "abstract" { ABSTRACT }

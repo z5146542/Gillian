@@ -494,14 +494,13 @@ let () =
 let () =
   let ptr = N.Single { chunk = int64; value = SV.Sptr ("$l_b", lv "#po") } in
   check "the first three bytes of a pointer, exported"
-    "an array of 3, \"int8unsigned\", {{ \"ptr\" }}: {{ {{ $l_b, (#po i* 8) \
-     }}, {{ $l_b, ((#po i* 8) i+ 1) }}, {{ $l_b, ((#po i* 8) i+ 2) }} }}"
+    "a part, \"int64\", 0, 3: {{ $l_b, #po }}"
     (answers
        (function
          | Ok (l, _) -> (
              match N.assertions l ~lo:(i 0) ~hi:(i 3) with
-             | [ (_, Array, ins, [ v ]) ] ->
-                 Fmt.str "an array of %s: %s"
+             | [ (_, Part, ins, [ v ]) ] ->
+                 Fmt.str "a part, %s: %s"
                    (String.concat ", " (List.map e_str ins))
                    (e_str v)
              | _ -> "?"

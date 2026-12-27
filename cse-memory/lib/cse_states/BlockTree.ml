@@ -462,6 +462,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
   let pred_to_str = function
     | Node_pred Single -> "single"
     | Node_pred Array -> "array"
+    | Node_pred Part -> "part"
     | Node_pred Hole -> "hole"
     | Node_pred Zeros -> "zeros"
     | Bounds_pred -> "bounds"
@@ -469,6 +470,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
   let pred_from_str = function
     | "single" -> Some (Node_pred Single)
     | "array" -> Some (Node_pred Array)
+    | "part" -> Some (Node_pred Part)
     | "hole" -> Some (Node_pred Hole)
     | "zeros" -> Some (Node_pred Zeros)
     | "bounds" -> Some Bounds_pred
@@ -486,6 +488,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
     [
       (Node_pred Single, [ "ofs"; "chunk" ], [ "value" ]);
       (Node_pred Array, [ "ofs"; "count"; "chunk" ], [ "values" ]);
+      (Node_pred Part, [ "ofs"; "chunk"; "from"; "upto" ], [ "value" ]);
       (Node_pred Hole, [ "lo"; "hi" ], []);
       (Node_pred Zeros, [ "lo"; "hi" ], []);
       (Bounds_pred, [], [ "size" ]);
@@ -766,6 +769,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
   let node_pred_ins = function
     | Sigs.Single -> 1
     | Array -> 2
+    | Part -> 3
     | Hole | Zeros -> 1
 
   let rec split_list n l =
@@ -793,12 +797,13 @@ module Make_unsealed (N : Sigs.NODE) = struct
         let* () = Delayed.assume_types [ (n, Type.IntType) ] in
         produce_bound t n
     | Node_pred p, lo :: rest -> (
-        (* An array with a class list ([Node.defined_class_expr]) has a third
-           in. *)
+        (* A class list ([Node.defined_class_expr]) is one more in, of an array
+           or a part. *)
         let n_ins =
+          let n = node_pred_ins p in
           match p with
-          | Sigs.Array when List.length rest = 4 -> 3
-          | _ -> node_pred_ins p
+          | (Sigs.Array | Part) when List.length rest = n + 2 -> n + 1
+          | _ -> n
         in
         match split_list n_ins rest with
         | Some (ins, outs) -> produce_node p t ~lo ~ins ~outs

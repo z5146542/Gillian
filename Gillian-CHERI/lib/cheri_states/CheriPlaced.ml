@@ -155,6 +155,14 @@ module Make
         if_cap v (learning (cap_in_place ofs v)) ~other:go
     | "single", [ ofs; Expr.Lit (String str); v ] when is_byte str ->
         if_fragment v (learning (in_place ofs v)) ~other:go
+    | "part", ofs :: Expr.Lit (String str) :: from :: _ :: rest
+      when is_cap_chunk str -> (
+        (* where the value starts that this is a part of *)
+        let start = Expr.Infix.(ofs - from) in
+        match rest with
+        | [ v ] | [ _; v ] ->
+            if_cap v (learning (cap_in_place start v)) ~other:go
+        | _ -> go ())
     | "array", [ ofs; count; Expr.Lit (String str); xs ] when is_cap_chunk str
       ->
         let* blk = go () in

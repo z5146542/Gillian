@@ -83,6 +83,7 @@
 %token FORALL
 %token MALLOCED
 %token ARRAY
+%token PART
 %token MALLOCED_ARRAY
 %token UNDEFS
 %token PERM

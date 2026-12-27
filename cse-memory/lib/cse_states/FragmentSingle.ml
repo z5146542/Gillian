@@ -31,11 +31,6 @@ module type PAYLOAD = sig
       undefined. *)
   val byte_stores : bool
 
-  (** Whether a cut inside a whole one leaves two slices of it, as CSE's does
-      ([CheriSymbolicBlockChecks.v] [cap_cut]), or its bytes, the values of its
-      fragments on either side. *)
-  val slices : bool
-
   (** One byte of a whole one ([pbyte]). *)
   type frag
 
@@ -84,7 +79,6 @@ module Pointer = struct
   let chunk = Chunk.Mint64
   let aligned = A.aligned
   let byte_stores = false
-  let slices = false
 
   let learned _ : Expr.t -> _ = function
     | LVar x -> ([], [ (x, Type.ListType) ])

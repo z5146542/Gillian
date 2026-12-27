@@ -73,8 +73,8 @@ let rec kind (n : Node.t) =
   | Undef -> "U"
   | Single { chunk; _ } -> "S" ^ Cse_memory.Chunk.to_string chunk
   | Array { chunk; _ } -> "A" ^ Cse_memory.Chunk.to_string chunk
-  | Sliced { chunk; from; len; _ } ->
-      Fmt.str "B%s[%d,%d)" (Cse_memory.Chunk.to_string chunk) from (from + len)
+  | Sliced { base; from; len } ->
+      Fmt.str "B%s[%d,%d)" (kind base) from (from + len)
   | Merged { left; right; _ } -> "(" ^ kind left ^ "|" ^ kind right ^ ")"
 
 let node_str = function
@@ -143,8 +143,8 @@ let shaped_tree_checks () =
     "bound=8 tree=(Aint32[0,8) Sint32[0,4) U[4,8))" (state_str a1);
   let a2 = load a1 Mint16unsigned (i 2) in
   check "run A load: x's upper bytes (run_A_load)"
-    "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) Aint8unsigned[0,2) \
-     Aint8unsigned[2,4)) U[4,8)) {{ \"int\", 258 }}"
+    "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) BSint32[0,2)[0,2) \
+     BSint32[2,4)[2,4)) U[4,8)) {{ \"int\", 258 }}"
     (outcomes with_value a2);
   let a2 =
     match a2 with
@@ -164,14 +164,13 @@ let shaped_tree_checks () =
     (outcomes with_value (load b1 Mint32 (i 0)));
   let w = run (B.load_subtree a2 ~lo:(i 0) ~hi:(i 4)) in
   check "run C source (run_C_source)"
-    "ok (Sint32[0,4) Aint8unsigned[0,2) Aint8unsigned[2,4))" (outcomes shape w);
+    "ok (Sint32[0,4) BSint32[0,2)[0,2) BSint32[2,4)[2,4))" (outcomes shape w);
   (match w with
   | [ Ok w ] ->
       check
         "run C (run_C_tree): x travels with its halves, the root an int32 array"
-        "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) Aint8unsigned[0,2) \
-         Aint8unsigned[2,4)) (Sint32[4,8) Aint8unsigned[4,6) \
-         Aint8unsigned[6,8)))"
+        "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) BSint32[0,2)[0,2) \
+         BSint32[2,4)[2,4)) (Sint32[4,8) BSint32[0,2)[4,6) BSint32[2,4)[6,8)))"
         (outcomes state_str (run (B.store_subtree a2 ~lo:(i 4) w)))
   | _ -> check "run C" "one payload" "no payload");
   check "run E: an undefined store folds (run_E_tree)" "ok bound=8 tree=U[0,8)"
@@ -275,14 +274,14 @@ let symbolic_checks () =
      little-endian *)
   let a1 = oks (store alloc8 Mint32 (i 0) x) |> one "store x" in
   check "a byte of x at a symbolic offset in [0,4)"
-    "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) Sint8unsigned[0,(o + 1)) \
-     Aint8unsigned[(o + 1),4)) U[4,8)) {{ \"int\", 4 }} | ok bound=8 \
-     tree=(Aint32[0,8) (Sint32[0,4) Aint8unsigned[0,o) Sint8unsigned[o,4)) \
+    "ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) BSint32[0,1)[0,(o + 1)) \
+     BSint32[1,4)[(o + 1),4)) U[4,8)) {{ \"int\", 4 }} | ok bound=8 \
+     tree=(Aint32[0,8) (Sint32[0,4) BSint32[0,3)[0,o) BSint32[3,4)[o,4)) \
      U[4,8)) {{ \"int\", 1 }} | ok bound=8 tree=(Aint32[0,8) (Sint32[0,4) \
-     Sint8unsigned[0,o) (Aint8unsigned[o,4) Sint8unsigned[o,(o + 1)) \
-     Aint8unsigned[(o + 1),4))) U[4,8)) {{ \"int\", 3 }} | ok bound=8 \
-     tree=(Aint32[0,8) (Sint32[0,4) Aint8unsigned[0,o) (Aint8unsigned[o,4) \
-     Sint8unsigned[o,(o + 1)) Aint8unsigned[(o + 1),4))) U[4,8)) {{ \"int\", 2 \
+     BSint32[0,1)[0,o) (BSint32[1,4)[o,4) BSint32[1,2)[o,(o + 1)) \
+     BSint32[2,4)[(o + 1),4))) U[4,8)) {{ \"int\", 3 }} | ok bound=8 \
+     tree=(Aint32[0,8) (Sint32[0,4) BSint32[0,2)[0,o) (BSint32[2,4)[o,4) \
+     BSint32[2,3)[o,(o + 1)) BSint32[3,4)[(o + 1),4))) U[4,8)) {{ \"int\", 2 \
      }}"
     (outcomes with_value
        (load

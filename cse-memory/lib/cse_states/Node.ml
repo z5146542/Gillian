@@ -94,13 +94,13 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             divide, the two sides of a cut through one array element, or a
             [ranged] run beside a run at its chunk not known to be in the
             chunk's range *)
-    | Sliced of { chunk : Chunk.t; elem : Expr.t; from : int; len : int }
-        (** bytes [\[from, from + len)] of the array element [elem] at [chunk],
-            an element whose kind a cut did not read ([Compact_Node.SSlicedZ] of
-            the one-element node, which [sarr_split] leaves), or of a whole
-            pointer whose cut leaves slices ([PAYLOAD.slices]): its cells are
-            those of the element under its kind, read when something reads them.
-            Never the whole element: [0 < len] and [len < size chunk] *)
+    | Sliced of { base : t; from : int; len : int }
+        (** bytes [\[from, from + len)] of the one value that [base] is, a
+            [Single] or an [Array] of one element whose kind a cut did not read
+            ([Compact_Node.SSlicedZ]): a cut inside a value leaves a slice of it
+            on each side. Its cells are the value's, read when something reads
+            them. Never the whole value: [0 < len] and [len] is less than the
+            value's width ([slice]) *)
   [@@deriving yojson]
 
   let rec pp fmt = function
@@ -114,9 +114,8 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
           (if defined then ", defined" else "")
     | Merged { left; lwidth; right } ->
         Fmt.pf fmt "@[<hov 1>[%a |%a| %a]@]" pp left Expr.pp lwidth pp right
-    | Sliced { chunk; elem; from; len } ->
-        Fmt.pf fmt "(bytes %d..%d of %a : %a)" from (from + len) Expr.pp elem
-          Chunk.pp chunk
+    | Sliced { base; from; len } ->
+        Fmt.pf fmt "(bytes %d..%d of %a)" from (from + len) pp base
 
   let ok = DR.ok
   let decline (msg : string) : ('a, decline) DR.t = DR.error msg
@@ -267,10 +266,6 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
                 (let learned, learned_types = P.learned ch e in
                  Delayed.return ~learned ~learned_types KPtr))
 
-  (** Whether [elem_kind] branches on the element [e]: [e] is not syntactic, so
-      it may be undefined. *)
-  let kind_branches e = Option.is_none (syntactic_kind e)
-
   (** The chunks at which the elements of a specification's array are integers
       in the chunk's range: every chunk but the pointer chunk, whose elements
       may be pointers, and the float chunks. At the byte chunk CSE keeps pointer
@@ -314,6 +309,13 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   let is_defined_class = is_class "int"
   let is_fragment_class = is_class "ptr"
+
+  (** The class of a part whose out is an element as an array's list holds it, a
+      number for an integer, and not a value: of an element of unknown kind no
+      expression says the value. *)
+  let element_class_expr = Expr.EList [ Expr.string "elem" ]
+
+  let is_element_class = is_class "elem"
 
   (** The elements of a list that is written out. *)
   let written_elems : Expr.t -> Expr.t list option = function
@@ -417,13 +419,21 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   let undef_cells n = List.init n (fun _ -> UCell)
 
+  (** The chunk of the one value that a slice's base is, and its width. *)
+  let value_chunk = function
+    | Single { chunk; _ } | Array { chunk; _ } -> chunk
+    | Zeros | Undef | Merged _ | Sliced _ ->
+        invalid_arg "Node.value_chunk: not a node of one value"
+
+  let value_width t = A.size (value_chunk t)
+
   (** The first [n] cells (a literal count) of a node [w] bytes wide
       ([Compact_Node.scells_br]). An array element of unknown kind is read under
-      its kind's branch ([elem_kind]), and so is the element a slice cuts, from
-      the slice's first byte ([scells_br] of [SSlicedZ a f]: [a]'s cells from
-      [f]). A merge whose left width is symbolic is read in one branch per place
-      its boundary can fall inside the window, and one where it falls at or past
-      the window's end: the pieces have positive widths. *)
+      its kind's branch ([run_elem_kind]), and a slice as its value is, from the
+      slice's first byte ([scells_br] of [SSlicedZ a f]: [a]'s cells from [f]).
+      A merge whose left width is symbolic is read in one branch per place its
+      boundary can fall inside the window, and one where it falls at or past the
+      window's end: the pieces have positive widths. *)
   let rec cells (t : t) ~(w : Expr.t) (n : int) : (cell list, decline) DR.t =
     match t with
     | Zeros -> ok (List.init n (fun _ -> Byte Expr.zero_i))
@@ -442,9 +452,9 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
                      value_cells chunk k e)))
         in
         Ok (take n (List.concat elems))
-    | Sliced { chunk; elem; from; len = _ } ->
-        let+ k = elem_kind chunk elem in
-        Ok (take n (drop from (value_cells chunk k elem)))
+    | Sliced { base; from; len = _ } ->
+        let++ cs = cells base ~w:(Expr.int (value_width base)) (from + n) in
+        drop from cs
     | Merged { left; lwidth; right } -> (
         let wr = Expr.Infix.(w - lwidth) in
         let at k =
@@ -481,25 +491,6 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         defined = false;
       }
 
-  (** The node a run of cells cut out of one value is ([Array_Node.cells_node]):
-      the byte-chunk array of their values (a byte, or a fragment's value), a
-      lone byte as a single, and undefined cells undefined. The array is not
-      [ranged]: it is no specification's. *)
-  let bytes_node (cs : cell list) : (t, decline) DR.t =
-    if cs = [] then decline "Node: an empty run of cells"
-    else if List.for_all (fun c -> c = UCell) cs then ok Undef
-    else if List.exists (fun c -> c = UCell) cs then
-      decline "Node: a run of undefined bytes beside defined ones in one value"
-    else
-      let value = function
-        | Byte b -> b
-        | Frag f -> P.frag_value f
-        | UCell -> assert false
-      in
-      match cs with
-      | [ Byte b ] -> ok (Single { chunk = A.byte_chunk; value = SVint b })
-      | _ -> ok (byte_array (List.map value cs))
-
   (** The number of values at chunk size [sc] in [w] bytes. *)
   let count_of (w : Expr.t) (sc : int) : Expr.t =
     if sc = 1 then w else A.fdiv_nonneg w (Z.of_int sc)
@@ -519,6 +510,90 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             Single { chunk = ch; value = sval_of_raw ch KPtr e }
         | _ -> Array { chunk = ch; values = xs; ranged; defined })
     | _ -> Array { chunk = ch; values = xs; ranged; defined }
+
+  (* ------------------------------------------------------------------ *)
+  (* The pieces of one element, side by side                             *)
+  (* ------------------------------------------------------------------ *)
+
+  (** Bytes [\[from, from + len)] of the one value that [base] is: the value
+      itself where they are all of it. Undefined bytes are undefined. *)
+  let slice (base : t) ~from ~len : t =
+    match base with
+    | Undef -> Undef
+    | _ when from = 0 && len = value_width base -> base
+    | _ -> Sliced { base; from; len }
+
+  (** The value two slices are of, if it is one: equal terms, or an element of
+      an array beside the single that holds the same value at its chunk, whose
+      cells are the element's. What one records of the value holds of it
+      wherever it was cut. *)
+  let one_value (a : t) (b : t) : t option =
+    match (a, b) with
+    | Array x, Array y
+      when Chunk.equal x.chunk y.chunk && Expr.equal x.values y.values ->
+        Some
+          (Array
+             {
+               x with
+               ranged = x.ranged || y.ranged;
+               defined = x.defined || y.defined;
+             })
+    | (Array { chunk; values; ranged; _ } as run), (Single v as single)
+    | (Single v as single), (Array { chunk; values; ranged; _ } as run)
+      when Chunk.equal chunk v.chunk
+           && Expr.equal values (EList [ raw_of_sval v.value ]) ->
+        Some (if ranged then run else single)
+    | Single _, Single _ when a = b -> Some a
+    | _ -> None
+
+  (** Two slices of one value that touch, as one ([Compact_Node.stouch]). *)
+  let touch (left : t) (right : t) : t option =
+    match (left, right) with
+    | Sliced l, Sliced r when l.from + l.len = r.from ->
+        one_value l.base r.base
+        |> Option.map (slice ~from:l.from ~len:(l.len + r.len))
+    | _ -> None
+
+  (** The node a reader is given ([Compact_Node.srejoin]): one of the same
+      cells, where slices of one value that stand side by side are one slice of
+      it, or the value. So a window that holds a value cut and put together
+      again is read as the value, and not through its bytes. The rest of the
+      window keeps its shape: the joined piece takes the left one's place, and
+      what was merged onto the right one is merged onto it in the same order
+      ([sput], [sattach]). A slice is of one value here, so a join always puts a
+      cut value back, which is the condition CSE's rule tests ([sinside]). A
+      node in which nothing touches is returned as it is. The rule looks at the
+      pieces alone and asks no solver. *)
+  let rec rejoin (t : t) : t =
+    let rec last = function
+      | Merged { right; _ } -> last right
+      | t -> t
+    in
+    let rec first = function
+      | Merged { left; _ } -> first left
+      | t -> t
+    in
+    (* [t] with [j] for its last piece *)
+    let rec put j = function
+      | Merged m -> Merged { m with right = put j m.right }
+      | _ -> j
+    in
+    (* [t], [w] bytes wide with the first piece of the other node in it, and the
+       rest of that node *)
+    let rec attach t ~w = function
+      | Merged { left; lwidth; right } ->
+          let left = attach t ~w left in
+          Merged { left; lwidth = Expr.Infix.(w + lwidth); right }
+      | _ -> t
+    in
+    match t with
+    | Merged m -> (
+        let left = rejoin m.left and right = rejoin m.right in
+        match touch (last left) (first right) with
+        | Some j -> attach (put j left) ~w:m.lwidth right
+        | None when left == m.left && right == m.right -> t
+        | None -> Merged { m with left; right })
+    | _ -> t
 
   (* ------------------------------------------------------------------ *)
   (* Decoding                                                            *)
@@ -676,7 +751,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   let load t ~lo ~hi ~chunk =
     let ch = A.norm_chunk chunk in
-    let** r = load_read t ~w:Expr.Infix.(hi - lo) ch in
+    let** r = load_read (rejoin t) ~w:Expr.Infix.(hi - lo) ch in
     Delayed.map (gil_of_read ch r) Result.ok
 
   (* ------------------------------------------------------------------ *)
@@ -724,10 +799,9 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   let is_zero_expr e = Expr.equal e Expr.zero_i
 
-  (** The slice [\[from, from + len)] of one value, cut [k] bytes in. *)
-  let cut_slice ~chunk ~elem ~from ~len k =
-    ( Sliced { chunk; elem; from; len = k },
-      Sliced { chunk; elem; from = from + k; len = len - k } )
+  (** Bytes [\[from, from + len)] of one value, cut [k] bytes in. *)
+  let cut_slice base ~from ~len k =
+    (slice base ~from ~len:k, slice base ~from:(from + k) ~len:(len - k))
 
   (** The run [\[from, from + len)] of an array at [ch], as a node. A run of one
       value names that element ([l-nth]) rather than a sublist of one. *)
@@ -801,18 +875,10 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       ([Array_Node.arr_slice] through [arr_split]). A cut on a value boundary
       keeps the chunk: the two runs of values, Gillian-C's [SVArray.array_sub].
       A cut inside value [j], [r] bytes in, keeps the values on either side at
-      their chunk, and value [j]'s two sides:
-      - where its kind is unknown ([kind_branches]), or it is a pointer whose
-        cut leaves slices ([PAYLOAD.slices]), as two slices of it, which read no
-        kind, as CSE's [Compact_Node.sarr_split] leaves a cut as slices of the
-        node and reads nothing;
-      - otherwise as its cells on each side, bytes ([cells_node]), which reading
-        a known kind does not branch on. An element of a [ranged] run is of
-        known kind: no chunk wider than a byte at which a run is [ranged] holds
-        a pointer.
-
-      The sides are not merged into the runs, which keeps a cut from reading the
-      kind of any other value. The runs on either side keep [ranged]. *)
+      their chunk, and value [j]'s two sides as two slices of it, which read no
+      kind, as CSE's [Compact_Node.sarr_split] leaves a cut as slices of the
+      node and reads nothing. The sides are not merged into the runs. The runs
+      on either side, and the slices' value, keep [ranged] and [defined]. *)
   let split_array ?(defined = false) ~ranged ch xs ~w ~d : (t * t, decline) DR.t
       =
     let sc = A.size ch in
@@ -826,19 +892,8 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     in
     let inside r =
       let j = A.fdiv_nonneg Expr.Infix.(d - Expr.int r) zsc in
-      let e = nth_e xs j in
-      let** before, after =
-        if kind_branches e || (P.slices && syntactic_kind e = Some KPtr) then
-          ok (cut_slice ~chunk:ch ~elem:e ~from:0 ~len:sc r)
-        else
-          let** cs =
-            Delayed.map (run_elem_kind ~ranged ~defined ch e) (fun k ->
-                Ok (value_cells ch k e))
-          in
-          let** before = bytes_node (take r cs) in
-          let++ after = bytes_node (drop r cs) in
-          (before, after)
-      in
+      let value = sub_run ~defined ~ranged ch xs ~from:j ~len:Expr.one_i in
+      let before, after = cut_slice value ~from:0 ~len:sc r in
       let** left =
         seq_after_count j
           (fun () -> sub_run ~defined ~ranged ch xs ~from:Expr.zero_i ~len:j)
@@ -877,33 +932,22 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   (** The cut of a node [w] bytes wide at [d] bytes in, [0 < d < w]
       ([Compact_Node.ssplit]): zeros and undefined bytes split into themselves
-      ([Compact_Node.sarr_split]); a single value into its bytes on either side,
-      which a split keeps, unlike Gillian-C's [Node.split], or into two slices
-      where it is a pointer whose cut leaves them ([PAYLOAD.slices]); an array
-      as [split_array]; a slice into two slices of the same element, reading
-      nothing ([sarr_split] of an [SSlicedZ], with the slice of a slice
-      flattened, GILLIAN_PORT.md §9.2 item 4); a merge where the cut falls. *)
+      ([Compact_Node.sarr_split]); a single value into two slices of it, unlike
+      Gillian-C's [Node.split], which keeps nothing; an array as [split_array];
+      a slice into two slices of the same value ([sarr_split] of an [SSlicedZ],
+      with the slice of a slice flattened, GILLIAN_PORT.md §9.2 item 4), none of
+      these reading a kind; a merge where the cut falls. *)
   let rec split_at (t : t) ~(w : Expr.t) ~(d : Expr.t) : (t * t, decline) DR.t =
     match t with
     | Zeros -> ok (Zeros, Zeros)
     | Undef -> ok (Undef, Undef)
-    | Single { chunk; value } ->
-        let kind, elem = kind_and_raw value in
-        let len = A.size chunk in
-        if P.slices && kind = KPtr then
-          at_literal_cut ~n:len d (fun k ->
-              ok (cut_slice ~chunk ~elem ~from:0 ~len k))
-        else
-          let cs = value_cells chunk kind elem in
-          at_literal_cut ~n:len d (fun k ->
-              let** l = bytes_node (take k cs) in
-              let++ r = bytes_node (drop k cs) in
-              (l, r))
+    | Single _ ->
+        let len = value_width t in
+        at_literal_cut ~n:len d (fun k -> ok (cut_slice t ~from:0 ~len k))
     | Array { chunk; values; ranged; defined } ->
         split_array ~defined ~ranged chunk values ~w ~d
-    | Sliced { chunk; elem; from; len } ->
-        at_literal_cut ~n:len d (fun k ->
-            ok (cut_slice ~chunk ~elem ~from ~len k))
+    | Sliced { base; from; len } ->
+        at_literal_cut ~n:len d (fun k -> ok (cut_slice base ~from ~len k))
     | Merged { left; lwidth; right } -> (
         let wr = Expr.Infix.(w - lwidth) in
         let at_boundary () = ok (left, right) in
@@ -980,16 +1024,18 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | _ -> false
 
   (** Whether a node visibly holds no undefined value: zeros, a single, a run
-      [visibly_defined], or a merge of such pieces. *)
+      [visibly_defined], a slice of such a value, or a merge of such pieces. *)
   let rec node_defined = function
     | Zeros | Single _ -> true
     | Array _ as a -> visibly_defined a
     | Merged { left; right; _ } -> node_defined left && node_defined right
-    | Undef | Sliced _ -> false
+    | Sliced { base; _ } -> node_defined base
+    | Undef -> false
 
-  (** Whether a node holds a [defined] run. *)
+  (** Whether a node holds a [defined] run, or a part of one. *)
   let rec holds_defined_run = function
     | Array { defined; _ } -> defined
+    | Sliced { base; _ } -> holds_defined_run base
     | Merged { left; right; _ } ->
         holds_defined_run left || holds_defined_run right
     | _ -> false
@@ -1123,6 +1169,14 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | Lit (String s) -> Option.map A.norm_chunk (chunk_of_string s)
     | _ -> None
 
+  (** The bytes [\[from, upto)] of a value at [ch] that a part is, if they are
+      written as literals and are some of the value's. *)
+  let part_of (ch : Chunk.t) ~from ~upto : (int * int) option =
+    match (A.lit_int_opt from, A.lit_int_opt upto) with
+    | Some from, Some upto when 0 <= from && from < upto && upto <= A.size ch ->
+        Some (from, upto)
+    | _ -> None
+
   (** Where a resource starting at [lo] ends, from its ins
       ([Compact_Node.ssingle_hi], [sarray_hi], [snamed_hi]). *)
   let rm_hi (pred : Sigs.node_pred) ~lo ~(ins : Expr.t list) : Expr.t option =
@@ -1134,6 +1188,11 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         Option.map
           (fun ch -> lo + (Expr.int (A.size ch) * count))
           (chunk_of_ins_expr c)
+    | Part, c :: from :: upto :: ([] | [ _ ]) ->
+        Option.bind (chunk_of_ins_expr c) (fun ch ->
+            Option.map
+              (fun (from, upto) -> lo + Expr.int Stdlib.(upto - from))
+              (part_of ch ~from ~upto))
     | (Hole | Zeros), [ hi ] -> Some hi
     | _ -> None
 
@@ -1215,6 +1274,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       match pred with
       | Single -> "single"
       | Array -> "array"
+      | Part -> "part"
       | Hole -> "hole"
       | Zeros -> "zeros"
     in
@@ -1222,11 +1282,10 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       name (Fmt.Dump.list Expr.pp) ins (Fmt.Dump.list Expr.pp) outs
 
   (** The run of an array of [count] elements [xs] at [ch] in the class
-      [{{ "ptr" }}], and its width: the byte array a cut of a stored pointer
-      leaves ([bytes_node]). It is false where [count] is not the list's length.
-      A list that is not written out raises, and so does an element that is no
-      pair of a location and an integer: nothing here would say which pointer
-      the fragments are of. *)
+      [{{ "ptr" }}], and its width: a byte array of the fragments' values. It is
+      false where [count] is not the list's length. A list that is not written
+      out raises, and so does an element that is no pair of a location and an
+      integer: nothing here would say which pointer the fragments are of. *)
   let fragment_array ch (xs : Expr.t) (count : Expr.t) : (t * Expr.t) Delayed.t
       =
     match (written_elems xs, written_fragments xs) with
@@ -1267,13 +1326,39 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         Delayed.resolve ~curr_pc
           (Delayed.return (List.exists (shows_element is_fragment) (forms xs))))
 
-  let produce
+  (** A part ([CompactNode.v] [spart_of_rm]) is the slice of the whole resource
+      it is a part of, a [Single] of the value or an [Array] of the one element,
+      produced under the same facts. It raises where its bounds are not literals
+      that lie in the value: the resource would be false, and a path that
+      vanishes proves whatever is claimed of it. *)
+  let rec produce
       (pred : Sigs.node_pred)
       ~lo
       ~(ins : Expr.t list)
       ~(outs : Expr.t list) : (t * Expr.t) Delayed.t =
     let open Expr.Infix in
     match (pred, ins, outs) with
+    | Part, c :: from :: upto :: cls, [ v ] -> (
+        match
+          Option.map (fun ch -> part_of ch ~from ~upto) (chunk_of_ins_expr c)
+        with
+        | None -> ill_shaped pred ~ins ~outs
+        | Some None ->
+            Fmt.failwith
+              "Node.produce: a part of a value at %a from byte %a to byte %a: \
+               the bytes have to be literals and to lie in the value"
+              Expr.pp c Expr.pp from Expr.pp upto
+        | Some (Some (from, upto)) -> (
+            let whole pred ins outs =
+              Delayed.map (produce pred ~lo ~ins ~outs) (fun (value, _) ->
+                  let len = Stdlib.(upto - from) in
+                  (slice value ~from ~len, lo + Expr.int len))
+            in
+            match cls with
+            | [] -> whole Single [ c ] [ v ]
+            | [ cls ] when is_element_class cls ->
+                whole Array [ Expr.one_i; c ] [ Expr.EList [ v ] ]
+            | _ -> ill_shaped pred ~ins ~outs))
     | Single, [ c ], [ v ] -> (
         match chunk_of_ins_expr c with
         | Some ch ->
@@ -1372,14 +1457,60 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             (Option.map (fun v -> Expr.list_repeat v k))
       | _ -> Delayed.return None
 
+  (** The raw elements a run of cells is at [ch]
+      ([Compact_Node.scells_array_c]): at the byte chunk each cell's byte; at a
+      wider chunk each [size ch] cells decoded; [undefined] for an undefined
+      cell, or a group of undefined cells; [None] where a group is partly
+      undefined, or, at the byte chunk, a cell is a pointer fragment, which an
+      array of integers does not hold (CSE's [scells_array_c] reads it as its
+      fragment value; here [consume_fragments] does). *)
+  let elements_of_cells (cs : cell list) (ch : Chunk.t) :
+      Expr.t list option Delayed.t =
+    if Chunk.equal ch A.byte_chunk then
+      Delayed.return
+        (List.fold_right
+           (fun c acc ->
+             match (c, acc) with
+             | _, None -> None
+             | Byte b, Some l -> Some (b :: l)
+             | UCell, Some l -> Some (Expr.Lit Undefined :: l)
+             | Frag _, Some _ -> None)
+           cs (Some []))
+    else
+      let sc = A.size ch in
+      let rec groups = function
+        | [] -> []
+        | l -> take sc l :: groups (drop sc l)
+      in
+      let+ reads =
+        Delayed.all
+          (List.map
+             (fun g ->
+               if List.for_all (fun c -> c = UCell) g then
+                 Delayed.return (RFloat (Expr.Lit Undefined))
+               else decode_int g ch)
+             (groups cs))
+      in
+      List.fold_right
+        (fun r acc ->
+          match (r, acc) with
+          | _, None -> None
+          | RInt v, Some l -> Some (v :: l)
+          | RPtr p, Some l -> Some (p :: l)
+          | RFloat (Lit Undefined), Some l -> Some (Expr.Lit Undefined :: l)
+          | (RFloat _ | RUndef), Some _ -> None)
+        reads (Some [])
+
   (** The values of a node [w] bytes wide as one list at [ch], where it is a run
       at [ch] ([Compact_Node.sarray_vals]): its own list; zeros, inside a merge,
       as zero values where [ch]'s width divides them; a merge of such pieces as
-      their lists joined ([l+]). [None] where it is not. At a [ranged_chunk] the
-      list holds integers in the chunk's range, as a specification's array there
-      does: a [ranged] run gives its list, a single its value by [ranged_int],
-      and any other run its list by [ranged_list]; where that is [None], the
-      node is read through its cells. *)
+      their lists joined ([l+]); a slice whose width [ch]'s divides, its cells
+      read at [ch], so that a part of a value beside a run of any length is read
+      with it. [None] where it is not. At a [ranged_chunk] the list holds
+      integers in the chunk's range, as a specification's array there does: a
+      [ranged] run gives its list, a single its value by [ranged_int], and any
+      other run its list by [ranged_list]; where that is [None], the node is
+      read through its cells. *)
   let rec array_vals (t : t) ~(w : Expr.t) (ch : Chunk.t) :
       Expr.t option Delayed.t =
     let sc = A.size ch in
@@ -1418,6 +1549,13 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             match b with
             | None -> None
             | Some b -> Some (Expr.list_cat a b)))
+    | Sliced { len; _ } when len mod sc = 0 && not (A.is_float_chunk ch) -> (
+        let* cs = cells t ~w len in
+        match cs with
+        | Error _ -> Delayed.return None
+        | Ok cs ->
+            Delayed.map (elements_of_cells cs ch)
+              (Option.map (fun l -> Expr.EList l)))
     | _ -> Delayed.return None
 
   (** A single at [ch] read off a node [w] bytes wide, [w] being [ch]'s width,
@@ -1469,50 +1607,6 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
                  (undefined bytes, or pointer fragments that are no one \
                  pointer)"
           | r -> out (gil_of_read ch r))
-
-  (** The raw elements a run of cells is at [ch]
-      ([Compact_Node.scells_array_c]): at the byte chunk each cell's byte; at a
-      wider chunk each [size ch] cells decoded; [undefined] for an undefined
-      cell, or a group of undefined cells; [None] where a group is partly
-      undefined, or, at the byte chunk, a cell is a pointer fragment, which an
-      array of integers does not hold (CSE's [scells_array_c] reads it as its
-      fragment value; here [consume_fragments] does). *)
-  let elements_of_cells (cs : cell list) (ch : Chunk.t) :
-      Expr.t list option Delayed.t =
-    if Chunk.equal ch A.byte_chunk then
-      Delayed.return
-        (List.fold_right
-           (fun c acc ->
-             match (c, acc) with
-             | _, None -> None
-             | Byte b, Some l -> Some (b :: l)
-             | UCell, Some l -> Some (Expr.Lit Undefined :: l)
-             | Frag _, Some _ -> None)
-           cs (Some []))
-    else
-      let sc = A.size ch in
-      let rec groups = function
-        | [] -> []
-        | l -> take sc l :: groups (drop sc l)
-      in
-      let+ reads =
-        Delayed.all
-          (List.map
-             (fun g ->
-               if List.for_all (fun c -> c = UCell) g then
-                 Delayed.return (RFloat (Expr.Lit Undefined))
-               else decode_int g ch)
-             (groups cs))
-      in
-      List.fold_right
-        (fun r acc ->
-          match (r, acc) with
-          | _, None -> None
-          | RInt v, Some l -> Some (v :: l)
-          | RPtr p, Some l -> Some (p :: l)
-          | RFloat (Lit Undefined), Some l -> Some (Expr.Lit Undefined :: l)
-          | (RFloat _ | RUndef), Some _ -> None)
-        reads (Some [])
 
   (** An array at [ch] read off a node [w] bytes wide, up to cells
       ([Compact_Node.sarray_payload_c] under [sarray_branches_by], the OX
@@ -1632,7 +1726,8 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       piece: a piece recorded or visibly defined ([node_defined]) passes; a run
       of literal width or a literal list not recorded has each element that is
       not syntactically a value tested against [undefined], the undefined case
-      declining; any other piece declines, with no solver call. *)
+      declining; a slice is checked as its value is; any other piece declines,
+      with no solver call. *)
   let rec check_defined (t : t) ~(w : Expr.t) : (unit, decline) DR.t =
     if node_defined t then ok ()
     else
@@ -1671,6 +1766,8 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
               decline
                 "Node.consume: a defined array over a run of symbolic count \
                  not recorded defined")
+      | Sliced { base; _ } ->
+          check_defined base ~w:(Expr.int (value_width base))
       | _ ->
           decline
             "Node.consume: a defined array over memory that may be undefined"
@@ -1703,9 +1800,49 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
           Delayed.return ~learned (Ok outs)
       | _ -> ok outs
 
+  (** [CompactNode.v] [saround]: the whole value at [ch] whose bytes from [from]
+      on a node of [len] bytes is, if the node says so: a slice at that place of
+      a value, or, where a value at [ch] is a part of a wider one, of the wider
+      one's bytes around it; and undefined bytes, which are a part of
+      [undefined]. A part that is all of the value is whatever the node is. *)
+  let value_around (t : t) (ch : Chunk.t) ~from ~len : t option =
+    let size = A.size ch in
+    match t with
+    | _ when from = 0 && len = size -> Some t
+    | Undef -> Some Undef
+    | Sliced { base; from = at; len = _ }
+      when from <= at && at - from + size <= value_width base ->
+        Some (slice base ~from:(at - from) ~len:size)
+    | _ -> None
+
+  (** A part read off a node ([CompactNode.v] [spart_outs]): the whole value
+      around it is read as a [Single] at [ch], or, where the element is asked
+      for, as an [Array] of one. Fragments that are listed and not all of a
+      pointer, slices of two values, and other bytes than are asked for decline.
+  *)
+  let consume_part (t : t) (ch : Chunk.t) ~from ~upto ~cls :
+      (Expr.t list, decline) DR.t =
+    let whole = Expr.int (A.size ch) in
+    match value_around t ch ~from ~len:(upto - from) with
+    | None ->
+        decline
+          (Fmt.str
+             "Node.consume: bytes %d to %d of a value at %s are asked of \
+              memory that is not known to hold them"
+             from upto (Chunk.to_string ch))
+    | Some value -> (
+        match cls with
+        | [] -> consume_single value ~w:whole ch
+        | [ cls ] when is_element_class cls ->
+            let++ outs = consume_array value ~w:whole ch in
+            List.map (fun xs -> nth xs 0) outs
+        | _ ->
+            decline "Node.consume: a part whose class list is none of its own")
+
   let consume (pred : Sigs.node_pred) (t : t) ~lo ~hi ~(ins : Expr.t list) :
       (Expr.t list, decline) DR.t =
     let w = Expr.Infix.(hi - lo) in
+    let t = rejoin t in
     match (pred, ins) with
     | Hole, [ _ ] -> (
         match t with
@@ -1733,6 +1870,13 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         match chunk_of_ins_expr c with
         | Some ch -> consume_fragments t ~w ch
         | None -> decline "Node.consume: array with no chunk name")
+    | Part, c :: from :: upto :: cls -> (
+        match
+          Option.bind (chunk_of_ins_expr c) (fun ch ->
+              Option.map (fun part -> (ch, part)) (part_of ch ~from ~upto))
+        with
+        | Some (ch, (from, upto)) -> consume_part t ch ~from ~upto ~cls
+        | None -> decline "Node.consume: part with ill-formed ins")
     | Array, [ _; _; _ ] ->
         decline
           "Node.consume: an array whose class list is neither {{ \"int\" }} \
@@ -1745,9 +1889,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
 
   let gil_of_sval_undelayed v = fst (SVal.to_gil_expr_undelayed v)
 
-  (** Whether the list [xs] visibly holds a fragment's value, or a pointer. A
-      run cut out of a stored pointer holds its fragments as literals
-      ([bytes_node]). *)
+  (** Whether the list [xs] visibly holds a fragment's value, or a pointer. *)
   let holds_fragment =
     shows_element (fun e ->
         syntactic_kind e = Some KPtr || is_written_fragment e)
@@ -1755,14 +1897,15 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   (** The resources a leaf over [\[lo, hi)] is, each with where it starts: a
       zeros node is [zeros], an undefined one [undef], a single a [single] at
       its chunk, an array an [array] of its count, and a merge its two pieces'.
-      A summary with no cells is no leaf and has none. A slice has none either:
-      no one resource holds part of a value of unknown kind, and CSE does not
-      export a slice ([BiAbductionInstance.leaf_res]). A [ranged] run is
-      exported as an [array], which a produce makes [ranged] again. A run of
-      pointer fragments, as a cut of a stored pointer leaves, is the [array] of
-      the class [{{ "ptr" }}]. A run that holds fragments beside other bytes, or
-      a part of a run of them, has none: no class says it, and an [array] with
-      no class is of integers. *)
+      A summary with no cells is no leaf and has none. A slice is a [part] of
+      its value, and an element of a [defined] array is an integer. Any other
+      element's kind is not known, and its part is of the element, in the class
+      [{{ "elem" }}]; one that may lie out of its chunk's range has no resource:
+      a produce would take it to be in range. A [ranged] run is exported as an
+      [array], which a produce makes [ranged] again. A run of pointer fragments
+      is the [array] of the class [{{ "ptr" }}]. A run that holds fragments
+      beside other bytes, or a part of a run of them, has none: no class says
+      it, and an [array] with no class is of integers. *)
   let rec assertions (t : t) ~lo ~hi :
       (Expr.t * Sigs.node_pred * Expr.t list * Expr.t list) list =
     match t with
@@ -1789,14 +1932,40 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | Merged { left; lwidth; right } ->
         let mid = Expr.Infix.(lo + lwidth) in
         assertions left ~lo ~hi:mid @ assertions right ~lo:mid ~hi
-    | Sliced _ ->
-        failwith "Node.assertions: a slice of one value is not exported"
+    | Sliced { base; from; len } -> (
+        let part cls v =
+          let bounds = [ Expr.int from; Expr.int (from + len) ] in
+          [
+            ( lo,
+              Sigs.Part,
+              (A.chunk_expr (value_chunk base) :: bounds) @ cls,
+              [ v ] );
+          ]
+        in
+        match base with
+        | Single { value; _ } -> part [] (gil_of_sval_undelayed value)
+        | Array { chunk; _ }
+          when ranged_chunk chunk && not (visibly_ranged chunk base) ->
+            failwith
+              "Node.assertions: a slice of an array's element that may be out \
+               of its chunk's range is not exported"
+        | Array { chunk; values; defined = true; _ } ->
+            part []
+              (gil_of_sval_undelayed (sval_of_raw chunk KInt (nth values 0)))
+        | Array { values; _ } -> part [ element_class_expr ] (nth values 0)
+        | Zeros | Undef | Merged _ | Sliced _ -> assert false)
 
   (** The pure facts that go with [assertions]: the types of a single's value,
-      and the length of an array whose list is not literal. *)
+      the length of an array whose list is not literal, and the type and range
+      of an element of a [defined] array that a part is of. *)
   let rec assertions_others (t : t) ~lo ~hi : Asrt.atom list =
     match t with
-    | Zeros | Undef | Sliced _ -> []
+    | Zeros | Undef -> []
+    | Sliced { base = Single _ as single; _ } ->
+        assertions_others single ~lo ~hi
+    | Sliced { base = Array { chunk; values; defined = true; _ }; _ } ->
+        List.map (fun e -> Asrt.Pure e) (ranged_facts chunk (nth values 0))
+    | Sliced _ -> []
     | Single { value; _ } -> (
         match snd (SVal.to_gil_expr_undelayed value) with
         | [] -> []
@@ -1819,7 +1988,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | Zeros | Undef -> SS.empty
     | Single { value; _ } -> NSVal.lvars value
     | Array { values; _ } -> Expr.lvars values
-    | Sliced { elem; _ } -> Expr.lvars elem
+    | Sliced { base; _ } -> lvars base
     | Merged { left; lwidth; right } ->
         SS.union (lvars left) (SS.union (Expr.lvars lwidth) (lvars right))
 
@@ -1827,7 +1996,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | Zeros | Undef -> SS.empty
     | Single { value; _ } -> NSVal.alocs value
     | Array { values; _ } -> Expr.alocs values
-    | Sliced { elem; _ } -> Expr.alocs elem
+    | Sliced { base; _ } -> alocs base
     | Merged { left; lwidth; right } ->
         SS.union (alocs left) (SS.union (Expr.alocs lwidth) (alocs right))
 
@@ -1837,8 +2006,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         Single { chunk; value = NSVal.substitution ~le_subst value }
     | Array { chunk; values; ranged; defined } ->
         Array { chunk; values = le_subst values; ranged; defined }
-    | Sliced { chunk; elem; from; len } ->
-        Sliced { chunk; elem = le_subst elem; from; len }
+    | Sliced s -> Sliced { s with base = substitution ~le_subst s.base }
     | Merged { left; lwidth; right } ->
         Merged
           {
@@ -1851,7 +2019,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | Zeros | Undef -> true
     | Single { value; _ } -> Expr.is_concrete (raw_of_sval value)
     | Array { values; _ } -> Expr.is_concrete values
-    | Sliced { elem; _ } -> Expr.is_concrete elem
+    | Sliced { base; _ } -> is_concrete base
     | Merged { left; lwidth; right } ->
         is_concrete left && Expr.is_concrete lwidth && is_concrete right
 end

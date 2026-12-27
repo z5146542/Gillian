@@ -36,3 +36,27 @@
  (alias runtest)
  (action
   (run %{exe:ranged_arrays.exe})))
+
+; The slices of one element, side by side, read as the element.
+
+(executable
+ (name rejoined)
+ (modules rejoined)
+ (libraries cse-memory gillian fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:rejoined.exe})))
+
+; A part of a value as a resource of the node layer.
+
+(executable
+ (name parts)
+ (modules parts)
+ (libraries cse-memory gillian fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:parts.exe})))

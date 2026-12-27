@@ -707,6 +707,45 @@ let lists_fragments (chunk : Chunk.t) (content : Expr.t) =
   | Mint8unsigned, EList (_ :: _ as elems) -> List.for_all is_pair elems
   | _ -> false
 
+(** The value of a [PART], with what says that a cell of its type holds it, as a
+    structure's field is stated: a pointer or [NULL], a float, or an integer in
+    the type's range, the last two written with their number, from which a plan
+    learns a variable that stands for the whole value. *)
+let trans_part_value asrt (chunk : Chunk.t) (value : CExpr.t) : Asrt.t * Expr.t
+    =
+  let a, _, v = trans_expr value in
+  let integer range getter typ =
+    let n = Expr.LVar (fresh_lvar ()) in
+    ( a @ [ Asrt.pred getter [ v; n ] []; types IntType n; range_asrt range n ],
+      Expr.list [ Expr.string typ; n ] )
+  in
+  let int range =
+    integer range Internal_Predicates.int_get CConstants.VTypes.int_type
+  in
+  let float getter typ =
+    let n = Expr.LVar (fresh_lvar ()) in
+    ( a @ [ Asrt.pred getter [ v; n ] []; types NumberType n ],
+      Expr.list [ Expr.string typ; n ] )
+  in
+  match (chunk, value) with
+  | Mfloat64, SVal (Sfloat _) | Mfloat32, SVal (Ssingle _) -> (a, v)
+  | Mptr, SVal (Sptr _ | Sfunptr _) | Mint32, SVal (Sint _) -> (a, v)
+  | Mint64, SVal (Slong _) -> (a, v)
+  | Mptr, SVal (Slong (Int z)) when Z.equal z Z.zero -> (a, v)
+  | (Mint8unsigned | Mint16unsigned), SVal (Sint _) ->
+      int (Option.get (chunk_int_range chunk))
+  | _, SVal _ ->
+      Fmt.failwith "%a: the value is not one of the type named" CAssert.pp asrt
+  | Mptr, _ -> (a @ [ Asrt.pred Internal_Predicates.is_ptr_opt [ v ] [] ], v)
+  | Mfloat64, _ ->
+      float Internal_Predicates.float_get CConstants.VTypes.float_type
+  | Mfloat32, _ ->
+      float Internal_Predicates.single_get CConstants.VTypes.single_type
+  | Mint64, _ ->
+      integer long_range Internal_Predicates.long_get
+        CConstants.VTypes.long_type
+  | _, _ -> int (Option.get (chunk_int_range chunk))
+
 let rec trans_asrt ~fname ~ann asrt =
   let conjs = star_conjuncts asrt in
   let paired = paired_ints_in conjs in
@@ -756,6 +795,20 @@ and trans_atom ~fname ~ann ~paired asrt =
       a1 @ a2 @ a3
       @ [ array_ptr ~ptr ~chunk ~size ~content ]
       @ window @ malloc_p
+  | Part { ptr; chunk; from; upto; value } ->
+      let size = Chunk.size chunk in
+      if Stdlib.(from < 0 || upto <= from || size < upto) then
+        Fmt.failwith
+          "%a: the value has bytes 0 to %d, and a part is one or more of them"
+          CAssert.pp asrt size;
+      let a1, _, ptr = trans_expr ptr in
+      let a2, value = trans_part_value asrt chunk value in
+      let from = Expr.int from and upto = Expr.int upto in
+      (* Nothing is said of alignment: a program can keep some bytes of a value
+         where the value itself could not lie, as in an array of char. *)
+      a1 @ a2
+      @ [ Constr.Others.part_ptr ~ptr ~chunk ~from ~upto ~value ]
+      @ window_placement ~ptr ~align:Z.one ~size:Expr.Infix.(upto - from)
   | Malloced (e1, e2) ->
       let a1, _, ce1 = trans_expr e1 in
       let a2, _, ce2 = trans_expr e2 in

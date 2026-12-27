@@ -198,6 +198,15 @@ module CAssert = struct
         content : CExpr.t;
         malloced : bool;
       }
+    | Part of {
+        ptr : CExpr.t;
+        chunk : Chunk.t;
+        from : int;
+        upto : int;
+        value : CExpr.t;
+      }
+        (** Bytes [\[from, upto)] of a value at the chunk, the first of them
+            where the pointer points *)
     | Undefs of (CExpr.t * CExpr.t)
     | Perm of (CExpr.t * CExpr.t)
         (** The permission level of the block a pointer points into *)
@@ -218,6 +227,9 @@ module CAssert = struct
         let pname = if malloced then "MARRAY" else "ARRAY" in
         Fmt.pf fmt "@[<h>%s(%a, %a, %a, %a)@]" pname CExpr.pp ptr Chunk.pp chunk
           CExpr.pp size CExpr.pp content
+    | Part { ptr; chunk; from; upto; value } ->
+        Fmt.pf fmt "@[<h>PART(%a, %a, %d, %d, %a)@]" CExpr.pp ptr Chunk.pp chunk
+          from upto CExpr.pp value
     | Malloced (e1, e2) ->
         Fmt.pf fmt "@[<h>MALLOCED(%a, %a)@]" CExpr.pp e1 CExpr.pp e2
     | Zeros (e1, e2) ->

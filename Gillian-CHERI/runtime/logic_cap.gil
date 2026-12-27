@@ -114,6 +114,24 @@ pred i__cell_unsigned(l: Obj, o: Int, ch: Str, w: Str, low: Int, high: Int, m: I
 pred i__cell_pointer(l: Obj, o: Int; v: List):
   <single>(l, o, "cap16"; v) * i__a_pointer(v);
 
+(* Bytes from, upto of what one of these cells holds, the first of them where m points,
+   with the rights for them alone. The bytes of a pointer may lie anywhere if its tag is
+   off, and the memory has a tag that is on in its place alone. *)
+pred i__part(m: List, ch: Str, w: Str, low: Int, high: Int, from: Int, upto: Int; v: List):
+  i__rights(m, upto i- from, #l, #o) *
+  <part>(#l, #o, ch, from, upto; {{ w, #n }}) * (v == {{ "int", #n }}) * types(#n: Int) *
+  (low i<= #n) * (#n i<= high);
+
+pred i__part_unsigned(m: List, ch: Str, w: Str, low: Int, high: Int, mod: Int, from: Int, upto: Int; v: List):
+  i__rights(m, upto i- from, #l, #o) *
+  <part>(#l, #o, ch, from, upto; {{ w, #n }}) * types(#n: Int) *
+  (low i<= #n) * (#n i<= high) *
+  (v == {{ "int", (#n i+ 340282366920938463463374607431768211456i) i% mod }});
+
+pred i__part_pointer(m: List, from: Int, upto: Int; v: List):
+  i__rights(m, upto i- from, #l, #o) * <part>(#l, #o, "cap16", from, upto; v) *
+  i__a_pointer(v);
+
 (* The n elements of w bytes that m points to, as the numbers xs. With no element
    nothing is owned. The second has only integers in it, none undefined and, at one
    byte, none a part of a capability. *)

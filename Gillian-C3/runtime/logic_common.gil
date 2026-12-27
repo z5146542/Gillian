@@ -83,6 +83,11 @@ pred i__array_ptr_frags(ptr: List, size: Int, chk: Str; content: List):
   i__ptr(ptr, #l, #o) * (size == l-len content) * (0i i<# size) *
   <mem_array>(#l, #o, size, chk, {{ "ptr" }}; content);
 
+(* Bytes from, upto of the value at the chunk, the first of them at ptr. *)
+pred i__part_ptr(ptr: List, chk: Str, from: Int, upto: Int; value):
+  i__ptr(ptr, #l, #o) *
+  <mem_part>(#l, #o, chk, from, upto; value);
+
 (* Pointer arithmetic *)
 
 pred i__ptr_add(ptr: List, to_add:Int; res: List):

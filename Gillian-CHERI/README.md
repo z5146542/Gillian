@@ -56,6 +56,7 @@ names of the functions and the globals, and `lib/gil_logic_gen.ml` writes the GI
 | `x -g> T` | the global variable `x` |
 | `ARRAY(p, T, n, xs)` | the rights of `p -> T`, for `n` elements, whose content is the list of numbers `xs`. `ints_in(xs, low, high)` beside it says that no element is undefined |
 | `UNDEFS(p, n)`, `ZEROS(p, n)` | the same rights for `n` bytes that are undefined, or that are zero as `calloc` and `memset` give them |
+| `PART(p, T, i, j, v)` | bytes `i` to `j`, the last left out, of the value `v` held as a `T`, the first of them where `p` points; and the rights to load and to store those bytes alone |
 | `MALLOCED(p, n)` | `p` is what `malloc` gives for `n` bytes |
 | `PERM(p, k)` | the permission level of the whole block of `p`, which no capability carries: at least 1 to load, 2 to store, 3 to free |
 | `p p+ n` | `p`, with its address moved by `n` bytes and all else as it is |
@@ -84,6 +85,11 @@ Some of it needs care:
   stores the number 0 in each element can claim them by `->` or `ARRAY`, not by `ZEROS`.
   The other way round it works: with `ZEROS` one can call a function that asks for an
   `ARRAY`.
+- In `PART(p, T, i, j, v)`, `i` and `j` are numbers, and `T` is one of the types that `ARRAY`
+  names, or `ptr`: `PART(p, ptr, 8, 16, #v)` is the upper half of a pointer. Two parts of one
+  value, side by side, are the value. For an integer they give `p -> T` too. For a pointer that
+  asks for more, which no part says: that it lies at a multiple of 16, and the rights to load
+  and to store capabilities.
 - `calloc` makes the padding of a structure zero, and `p -> T` and `p -m> T` say that it is
   undefined. So a structure with padding that comes from `calloc` is neither, nor can a
   function that asks for one take it. What can be claimed is `MALLOCED(p, n) * ZEROS(p, n)`,

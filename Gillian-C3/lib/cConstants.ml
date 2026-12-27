@@ -261,6 +261,7 @@ module Internal_Predicates = struct
   let array_ptr = Prefix.internal_preds ^ "array_ptr"
   let array_ptr_def = Prefix.internal_preds ^ "array_ptr_def"
   let array_ptr_frags = Prefix.internal_preds ^ "array_ptr_frags"
+  let part_ptr = Prefix.internal_preds ^ "part_ptr"
 
   (* Pointer arithmetic *)
 

@@ -17,7 +17,7 @@ type ac =
   | AGEnv of genv_ac  (** Actions related to the memory *)
   | AMem of mem_ac  (** Actions related to the global environment *)
 
-type ga = Single | Array | Hole | Zeros | Bounds | Freed
+type ga = Single | Array | Part | Hole | Zeros | Bounds | Freed
 [@@deriving yojson, show]
 
 (** {3 Serialization of actions} *)

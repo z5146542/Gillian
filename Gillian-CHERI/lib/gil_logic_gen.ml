@@ -171,27 +171,29 @@ let array_chunk env (ty : Facts.ty) =
 
 let struct_pred tag = "i__struct_" ^ tag
 
+(** What a cell of the integer type [name] is: which of the runtime's predicates
+    on cells is its own, by the end of its name, and the arguments that say its
+    chunk and its range *)
+let integer_cell env name =
+  let cell ch (low, high) more =
+    cell_chunk ch @ List.map Expr.int_z (low :: high :: more)
+  in
+  match name with
+  | "_Bool" -> ("", cell Mint8unsigned (Z.zero, Z.one) [])
+  | _ ->
+      let i = integer env name in
+      if i.size >= 4 && not i.signed then
+        let least, _ = range { i with signed = true } and _, high = range i in
+        ("_unsigned", cell (chunk i) (least, high) [ Z.succ high ])
+      else ("", cell (chunk i) (range i) [])
+
 (** The cell or the cells of a [ty] at the offset [ofs] of the block [loc], and
     their value [v] *)
 let rec cells env ~loc ~ofs (ty : Facts.ty) v =
-  let num = Expr.int_z in
   match ty with
-  | Integer "_Bool" ->
-      [
-        pred "i__cell"
-          ((loc :: ofs :: cell_chunk Mint8unsigned)
-          @ [ num Z.zero; num Z.one; v ]);
-      ]
   | Integer name ->
-      let i = integer env name in
-      let at = loc :: ofs :: cell_chunk (chunk i) in
-      if i.size >= 4 && not i.signed then
-        let low, _ = range { i with signed = true } and _, high = range i in
-        let modulus = Z.succ high in
-        [ pred "i__cell_unsigned" (at @ [ num low; num high; num modulus; v ]) ]
-      else
-        let low, high = range i in
-        [ pred "i__cell" (at @ [ num low; num high; v ]) ]
+      let kind, args = integer_cell env name in
+      [ pred ("i__cell" ^ kind) ((loc :: ofs :: args) @ [ v ]) ]
   | Pointer _ -> [ pred "i__cell_pointer" [ loc; ofs; v ] ]
   | Struct tag ->
       let values =
@@ -615,6 +617,25 @@ and trans_atom env conjs (a : CAssert.t) : Asrt.t =
         (if malloced then
            [ pred "i__malloced" [ m; fresh_lvar (); Expr.Infix.(n * width) ] ]
          else [])
+  | Part { ptr; chunk; from; upto; value } ->
+      let ty = element env ptr chunk in
+      let size = size_of env ty in
+      if not (0 <= from && from < upto && upto <= size) then
+        refuse_in env
+          "%a: the value has bytes 0 to %d, and a part is one or more of them"
+          CAssert.pp a size;
+      let a1, m = trans_expr env ptr in
+      let a2, v = trans_expr env value in
+      let kind, args =
+        match ty with
+        | Integer name -> integer_cell env name
+        | _ -> ("_pointer", [])
+      in
+      a1 @ a2
+      @ [
+          pred ("i__part" ^ kind)
+            ((m :: args) @ [ Expr.int from; Expr.int upto; v ]);
+        ]
   | Malloced (e, n) -> trans_about env "i__malloced" e n
   | Zeros (e, n) -> trans_about env "i__zeros" e n
   | Undefs (e, n) -> trans_about env "i__undefined" e n
