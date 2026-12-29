@@ -21,7 +21,7 @@ let signed : chunk -> bool = function
   | Mint8signed | Mint16signed | Mint32 | Mint64 | Mptr | Mcap _ -> true
   | Mint8unsigned | Mint16unsigned | Mfloat32 | Mfloat64 -> false
 
-(** [chunk_wf_b]: one of the six integer chunks, or a capability's, where an
+(** [chunk_wfb]: one of the six integer chunks, or a capability's, where an
     integer may be stored too. *)
 let chunk_wf : chunk -> bool = function
   | Mint8signed

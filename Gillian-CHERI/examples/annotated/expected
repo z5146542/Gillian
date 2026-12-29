@@ -38,6 +38,7 @@ copy               verify  ok
 copy_twin          verify  postcondition
 facts              verify  ok
 facts_twin         verify  postcondition in clamp
+facts_word         verify  ok
 global_cell        verify  ok
 global_cell_twin   verify  postcondition in keep on_a_global through
 globals            verify  ok

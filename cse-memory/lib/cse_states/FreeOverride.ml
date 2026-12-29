@@ -171,7 +171,7 @@ module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
 
   let empty () = Absent
 
-  (* [ShapedMemory.v] [free_wrap]: a block holding nothing is the unit, which
+  (* [ShapedStack.v] [free_wrap]: a block holding nothing is the unit, which
      the map does not store *)
   let simplify p = if P.is_empty p then Absent else Live p
 

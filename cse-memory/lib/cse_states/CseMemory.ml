@@ -12,8 +12,8 @@
     - Allocation is an added action rather than the map's own: CSE's allocation
       branches on whether the size is zero ([BlockTree.v] [sinit_rel]), which
       the map's [instantiate] cannot do. It takes a fresh abstract location; CSE
-      allocates at any key the map does not hold ([ShapedMemory.v] [SME_new]).
-    - The move is CSE's ([MoveAdder.v], [ShapedMemory.v] [move_step]): a size of
+      allocates at any key the map does not hold ([ShapedStack.v] [SME_new]).
+    - The move is CSE's ([MoveAdder.v], [ShapedStack.v] [move_step]): a size of
       zero succeeds before anything is looked up; otherwise the source window is
       loaded (at least [Readable]) and stored into the destination (at least
       [Writable]), and only the destination is written back.
@@ -262,7 +262,7 @@ struct
 
     let map_get s loc = DR.map_error (Map.get s loc) (fun e -> Map_err e)
 
-    (* [ShapedMemory.v] [map_step_at]'s [act_new] at a fresh location *)
+    (* [ShapedStack.v] [map_step_at]'s [act_new] at a fresh location *)
     let alloc_size s size =
       let open Delayed.Syntax in
       let* size = wrap size in
@@ -301,7 +301,7 @@ struct
       in
       DR.ok (Map.set ~idx:loc ~idx':loc' blk' s, [])
 
-    (* [ShapedMemory.v] [move_step]: [mark] is what the block keeps with the
+    (* [ShapedStack.v] [move_step]: [mark] is what the block keeps with the
        window *)
     let move_window s ~mark (dst_loc, dst_ofs) (src_loc, src_ofs) size =
       let open Delayed.Syntax in

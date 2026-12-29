@@ -11,7 +11,7 @@ on, and retries the action. This directory holds:
 - in `stacks/`, one program for each case of the stack `act` chooses (§"The stack `act` runs
   on").
 
-The fixes are CSE's (`[BiAbductionInstance.v] [miss_fixes]`). Gillian-C's (`get_fixes`,
+The fixes are CSE's (`[BiAbductionFixes.v] [miss_fixes]`). Gillian-C's (`get_fixes`,
 `Gillian-C/lib/MonadicSMemory.ml`) are the reference for structure.
 
 The engine is this branch's, which differs from upstream's in two places.
@@ -393,7 +393,7 @@ Gillian's engine, or this instance's own choice. None is this instance's alone.
 
 - **F1. A read of a value outside the chunk's range returns its wrap.**
   - CSE's rule: a single holds every value that wraps to the cell (`[IntSingle.v]`). A fix's
-    value states the chunk's range (`[BiAbductionInstance.v] [single_fixes]`), so a read of a
+    value states the chunk's range (`[BiAbductionFixes.v] [single_fixes]`), so a read of a
     fixed cell does not fork on it.
   - Twins of this kind: 0 at 1 and at 2.
 - **F2. An offset past 2^64 wraps round.**

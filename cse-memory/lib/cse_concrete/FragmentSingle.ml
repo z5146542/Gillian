@@ -189,8 +189,9 @@ module Make (P : PAYLOAD) = struct
   (** [zero_value] *)
   let zero_value : value = Inner IS.zero_value
 
-  (** A cell ([cell_ind]): the integer single's byte, or one byte of the payload
-      ([COuter]). *)
+  (** One byte of content, by whose it is: the integer single's, or the
+      payload's. The Rocq has no type for it, and reads a cell as a value at the
+      byte chunk ([value_bytes]). *)
   type cell = CInner of Z.t | CFrag of P.byte
 
   let equal_cell a b =
@@ -203,7 +204,7 @@ module Make (P : PAYLOAD) = struct
     | CInner z -> Fmt.string fmt (Z.to_string z)
     | CFrag y -> P.pp_byte fmt y
 
-  (** [single_cells] *)
+  (** The cells of a value: its [value_bytes], as cells. *)
   let single_cells (v : value) (ch : chunk) : cell list =
     match v with
     | Inner x -> List.map (fun z -> CInner z) (IS.single_cells x ch)

@@ -136,9 +136,8 @@ let ptr_node = N.Single { chunk = int64; value = SV.Sptr ("$l_b", i 3) }
 let int_node = N.Single { chunk = int64; value = SV.SVlong (i 5) }
 
 let () =
-  check "store_ptr (PtrArrayChecks.v:51)"
-    (store Chunk.Mptr (ptr 3) = Some ptr_node);
-  check "store_int (:54)" (store int64 (tlong (i 5)) = Some int_node);
+  check "store_ptr (PtrArrayChecks.v)" (store Chunk.Mptr (ptr 3) = Some ptr_node);
+  check "store_int" (store int64 (tlong (i 5)) = Some int_node);
   check "store of a pointer at int32 is undefined"
     (store int32 (ptr 3) = Some N.Undef);
   check "store of undefined is undefined" (store int32 undef = Some N.Undef);
@@ -159,8 +158,8 @@ let () =
         defined = false;
       }
   in
-  check "merge_ptr_int (:75)" (merged = [ ptr_int ]);
-  check "merge_ptr_int_array (:85)"
+  check "merge_ptr_int" (merged = [ ptr_int ]);
+  check "merge_ptr_int_array"
     (N.assertions ptr_int ~lo:(i 0) ~hi:(i 16)
     = [
         ( i 0,
@@ -168,14 +167,14 @@ let () =
           [ i 2; Expr.string "int64" ],
           [ Expr.EList [ ptr 3; i 5 ] ] );
       ]);
-  check "split_ptr_int_8 (:123)"
+  check "split_ptr_int_8"
     (values (run (N.split ptr_int ~lo:(i 0) ~hi:(i 16) ~at:(i 8)))
     = [ Ok (ptr_node, int_node) ]);
   let load n ch w = values (run (N.load n ~lo:(i 0) ~hi:(i w) ~chunk:ch)) in
-  check "load_ptr (:142)" (load ptr_node int64 8 = [ Ok (ptr 3) ]);
-  check "load_int (:154)" (load int_node int64 8 = [ Ok (tlong (i 5)) ]);
+  check "load_ptr" (load ptr_node int64 8 = [ Ok (ptr 3) ]);
+  check "load_int" (load int_node int64 8 = [ Ok (tlong (i 5)) ]);
   (* a cut inside the pointer: a slice of it on each side, whose cells are the
-     fragment arrays' of split_ptr_3 (:185) *)
+     fragment arrays' of split_ptr_3 *)
   let frag k = Expr.EList [ loc; i ((3 * 8) + k) ] in
   let frags a b =
     N.Array
@@ -192,12 +191,12 @@ let () =
       check "a cut inside a pointer: two slices of it"
         (left = N.slice ptr_node ~from:0 ~len:3
         && right = N.slice ptr_node ~from:3 ~len:5);
-      check "split_ptr_3 (:185): the cells"
+      check "split_ptr_3: the cells"
         (cells left 3 = cells (frags 0 3) 3
         && cells right 5 = cells (frags 3 8) 5)
   | _ -> check "a cut inside a pointer" false);
-  (* one fragment reads undefined at the byte chunk (frag_array_load, :196) *)
-  check "a fragment loads undefined (frag_array_load, :196)"
+  (* one fragment reads undefined at the byte chunk (frag_array_load) *)
+  check "a fragment loads undefined (frag_array_load)"
     (values
        (run
           (N.load
@@ -210,17 +209,17 @@ let () =
                 })
              ~lo:(i 0) ~hi:(i 1) ~chunk:int8u))
     = [ Ok undef ]);
-  (* rejoined, the fragments read back as the pointer (rejoin_ptr, :207) *)
+  (* rejoined, the fragments read back as the pointer (rejoin_ptr) *)
   let rejoined =
     values
       (run
          (N.merge ~left:(frags 0 3) ~lo:(i 0) ~mid:(i 3) ~right:(frags 3 8)
             ~hi:(i 8)))
   in
-  check "rejoin_ptr (:207): one byte array" (rejoined = [ frags 0 8 ]);
-  check "rejoin_ptr (:207): loads the pointer"
+  check "rejoin_ptr: one byte array" (rejoined = [ frags 0 8 ]);
+  check "rejoin_ptr: loads the pointer"
     (load (frags 0 8) int64 8 = [ Ok (ptr 3) ]);
-  check "rejoin_ptr (:207): consumed as single(int64)"
+  check "rejoin_ptr: consumed as single(int64)"
     (values
        (run
           (N.consume Single (frags 0 8) ~lo:(i 0) ~hi:(i 8)
@@ -243,7 +242,7 @@ let () =
     = [ Ok undef ])
 
 (* ------------------------------------------------------------------ *)
-(* Symbolically: PtrArrayChecks.v, sections from :220                  *)
+(* Symbolically: PtrArrayChecks.v, after its section Concrete          *)
 (* ------------------------------------------------------------------ *)
 
 let edk = lv "#edk"
@@ -252,16 +251,15 @@ let s n = Expr.Infix.(slo + i n)
 let i64 = Expr.string "int64"
 
 let () =
-  (* produce_fixed (:241) *)
+  (* produce_fixed *)
   let bs =
     run ~types:ints (N.produce Array ~lo:slo ~ins:[ i 2; i64 ] ~outs:[ edk ])
   in
   let fixed =
     N.Array { chunk = int64; values = edk; ranged = false; defined = false }
   in
-  check "produce_fixed (:241): leaf and end" (values bs = [ (fixed, s 16) ]);
-  check
-    "produce_fixed (:241): the length (the per-element kind is read per branch)"
+  check "produce_fixed: leaf and end" (values bs = [ (fixed, s 16) ]);
+  check "produce_fixed: the length (the per-element kind is read per branch)"
     (all_entail ~types:ints
        (N.produce Array ~lo:slo ~ins:[ i 2; i64 ] ~outs:[ edk ])
        (fun _ -> Expr.list_length edk == i 2));
@@ -297,8 +295,8 @@ let () =
     (elements_typed [] = Some false);
   check "produce at int32 in the class {{ \"int\" }}: each element an integer"
     (elements_typed [ N.defined_class_expr ] = Some true);
-  (* consume_fixed (:263) *)
-  check "consume_fixed (:263)"
+  (* consume_fixed *)
+  check "consume_fixed"
     (values
        (run ~types:ints
           (N.consume Array fixed ~lo:slo ~hi:(s 16) ~ins:[ i 2; i64 ]))
@@ -309,28 +307,27 @@ let () =
   let bs =
     run ~types:ints (N.produce Array ~lo:slo ~ins:[ k; i64 ] ~outs:[ edk ])
   in
-  check "produce at a symbolic count (produce_kinded, :277): leaf and end"
+  check "produce at a symbolic count (produce_kinded): leaf and end"
     (values bs = [ (fixed, hik) ]);
   check "produce at a symbolic count: non-empty and of length k"
     (all_entail ~types:ints
        (N.produce Array ~lo:slo ~ins:[ k; i64 ] ~outs:[ edk ])
        (fun _ -> Expr.Infix.(i 0 < k && Expr.list_length edk == k)));
-  check
-    "consume at a symbolic count (consume_kinded, :294; array_readings, :604)"
+  check "consume at a symbolic count (consume_kinded; array_readings)"
     (values
        (run ~types:ints (N.consume Array fixed ~lo:slo ~hi:hik ~ins:[ k; i64 ]))
     = [ Ok [ edk ] ]);
-  (* produce_undef, consume_undef (:324, :332) *)
+  (* produce_undef, consume_undef *)
   let shi = lv "#hi" in
   let bs = run (N.produce Hole ~lo:slo ~ins:[ shi ] ~outs:[]) in
-  check "produce_undef (:324)"
+  check "produce_undef"
     (values bs = [ (N.Undef, shi) ]
     && all_entail (N.produce Hole ~lo:slo ~ins:[ shi ] ~outs:[]) (fun _ ->
            Expr.Infix.(slo < shi)));
-  check "consume_undef (:332; undef_readings OX, :565)"
+  check "consume_undef (undef_readings OX)"
     (values (run (N.consume Hole N.Undef ~lo:slo ~hi:shi ~ins:[ shi ]))
     = [ Ok [] ]);
-  (* split_fixed (:362), consume_fixed_elem (:371, OX :755) *)
+  (* split_fixed, consume_fixed_elem, consume_fixed_elem_ox *)
   let e0 = Expr.list_nth edk 0 and e1 = Expr.list_nth edk 1 in
   let el e =
     N.Array
@@ -341,7 +338,7 @@ let () =
         defined = false;
       }
   in
-  check "split_fixed (:362)"
+  check "split_fixed"
     (values (run ~types:ints (N.split fixed ~lo:slo ~hi:(s 16) ~at:(s 8)))
     = [ Ok (el e0, el e1) ]);
   let reads =
@@ -350,11 +347,10 @@ let () =
          (N.consume Single (el e1) ~lo:(s 8) ~hi:(s 16) ~ins:[ i64 ]))
   in
   check
-    "consume_fixed_elem (:371): the element as an integer, as a pointer and \
-     undefined"
+    "consume_fixed_elem: the element as an integer, as a pointer and undefined"
     (List.sort compare reads
     = List.sort compare [ Ok [ tlong e1 ]; Ok [ e1 ]; Ok [ undef ] ]);
-  (* split_fixed_sym (:451), consume_fixed_sym (:465): a cut at a symbolic
+  (* split_fixed_sym, consume_fixed_sym: a cut at a symbolic
      offset [o] on an element boundary *)
   let o = lv "#o" in
   let facts =
@@ -366,7 +362,7 @@ let () =
   if Sys.getenv_opt "CSE_TEST_DEBUG" <> None then
     dump "split_fixed_sym" (pp_res Fmt.(pair ~sep:comma N.pp N.pp)) bs;
   let j = Expr.BinOp (Expr.Infix.(o - slo), IDiv, i 8) in
-  check "split_fixed_sym (:451): one branch, aligned"
+  check "split_fixed_sym: one branch, aligned"
     (List.length bs = 1
     && all_entail ~types ~facts
          (N.split fixed ~lo:slo ~hi:(s 16) ~at:o)
@@ -392,7 +388,7 @@ let () =
       (pp_res Fmt.(Dump.list Expr.pp))
       (run ~types ~facts:facts1
          (N.consume Single right ~lo:o ~hi:Expr.Infix.(o + i 8) ~ins:[ i64 ]));
-  check "consume_fixed_sym (:465): the element the start names"
+  check "consume_fixed_sym: the element the start names"
     (all_entail ~types ~facts:facts1
        (N.consume Single right ~lo:o ~hi:Expr.Infix.(o + i 8) ~ins:[ i64 ])
        (function
@@ -401,13 +397,13 @@ let () =
          | Ok [ v ] -> Expr.Infix.(v == Expr.list_nth_e edk j)
          | _ -> Expr.false_))
 
-(* zeros: split_zeros_lit (:507), consume_zeros_lit (:514), split_zeros_sym
-   (:525), consume_zeros_sym (:537); load_window_readings (:657) *)
+(* zeros: split_zeros_lit, consume_zeros_lit, split_zeros_sym,
+   consume_zeros_sym; load_window_readings *)
 let () =
   let z = N.Zeros in
-  check "split_zeros_lit (:507)"
+  check "split_zeros_lit"
     (values (run (N.split z ~lo:(i 0) ~hi:(i 16) ~at:(i 8))) = [ Ok (z, z) ]);
-  check "consume_zeros_lit (:514)"
+  check "consume_zeros_lit"
     (values
        (run
           (Delayed.bind
@@ -415,15 +411,15 @@ let () =
              (fun m -> N.consume Zeros m ~lo:(i 0) ~hi:(i 16) ~ins:[ i 16 ])))
     = [ Ok [] ]);
   let o = lv "#o" and shi = lv "#hi" in
-  check "split_zeros_sym (:525)"
+  check "split_zeros_sym"
     (values (run (N.split z ~lo:slo ~hi:shi ~at:o)) = [ Ok (z, z) ]);
-  check "consume_zeros_sym (:537; zeros_readings OX, :584)"
+  check "consume_zeros_sym (zeros_readings OX)"
     (values
        (run
           (Delayed.bind (N.merge ~left:z ~lo:slo ~mid:o ~right:z ~hi:shi)
              (fun m -> N.consume Zeros m ~lo:slo ~hi:shi ~ins:[ shi ])))
     = [ Ok [] ]);
-  check "load_window_readings (:657): zeros read 0 at the pointer chunk"
+  check "load_window_readings: zeros read 0 at the pointer chunk"
     (values (run (N.load z ~lo:slo ~hi:(s 8) ~chunk:int64))
     = [ Ok (tlong (i 0)) ]);
   check "zeros are no array of zeros (consume zeros over an array declines)"
@@ -441,7 +437,7 @@ let () =
                 ~lo:(i 0) ~hi:(i 2)
                 ~ins:[ i 2 ]))))
 
-(* load_merge_readings (:678): zeros of symbolic width beside a 4-byte single,
+(* load_merge_readings: zeros of symbolic width beside a 4-byte single,
    loaded at the pointer chunk *)
 let () =
   let w = lv "#w" in
@@ -458,7 +454,7 @@ let () =
         N.load n ~lo:(i 0) ~hi:Expr.Infix.(w + i 4) ~chunk:int64)
   in
   let expected = tlong (iz (Z.mul (Z.of_int 5) (Z.shift_left Z.one 32))) in
-  check "load_merge_readings (:678): under w == 4 the load reads 5 * 2^32"
+  check "load_merge_readings: under w == 4 the load reads 5 * 2^32"
     (all_entail ~types
        ~facts:Expr.Infix.[ w == i 4 ]
        read
@@ -476,7 +472,7 @@ let () =
          | Ok v -> v == expected
          | Error _ -> Expr.false_))
 
-(* restore_readings (:694), restore_byte_reading (:738): an element of unknown
+(* restore_readings, restore_byte_reading: an element of unknown
    kind consumed as a single *)
 let () =
   let e = lv "#e" in
@@ -497,14 +493,13 @@ let () =
       (run
          (N.consume Single (el int64) ~lo:(i 0) ~hi:(i 8)
             ~ins:[ Expr.string "int64" ]));
-  check
-    "restore_readings (:694): int64 element as integer, pointer or undefined"
+  check "restore_readings: int64 element as integer, pointer or undefined"
     (List.sort compare r64
     = List.sort compare [ Ok [ tlong e ]; Ok [ e ]; Ok [ undef ] ]);
   let r8 = r int8u 1 in
   check
-    "restore_byte_reading (:738): int8u element as integer or undefined, a \
-     fragment declines"
+    "restore_byte_reading: int8u element as integer or undefined, a fragment \
+     declines"
     (List.length r8 = 3
     && List.mem (Ok [ tint e ]) r8
     && List.mem (Ok [ undef ]) r8 && List.exists is_error r8)
@@ -514,7 +509,7 @@ let () =
   let e = lv "#e" in
   let types = [ ("#e", Type.IntType) ] in
   let i16 = N.Single { chunk = int16s; value = SV.SVint e } in
-  check "bytes_of_int16 (CellsChecks.v:47): two bytes, little-endian"
+  check "bytes_of_int16 (CellsChecks.v): two bytes, little-endian"
     (all_entail ~types
        (N.consume Array i16 ~lo:(i 0) ~hi:(i 2)
           ~ins:[ i 2; Expr.string "int8unsigned" ])
@@ -541,14 +536,14 @@ let () =
         defined = false;
       }
   in
-  check "long_of_zero_bytes (CellsChecks.v:76)"
+  check "long_of_zero_bytes (CellsChecks.v)"
     (values (run (N.consume Single zeros8 ~lo:(i 0) ~hi:(i 8) ~ins:[ i64 ]))
     = [ Ok [ tlong (i 0) ] ]);
   let sp = N.Single { chunk = int64; value = SV.Sptr ("$l_b", lv "#po") } in
-  (* CellsChecks.v:106 reads the eight fragment values, as an array of the
-     class {{ "ptr" }} does here; one with no class holds integers in [0, 255],
-     so it is not read over a pointer *)
-  check "frags_of_ptr (CellsChecks.v:106): the eight fragments"
+  (* CellsChecks.v [frags_of_ptr] reads the eight fragment values, as an array
+     of the class {{ "ptr" }} does here; one with no class holds integers in
+     [0, 255], so it is not read over a pointer *)
+  check "frags_of_ptr (CellsChecks.v): the eight fragments"
     (values
        (run
           (N.consume Array sp ~lo:(i 0) ~hi:(i 8)
@@ -565,7 +560,7 @@ let () =
                      ]));
           ];
       ]);
-  check "frags_of_ptr (CellsChecks.v:106): no byte array over a pointer"
+  check "frags_of_ptr (CellsChecks.v): no byte array over a pointer"
     (match
        values
          (run
@@ -585,7 +580,7 @@ let () =
         defined = false;
       }
   in
-  check "int16_of_bytes (CellsChecks.v:138): the reassembly, wrapped"
+  check "int16_of_bytes (CellsChecks.v): the reassembly, wrapped"
     (all_entail ~types:btypes
        (N.consume Single two ~lo:(i 0) ~hi:(i 2)
           ~ins:[ Expr.string "int16signed" ])
@@ -612,7 +607,7 @@ let () =
   let load facts =
     run ~types ~facts (N.load sx ~lo:(i 0) ~hi:(i 1) ~chunk:int8s)
   in
-  check "a symbolic int8 load forks on its range (IntSingle.v:1756)"
+  check "a symbolic int8 load forks on its range (IntSingle.v, ssingle_load)"
     (List.length (load []) = 2);
   check "in range, the load is the stored value"
     (values (load Expr.Infix.[ i 0 <= x; x < i 100 ]) = [ Ok (tint x) ]);

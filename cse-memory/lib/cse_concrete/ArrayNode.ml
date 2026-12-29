@@ -49,12 +49,12 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | [ v ] -> Single_node (v, ch)
     | _ -> Array_node (vs, ch)
 
-  (** [bytes_of]: each value's bytes in turn. *)
+  (** The node's bytes, each value's in turn: [cells_of] of the Rocq, whose
+      cells are values at the byte chunk. *)
   let bytes_of (n : node) : S.value list =
     List.concat_map (fun v -> S.value_bytes v (node_chunk n)) (node_values n)
 
-  (** [bytes_reconstituted_or]: [n], unless the bytes [bs] are one value again.
-  *)
+  (** [reconstituted_or]: [n], unless the bytes [bs] are one value again. *)
   let bytes_reconstituted_or (bs : S.value list) (n : node) : node =
     match S.bytes_reconstitute bs with
     | Some (v, ch) -> Single_node (v, ch)
@@ -97,7 +97,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
          Array_node (node_values n1 @ node_values n2, node_chunk n1)
        else Array_node (bs, byte_chunk))
 
-  (** [cells_of]: each value's cells in turn (the denotation; for the tests). *)
+  (** The bytes as cells ([S.cell]), each value's in turn, for the tests. *)
   let cells_of (n : node) : S.cell list =
     List.concat_map (fun v -> S.single_cells v (node_chunk n)) (node_values n)
 end

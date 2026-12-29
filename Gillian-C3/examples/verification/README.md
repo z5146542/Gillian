@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seventy-two
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seventy-three
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -190,6 +190,7 @@ byte-order conversions defined as the identity.
 | `checks/fragments_predicate.c` | the same in a predicate, unfolded in the body: refused by name there |
 | `checks/fragments_unknown_list.c` | a callee that asks for eight bytes, and is given a pointer's: refused by name at the call |
 | `checks/fragments_unknown_list_false.c` | the same, where the caller's claim is false and would be proved if the callee were given the bytes: refused by name at the call |
+| `checks/facts_word.c` | the word `facts` in a C comment and as the name of a variable |
 | `checks/nested_loops.c` | two nested loops whose invariants bind the same variable, each for its own value |
 | `checks/rebound_false.c` | a loop that gives another value to a variable that its invariant leaves unbound: refused by name |
 | `checks/rebound_frame_false.c` | the same for a variable that the invariant does not mention, and the state outside the loop does: refused by name |

@@ -3,10 +3,10 @@
 `gillian-c3 exec` runs a C program on a concrete memory, and `gillian-c3 bulk-exec` runs a
 folder of them, each expected to return 0, as Gillian-C's do. The memory is CSE's whole
 memory over the shaped tree (`bot_theories/ShapedMemory.v`, `Shaped_Memory_F`), written by
-hand from its step functions ("The step as a function"), one OCaml function for each Rocq
-function, each naming the function it follows. It is not the canonical block the proofs use;
-its steps are the canonical block's on the canonical forms, and it simulates CompCert's memory
-through the stack (`ShapedMemory.v`'s header).
+hand from its step functions (`ShapedStack.v`, "The step as a function"), one OCaml function
+for each Rocq function, each naming the function it follows. It is not the canonical block the
+proofs use; its steps are the canonical block's on the canonical forms, and it simulates
+CompCert's memory through the stack (`ShapedMemory.v`'s header).
 
 This directory holds, in `pass/`, programs that check themselves; in `differs/`, programs on
 which this instance does not give C's answer; and at its top, programs that must fail.
@@ -43,12 +43,12 @@ the sequences and the expected results, and says how).
 | --- | --- | --- |
 | `cse-memory/lib/cse_concrete/Val.ml` | CSE's values, the part the step reads, and the port's two floats | `theories/Basics.v` |
 | `cse-memory/lib/cse_concrete/NodeConfig.ml` | the chunks, their names, alignment, the pointer chunk, byte order | `CC_NodeInstantiation.v` |
-| `cse-memory/lib/cse_concrete/IntSingle.ml`, `PtrSingle.ml` | an integer, or a piece of a pointer, and their bytes | `IntSingle.v`, `PtrSingle.v` |
+| `cse-memory/lib/cse_concrete/IntSingle.ml`, `FragmentSingle.ml` | an integer, or a piece of a pointer, and their bytes | `IntSingle.v`, `FragmentSingle.v`, `PtrSingle.v` |
 | `cse-memory/lib/cse_concrete/UndefinedSingle.ml` | the full single: a pointer single's value, or undefined; the runs of zeros and of undefined bytes | `UndefinedSingle.v`, `UniformFamily.v` |
 | `cse-memory/lib/cse_concrete/ArrayNode.ml`, `CompactNode.ml` | what a leaf holds: values at a chunk, any of which may be undefined, or a run of zeros or of undefined bytes; split, merge, load, store | the concrete halves of `ArrayNode.v` and `CompactNode.v` |
 | `cse-memory/lib/cse_concrete/TreeNode.ml` | owned or not owned; the fold test | `TreeNode.v`, `CompactNode.v` (`Compact_Fold`) |
 | `cse-memory/lib/cse_concrete/ShapedTree.ml` | the block: Gillian-C's tree over CSE's nodes | `ShapedTree.v` |
-| `cse-memory/lib/cse_concrete/ShapedMemory.ml` | the permission level, `free_mm` and its override, the map and its pointer boundary, the move, `valid_pointer` above them, the step | `ShapedMemory.v`, `ValidAdder.v` |
+| `cse-memory/lib/cse_concrete/ShapedMemory.ml` | the permission level, `free_mm` and its override, the map and its pointer boundary, the move, `valid_pointer` above them, the step | `ShapedStack.v`, `ValidAdder.v` |
 | `Gillian-C3/lib/CMemory.ml` | Gillian's concrete memory: the runtime's actions crossed to the step, the global environment beside it | |
 | `Gillian-C3/lib/cRunner.ml` | `bulk-exec` | Gillian-C's |
 

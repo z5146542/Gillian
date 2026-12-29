@@ -41,21 +41,22 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   let aligned = P.aligned
 
   (** The chunks where a pointer value is an array element: whole pointers at
-      the pointer chunk, one fragment each at the byte chunk
-      ([Fragment_Single.ptr_chunk_b]). *)
+      the pointer chunk, one fragment each at the byte chunk ([FragmentSingle.v]
+      [outer_chunk]). *)
   let holds_pointers c =
     is_pointer_chunk c || Chunk.equal (A.norm_chunk c) A.byte_chunk
 
   (** The chunks where a program stores and loads a pointer value
-      ([Fragment_Single.store_outer]). *)
+      ([FragmentSingle.v] [store_outer]). *)
   let stores_pointers c =
     is_pointer_chunk c || (P.byte_stores && holds_pointers c)
 
-  (** A node over a range [\[lo, hi)]. A node does not record its own width:
-      every operation is given the node's range, so a run of zeros, an undefined
-      run and an array take their extent from it, as Gillian-C's [mem_val] does.
-      Only a merge of two pieces records where its left piece ends, which the
-      range alone does not say. *)
+  (** A node over a range [\[lo, hi)]. A run does not record its width, where
+      [Compact_Node]'s does ([Compact u k], symbolically [SCompact]), and
+      neither does an array: every operation is given the node's range, and they
+      take their extent from it, as Gillian-C's [mem_val] does. A merge of two
+      pieces records where its left piece ends, which the range alone does not
+      say, and a slice which bytes of its value it is. *)
   type t =
     | Zeros  (** every byte zero ([Compact_Node.Compact], the run of zeros) *)
     | Undef
@@ -180,7 +181,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   let nth xs k = nth_e xs (Expr.int k)
 
   (** The facts a producer can learn of an element [e] of an array at [ch]
-      ([Ptr_Single.selem_pc]): an integer at an integer chunk, a number at a
+      ([Ptr_Single.selem_test]): an integer at an integer chunk, a number at a
       float chunk. At the pointer and byte chunks CSE's condition is a
       disjunction, an integer or a pointer value; Gillian's reducer types a
       variable once per formula, so that disjunction would read as its pointer
@@ -233,16 +234,16 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       read branches on the integer test, and the other branch takes the element
       to be a pointer value (at the byte chunk, a fragment's). That assumption
       stands in for the condition CSE's producer publishes for every element
-      there, an integer or a pointer ([Ptr_Single.selem_pc] through
-      [AN.selems_pc]), which [elem_facts] cannot learn: CSE's [array] resource
-      is false for an element that is neither, so no state an array describes
-      holds one, and no read has a third branch. At another chunk the element is
-      an integer, and at a float chunk a number, the condition the producer of
-      an array of literal count learns; a read learns it for an element of an
-      array of symbolic count. Each branch learns its own kind, in its own type
-      environment ([own_type_env]). Before any of this the read tests whether
-      the element is undefined ([branch_undef]), since an array's element may
-      be. *)
+      there, an integer or a pointer ([Ptr_Single.selem_test], of each element
+      by [Array_Node.selems_pc]), which [elem_facts] cannot learn: CSE's [array]
+      resource is false for an element that is neither, so no state an array
+      describes holds one, and no read here has a third branch. At another chunk
+      the element is an integer, and at a float chunk a number, the condition
+      the producer of an array of literal count learns; a read learns it for an
+      element of an array of symbolic count. Each branch learns its own kind, in
+      its own type environment ([own_type_env]). Before any of this the read
+      tests whether the element is undefined ([branch_undef]), since an array's
+      element may be. *)
   let rec elem_kind ch e : kind Delayed.t =
     match syntactic_kind e with
     | Some k -> Delayed.return k
@@ -273,9 +274,10 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
       whose elements are fragments says so by its class ([fragment_class_expr]).
       The rule is CSE's ([Int_Single.elem_srel] at a chunk of its
       [Range_Config]). CSE publishes the range of a list of symbolic count as
-      one fact ([Int_Single.kind_pc], [Op1AllIn]), where the port learns each
-      element's range when it reads it ([byte_range_facts]). Gillian-C learns
-      [[0, 255]] of the byte chunk's elements alone ([SVArray.learn_chunk]). *)
+      one fact ([Single_Node_Symbolic_Facts.kind_pc], [Op1AllIn]), where the
+      port learns each element's range when it reads it ([byte_range_facts]).
+      Gillian-C learns [[0, 255]] of the byte chunk's elements alone
+      ([SVArray.learn_chunk]). *)
   let ranged_chunk ch = not (is_pointer_chunk ch || A.is_float_chunk ch)
 
   (** The least and the greatest integer a [ranged_chunk] holds: the range an
@@ -385,9 +387,8 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   (* Cells                                                               *)
   (* ------------------------------------------------------------------ *)
 
-  (** One byte of content ([Undefined_Single_Concrete.cell] over
-      [Ptr_Single.cell]): an integer byte, a fragment of a pointer, or an
-      undefined byte. *)
+  (** One byte of content ([Undefined_Single.scell] over [Ptr_Single.scell]): an
+      integer byte, a fragment of a pointer, or an undefined byte. *)
   type cell = Byte of Expr.t | Frag of P.frag | UCell
 
   let is_fragment_cell = function
@@ -403,7 +404,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | l -> l
 
   (** The cells of one value of kind [k] at [ch], in address order
-      ([Ptr_Single.single_cells], [ssingle_cell]): an integer's bytes; a whole
+      ([Ptr_Single.value_bytes], [ssingle_cell]): an integer's bytes; a whole
       pointer's fragments, one for each byte; a fragment value's one fragment; a
       float's bytes are undefined, as Gillian-C reads a float at any other
       chunk. *)

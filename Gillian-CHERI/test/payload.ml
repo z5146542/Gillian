@@ -5,9 +5,9 @@
 
    Left out, with the reason:
    - CheriConfig.v [Examples_64] (2): the width is a constant here, 16;
-   - CheriNode.v [cut_known_capability] and [fragments_held]: an array of bytes
-     that holds fragments. No resource here has one, and the checks are that the
-     node refuses by name to give one, and an array given that may be one;
+   - CheriNode.v [fragments_held]: an array of bytes that holds fragments. No
+     resource here has one, and the checks are that the node refuses by name to
+     give one, and an array given that may be one;
    - CheriNode.v [kinds_produced]: the port keeps an array of unknown length as
      one list and asks an element's kind when it reads it, so there is no list
      of kinds to compare. "an element of an array", below, is its check. *)

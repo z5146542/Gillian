@@ -396,9 +396,10 @@ let without_last = function
   | e -> e
 
 (* An array of capabilities in a precondition. The Rocq has no closed run of one,
-   so the parts are read off two definitions: [elem_srel] (FragmentSingle.v) says
-   what an element at the capability's chunk is, a capability, an integer or
-   undefined, and [value_placed] (CheriPlaced.v) where it may be. *)
+   so the parts are read off its definitions: [elem] says what an element at the
+   capability's chunk is, a capability or an integer (FragmentSingle.v) or
+   undefined (UndefinedSingle.v), and [value_placed] (CheriPlaced.v) where it may
+   be. *)
 let () =
   let open Expr.Infix in
   let loc = Expr.Lit (Loc (key "9")) in

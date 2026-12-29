@@ -48,12 +48,12 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | FromArray a -> AN.node_chunk a
     | Compact _ -> NodeConfig.byte_chunk
 
-  (** [bytes_of]: what a load computes with. *)
+  (** The node's bytes, which a load computes with: [cells_of] of the Rocq. *)
   let bytes_of : node -> S.value list = function
     | FromArray a -> AN.bytes_of a
     | Compact (u, k) -> List.init (Z.to_int k) (fun _ -> S.uniform_value u)
 
-  (** [cells_of] (the denotation; for the tests) *)
+  (** The bytes as cells ([S.cell]), for the tests *)
   let cells_of : node -> S.cell list = function
     | FromArray a -> AN.cells_of a
     | Compact (u, k) -> List.init (Z.to_int k) (fun _ -> S.uniform_cell u)

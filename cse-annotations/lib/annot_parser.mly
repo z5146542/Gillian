@@ -420,6 +420,7 @@ any_C_token:
   | IMPLIES
   | STRUCT
   | PREDICATE
+  | FACTS
   | LEMMA
   | HYPOTHESIS
   | CONCLUSIONS

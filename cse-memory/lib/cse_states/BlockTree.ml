@@ -496,8 +496,8 @@ module Make_unsealed (N : Sigs.NODE) = struct
 
   let empty () = { bound = None; root = None }
 
-  (** Neither a bound nor an owned address ([ShapedMemory.v] [perm_empty]
-      without the level). *)
+  (** Neither a bound nor an owned address ([ShapedStack.v] [perm_empty] without
+      the level). *)
   let is_empty { bound; root } =
     Option.is_none bound
     &&
@@ -1000,7 +1000,7 @@ module Make_unsealed (N : Sigs.NODE) = struct
           ~learned:[ Expr.Infix.(hi == n) ]
           (report ~bound_missing:false (pieces_runs ps))
 
-  (** [free]'s test ([ShapedMemory.v] [covered], [ShapedTree.v] [tree_covers]):
+  (** [free]'s test ([ShapedStack.v] [covered], [ShapedTree.v] [tree_covers]):
       the bound is held and either the root is owned over exactly [\[0, bound)],
       or there is no tree and the bound is 0. When it fails, what is missing:
       the bound if not held, and the gaps. *)

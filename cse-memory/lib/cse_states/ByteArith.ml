@@ -101,7 +101,7 @@ let fdiv_nonneg (e : Expr.t) (d : Z.t) : Expr.t =
 (* ------------------------------------------------------------------ *)
 
 (** The integer a chunk holds for [e]: [e] modulo [2^b], read signed at a signed
-    chunk ([NodeConfig.encode_wrap], [IntSingle.chunk_norm]). *)
+    chunk ([Node_Config.encode], [Int_Single.chunk_norm]). *)
 let wrap (ch : Chunk.t) (e : Expr.t) : Expr.t =
   let b = bits ch in
   let m = zpow2 b in

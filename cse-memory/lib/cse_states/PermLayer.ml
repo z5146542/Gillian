@@ -249,7 +249,7 @@ module Make (B : Sigs.STACK_BLOCK) :
                 Sigs.Lacks { perm_missing = false; block = Some l })
 
   (* Exclusive exactly when the level reaches 3 and the block is exclusive
-     ([ShapedMemory.v] [free_covered_exclusive]). *)
+     ([ShapedStack.v] [free_covered_exclusive]). *)
   let is_exclusively_owned (lvl, blk) args =
     match lvl with
     | None -> Delayed.return false
@@ -258,7 +258,7 @@ module Make (B : Sigs.STACK_BLOCK) :
           B.is_exclusively_owned blk args
         else Delayed.return false
 
-  (* [ShapedMemory.v] [perm_empty]: no level, no bound, no owned cell *)
+  (* [ShapedStack.v] [perm_empty]: no level, no bound, no owned cell *)
   let is_empty (lvl, blk) = Option.is_none lvl && B.is_empty blk
 
   let is_concrete (lvl, blk) =

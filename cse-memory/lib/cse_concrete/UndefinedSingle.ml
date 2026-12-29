@@ -116,8 +116,9 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   (** [zero_value] *)
   let zero_value : value = Inner S.zero_value
 
-  (** A cell ([cell_ind]): the fragment single's, undefined, or a float's byte.
-  *)
+  (** One byte of content, by whose it is: the fragment single's, undefined, or
+      a float's. The Rocq reads a cell as a value at the byte chunk
+      ([value_bytes]). *)
   type cell =
     | CInner of S.cell
     | CUndefined
@@ -136,7 +137,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | CUndefined -> Fmt.string fmt "U"
     | CFloat (f, _, i) -> Fmt.pf fmt "frag(%g)#%d" f i
 
-  (** [single_cells] *)
+  (** The cells of a value: its [value_bytes], as cells. *)
   let single_cells (x : value) (ch : chunk) : cell list =
     match x with
     | Inner y -> List.map (fun c -> CInner c) (S.single_cells y ch)
@@ -161,7 +162,8 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
     | UZeros -> zero_value
     | UUndef -> Undefined
 
-  (** [uniform_cell] *)
+  (** The one cell a run of the member repeats: its [uniform_value], as a cell.
+  *)
   let uniform_cell : uniform -> cell = function
     | UZeros -> CInner (S.CInner Z.zero)
     | UUndef -> CUndefined

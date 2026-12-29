@@ -113,15 +113,15 @@ module Pointer = struct
   let z8 = Z.of_int (A.size chunk)
 
   (** Fragment [i] of the pointer [p], as the pointer value whose offset packs
-      the index: [{{ loc, ofs * 8 + i }}] ([Ptr_Single.frag_val], symbolically
-      [sfrag_val]). *)
+      the index: [{{ loc, ofs * 8 + i }}] ([FragmentSingle.v] [byte_val],
+      symbolically [sfrag_val]). *)
   let frag_value ((p, i) : frag) : Expr.t =
     let l, o = ptr_parts p in
     EList [ l; Expr.Infix.((o * Expr.int_z z8) + i) ]
 
-  (** The pointer and the index a fragment value encodes
-      ([Ptr_Single.sfrag_ptr], [sfrag_idx]): division and remainder of its
-      offset by 8, read off the form [frag_value] builds where possible. *)
+  (** The pointer and the index a fragment value encodes ([FragmentSingle.v]
+      [sfrag_ptr], [sfrag_idx]): division and remainder of its offset by 8, read
+      off the form [frag_value] builds where possible. *)
   let frag_of_value (f : Expr.t) : frag =
     let l, o = ptr_parts f in
     let is8 z = Z.equal z z8 in

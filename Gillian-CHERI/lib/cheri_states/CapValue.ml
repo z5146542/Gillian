@@ -141,7 +141,7 @@ let untag c =
     | Tag -> Some Expr.false_
     | _ -> None)
 
-(** [sfragment_untag] ([CheriTags.v]) *)
+(** [sfragment_untag] *)
 let fragment_untag f = fragment (index f) (untag (fragment_cap f))
 
 let clear_perm p c =

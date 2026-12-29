@@ -100,7 +100,7 @@ for c in char_field_range global_points_to float_points_to array_window \
   first_byte store_300_is_44 global_address branch_outs address_moved_twice \
   loop_rounds zeros_any_size invariant copy_undefined \
   loop_copy fragments_load fragments_and_pointer fragments_half \
-  fragments_overwritten nested_loops \
+  fragments_overwritten nested_loops facts_word \
   cut_array cut_element cut_pointer cut_float \
   part_join part_away part_lent part_integer part_float part_invariant; do
   run "checks/$c" checks "$c.c"

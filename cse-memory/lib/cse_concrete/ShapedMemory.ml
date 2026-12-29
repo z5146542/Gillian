@@ -44,7 +44,7 @@ module Make (ST : BLOCK) = struct
 
   (** {1 The permission layer}
 
-      [PermissionLayer.v]; [ShapedMemory.v] [perm_step]. *)
+      [PermissionLayer.v]; [ShapedStack.v] [perm_step]. *)
   module Perm = struct
     (** [lvl_nonempty] .. [lvl_freeable] *)
     let lvl_nonempty = 0
@@ -149,7 +149,7 @@ module Make (ST : BLOCK) = struct
 
   (** {1 [free_mm] and its override}
 
-      [Freeable.v], [PermissionFree.v]; [ShapedMemory.v] [free_step],
+      [Freeable.v], [PermissionFree.v]; [ShapedStack.v] [free_step],
       [pfree_step]. *)
   module Free = struct
     (** [free_t]: a live block, a freed one, or [free_mm]'s unit *)
@@ -175,7 +175,8 @@ module Make (ST : BLOCK) = struct
       | Some _, (None, Some bnd) -> Z.equal bnd Z.zero
       | _ -> false
 
-    (** [PermissionFree.v] [miss_outs] *)
+    (** [FreeOverride.v] [miss_outs], of what [PermissionFree.v] says is lacking
+    *)
     let miss_outs perm bound (gs : (Z.t * Z.t) list) : Val.t list =
       let open Val in
       (VString "free err: miss" :: (if perm then [] else [ VString "perm" ]))
@@ -270,8 +271,8 @@ module Make (ST : BLOCK) = struct
 
   (** {1 The map and its pointer boundary}
 
-      [Map.v], [AllocMap.v], [PointerAllocMap.v]; [ShapedMemory.v]
-      [map_step_at], [addr_step_at]. *)
+      [Map.v], [AllocMap.v], [PointerAllocMap.v]; [ShapedStack.v] [map_step_at],
+      [addr_step_at]. *)
   module Map = struct
     module SMap = Stdlib.Map.Make (String)
 
@@ -436,7 +437,7 @@ module Make (ST : BLOCK) = struct
 
   (** {1 The move}
 
-      [MoveAdder.v]; [ShapedMemory.v] [move_step]. *)
+      [MoveAdder.v]; [ShapedStack.v] [move_step]. *)
   module Move = struct
     (** [move_addr] *)
     let move_addr : Val.t -> (string * Z.t) option = function
@@ -517,7 +518,7 @@ module Make (ST : BLOCK) = struct
 
   (** {1 The validity test}
 
-      [ValidAdder.v]; [ShapedMemory.v] [block_valid_step], [free_valid_step],
+      [ValidAdder.v]; [ShapedStack.v] [block_valid_step], [free_valid_step],
       [valid_step]: [valid_pointer] on a live block answers from its bound, or,
       without one, from its tree; on a freed block it answers [false]; it
       changes nothing. *)

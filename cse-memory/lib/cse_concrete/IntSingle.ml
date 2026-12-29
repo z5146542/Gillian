@@ -64,7 +64,7 @@ let bytes_reconstitute (_ : value list) : (value * chunk) option = None
 (** [zero_value] *)
 let zero_value : value = Z.zero
 
-(** [single_cells]: the cells are the bytes; [CByte z] is [z]. *)
+(** The cells of a value, which are its bytes. *)
 let single_cells (v : value) (ch : chunk) : Z.t list = value_bytes v ch
 
 let pp_value fmt v = Fmt.string fmt (Z.to_string v)

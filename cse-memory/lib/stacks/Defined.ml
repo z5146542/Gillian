@@ -1,13 +1,14 @@
 (** The set of defined lists: the fact "every element of the list is an integer
     in [[lo, hi]]", kept beside the memory and keyed by the list
     ([MODEL_REDESIGN.md] §7.1). CSE states it as
-    [Op1AllIn [ECInt lo (hi + 1)] xs] ([theories/Basics.v],
-    [eval_op1_Op1AllIn_ints_true]); a specification writes it
-    [ints_in(xs, lo, hi)]. An element of an [ARRAY] may be undefined, so a
-    specification that reads an array's values and needs them defined states the
-    fact, and the set carries it across a split, a store, a merge and a call
-    that gives the bytes back as a plain [ARRAY]: as a quantified formula in the
-    path condition, the solver does not carry it over a list of symbolic length.
+    [Op1AllIn [ECInt lo (hi + 1)] xs] ([theories/Basics.v];
+    [theories/LogicalExpression.v] [eval_op1_Op1AllIn_ints_true]); a
+    specification writes it [ints_in(xs, lo, hi)]. An element of an [ARRAY] may
+    be undefined, so a specification that reads an array's values and needs them
+    defined states the fact, and the set carries it across a split, a store, a
+    merge and a call that gives the bytes back as a plain [ARRAY]: as a
+    quantified formula in the path condition, the solver does not carry it over
+    a list of symbolic length.
 
     - The core predicate is [<mem_defined>(xs, lo, hi; )], with no location and
       no outs. The front end compiles to it an [ints_in] that does not pair with
