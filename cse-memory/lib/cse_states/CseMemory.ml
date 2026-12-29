@@ -45,7 +45,7 @@ module PMap = Combinators.PMap
 module Fix = Combinators.Fix
 module Recovery_tactic = Gillian.General.Recovery_tactic
 
-let modulus = Z.shift_left Z.one 64
+let modulus = Offset.modulus
 let modulus_e = Expr.int_z modulus
 
 (** Whether the path admits a value of [e] outside [\[0, 2^64)]: a
@@ -57,30 +57,56 @@ let modulus_e = Expr.int_z modulus
     an unfold produces against the path before dropping it; the offsets of that
     case would be wrapped, and no comparison of the tree over them reduces
     without the solver. Where the solver cannot decide, the value may leave the
-    range. *)
+    range. The solver is not asked where the path holds [e]'s two bounds as
+    facts ([Offset.held_in_range]), as it does at most accesses. *)
 let may_leave_range (e : Expr.t) : bool Delayed.t =
   let outside = Expr.Infix.(not (Expr.zero_i <= e && e < modulus_e)) in
   Delayed.of_resolver (fun ~curr_pc ->
-      try Delayed.resolve ~curr_pc (Delayed.check_sat outside)
-      with Smt.SMT_unknown | Engine.Reduction.ReductionException _ ->
-        Delayed.resolve ~curr_pc (Delayed.return true))
+      if Offset.held_in_range curr_pc.Monadic.Pc.pfs e then
+        Delayed.resolve ~curr_pc (Delayed.return false)
+      else
+        try Delayed.resolve ~curr_pc (Delayed.check_sat outside)
+        with Smt.SMT_unknown | Engine.Reduction.ReductionException _ ->
+          Delayed.resolve ~curr_pc (Delayed.return true))
+
+(** The sum that [e] is the wrap of ([Offset.unwrapped]), where the path holds
+    the sum's two bounds as facts, so that the two are equal. The solver is not
+    asked: a wrap whose sum nothing bounds is common in bi-abduction, and is met
+    at every access through the pointer. *)
+let held_sum (e : Expr.t) : Expr.t option Delayed.t =
+  Delayed.of_resolver (fun ~curr_pc ->
+      let held = Offset.held_in_range curr_pc.Monadic.Pc.pfs in
+      let sum =
+        match Offset.unwrapped e with
+        | Some s when held s -> Some s
+        | _ -> None
+      in
+      Delayed.resolve ~curr_pc (Delayed.return sum))
 
 (** [ptrofs_z] ([PointerAllocMap.v]): the value modulo 2^64, in [\[0, 2^64)]. A
     symbolic value is wrapped only where the path admits a value outside that
     range; the wrap is written so that it is non-negative under a truncating
-    modulus too. With [--assume-no-wrap] in bi-abduction ([Cuts.no_wrap]), a
-    value that can lie in the range is taken to, the range added to the path,
-    and returned as it is. *)
+    modulus too. A value that is already the wrap of a sum [s] is taken as [s]
+    where the path holds [s]'s bounds ([held_sum]): a pointer moved before its
+    block's bound is known carries the wrap, and every fact about its cells
+    would name it to the end of the path. With [--assume-no-wrap] in
+    bi-abduction ([Cuts.no_wrap]), a value that can lie in the range is taken
+    to, the range added to the path, and returned as it is. *)
 let wrap (e : Expr.t) : Expr.t Delayed.t =
   let open Delayed.Syntax in
   match e with
   | Expr.Lit (Int z) -> Delayed.return (Expr.int_z (Z.erem z modulus))
   | _ ->
       let wrapped () =
-        let+ may_leave = may_leave_range e in
-        if may_leave then
-          Expr.Infix.(Expr.imod (Expr.imod e modulus_e + modulus_e) modulus_e)
-        else e
+        let* unwrapped = held_sum e in
+        match unwrapped with
+        | Some s -> Delayed.return s
+        | None ->
+            let+ may_leave = may_leave_range e in
+            if may_leave then
+              Expr.Infix.(
+                Expr.imod (Expr.imod e modulus_e + modulus_e) modulus_e)
+            else e
       in
       if Cuts.active Cuts.no_wrap then
         let inside = Expr.Infix.(Expr.zero_i <= e && e < modulus_e) in

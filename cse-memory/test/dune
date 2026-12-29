@@ -72,3 +72,15 @@
  (alias runtest)
  (action
   (run %{exe:uniform.exe})))
+
+; An offset against the pointer range, by the facts of the path.
+
+(executable
+ (name offsets)
+ (modules offsets)
+ (libraries cse-memory gillian fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:offsets.exe})))
