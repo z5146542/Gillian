@@ -200,3 +200,49 @@ let int_of_bytes (bs : Expr.t list) (ch : Chunk.t) : Expr.t =
     match u with
     | Lit (Int z) -> Expr.int_z (Z.sub (Z.erem (Z.add z h) m) h)
     | _ -> Expr.Infix.(fmod_nonneg (u + Expr.int_z h) m - Expr.int_z h)
+
+(** [x], where [e] is [x] modulo [m] as [fmod] writes it. The reducer may have
+    swapped the sum. *)
+let fmod_operand (e : Expr.t) (m : Z.t) : Expr.t option =
+  let is_m z = Z.equal z m in
+  match e with
+  | BinOp
+      ( ( BinOp (BinOp (x, IMod, Lit (Int m1)), IPlus, Lit (Int m2))
+        | BinOp (Lit (Int m2), IPlus, BinOp (x, IMod, Lit (Int m1))) ),
+        IMod,
+        Lit (Int m3) )
+    when is_m m1 && is_m m2 && is_m m3 -> Some x
+  | _ -> None
+
+(** Integers that [b] is visibly a byte of, each with the significance of that
+    byte: [b] is [byte_of e k] for every [(e, k)]. A byte taken modulo 256 again
+    is still that byte. *)
+let rec byte_origins (b : Expr.t) : (Expr.t * int) list =
+  match b with
+  | BinOp (d, IDiv, Lit (Int q)) -> (
+      let k = (Z.numbits q - 1) / 8 in
+      match fmod_operand d (Z.mul q z256) with
+      | Some e when k > 0 && Z.equal q (zpow2 (8 * k)) -> [ (e, k) ]
+      | _ -> [])
+  | _ -> (
+      match fmod_operand b z256 with
+      | Some x -> (x, 0) :: byte_origins x
+      | None -> [])
+
+(** The integer that [bs] (address order) are visibly all the bytes of, in
+    order. Its wrap at a chunk of their number is [int_of_bytes] of them, and a
+    solver does not find that from the sum. [same] says when two terms are one.
+*)
+let whole_of_bytes ~(same : Expr.t -> Expr.t -> bool) (bs : Expr.t list) :
+    Expr.t option =
+  let le = if !big_endian then List.rev bs else bs in
+  match List.rev le with
+  | [] | [ _ ] -> None
+  | last :: _ ->
+      let is_byte e k b =
+        List.exists (fun (e', k') -> k = k' && same e e') (byte_origins b)
+      in
+      byte_origins last
+      |> List.find_map (fun (e, _) ->
+             if List.for_all Fun.id (List.mapi (is_byte e) le) then Some e
+             else None)

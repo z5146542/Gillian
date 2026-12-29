@@ -2,7 +2,7 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seventy-three
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seventy-seven
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
@@ -203,6 +203,10 @@ byte-order conversions defined as the identity.
 | `checks/cut_float.c` | a double copied in two pieces with a loop between them is the double |
 | `checks/cut_float_false.c` | a double copied in two halves, stated to leave undefined memory: refused at its postcondition |
 | `checks/cut_float_zero_false.c` | half of 0.0 beside half of -0.0, which are equal and differ in a byte, stated to be 0.0: it reads undefined, and the run stops there |
+| `checks/bytes_back.c` | a byte of an array's element, loaded and stored back: the array holds the list that it held; and an int copied one byte at a time, in no order |
+| `checks/bytes_back_false.c` | two bytes of an int, each stored in the place of the other, stated to leave the int: refused at its postcondition |
+| `checks/lent_as_bytes.c` | an int, a long and four ints, each lent as bytes to a function that gives the same bytes back: each is what it was |
+| `checks/lent_as_bytes_false.c` | an int lent to a function that may give other bytes back: refused at its postcondition |
 | `checks/part_join.c` | two parts of one pointer, side by side, are the pointer |
 | `checks/part_join_false.c` | parts of two pointers, stated to be the first: refused at its postcondition |
 | `checks/part_away.c` | a part of a pointer kept elsewhere, also where no pointer could lie, and put back |

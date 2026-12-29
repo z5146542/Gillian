@@ -641,6 +641,32 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
             ~then_:(fun () -> Delayed.return (RInt e))
             ~else_:(fun () -> Delayed.return (RInt (A.wrap ch e)))
 
+  (** The integer that [bytes] spell at [ch], their number being its width: the
+      one they are all the bytes of, wrapped where it is not known to be in
+      range, and their sum where they are not visibly one's. The terms are
+      compared as the path reduces them, since two bytes of one element can name
+      it differently. *)
+  let int_of_cells (bytes : Expr.t list) (ch : Chunk.t) : Expr.t Delayed.t =
+    let sum () = Delayed.return (A.int_of_bytes bytes ch) in
+    match bytes with
+    | [] | [ _ ] -> sum ()
+    | _ when List.exists (fun b -> Option.is_some (A.lit_int b)) bytes -> sum ()
+    | _ -> (
+        let whole bs = A.whole_of_bytes ~same:same_bytes bs in
+        let* e =
+          match whole bytes with
+          | Some e -> Delayed.return (Some e)
+          | None ->
+              Delayed.map (Delayed.all (List.map Delayed.reduce bytes)) whole
+        in
+        match e with
+        | None -> sum ()
+        | Some e when surely_in_range ch e -> Delayed.return e
+        | Some e ->
+            Delayed.if_sure (A.in_range ch e)
+              ~then_:(fun () -> Delayed.return e)
+              ~else_:(fun () -> Delayed.return (A.wrap ch e)))
+
   (** A chunk's worth of cells decoded at an integer chunk
       ([Ptr_Single.scells_decode]): bytes read as their integer, wrapped; all
       the fragments of one pointer in order read as that pointer at the pointer
@@ -669,7 +695,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
           cs
       in
       if List.length bytes = List.length cs then
-        ret (RInt (A.int_of_bytes bytes ch))
+        Delayed.map (int_of_cells bytes ch) (fun e -> RInt e)
       else
         match frags with
         | [ f ] when P.byte_stores && Chunk.equal ch A.byte_chunk ->

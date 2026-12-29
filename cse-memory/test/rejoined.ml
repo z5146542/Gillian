@@ -338,6 +338,75 @@ let () =
      && kept (halves (named "#v") (named "#w"))
      && joined (named "#v") (named "#v"))
 
+(* the bytes of one integer, read together: the integer, and not their sum *)
+let () =
+  let a = lv "#a" and b = lv "#n" in
+  let whole = A.whole_of_bytes ~same:Expr.equal in
+  let bytes = A.bytes_of_int a int32 in
+  let again = List.map (fun x -> A.fmod x (Z.of_int 256)) bytes in
+  let rec swapped : Expr.t -> Expr.t = function
+    | BinOp (BinOp (x, IMod, m), IPlus, m') ->
+        BinOp (m', IPlus, BinOp (swapped x, IMod, m))
+    | BinOp (x, op, y) -> BinOp (swapped x, op, y)
+    | e -> e
+  in
+  check "all the bytes of an integer, each read once more, or its sum swapped"
+    (List.for_all
+       (fun bs -> whole bs = Some a)
+       [ bytes; again; List.map swapped bytes; List.map swapped again ]);
+  check "... of an integer that is itself a byte of another"
+    (List.for_all
+       (fun k ->
+         let e = A.byte_of a k in
+         whole (A.bytes_of_int e int32) = Some e)
+       [ 0; 1; 3 ]);
+  check "... not in order, some of them, or with a byte of another"
+    (let b0, b1, b2, b3 =
+       match bytes with
+       | [ b0; b1; b2; b3 ] -> (b0, b1, b2, b3)
+       | _ -> assert false
+     in
+     List.for_all
+       (fun bs -> whole bs = None)
+       [
+         [ b1; b0; b2; b3 ];
+         [ b0; b1; b2; b2 ];
+         [ b1; b2; b3 ];
+         [ b0 ];
+         [];
+         [ A.byte_of b 0; b1; b2; b3 ];
+         [ b0; b1; b2; A.byte_of b 3 ];
+         [ b0; b1; Expr.zero_i; b3 ];
+         [ Expr.Infix.(b0 + i 1); b1; b2; b3 ];
+       ]);
+  let decode t ch =
+    run
+      (Delayed.bind
+         (Delayed.return
+            ~learned:Expr.Infix.[ i (-2147483648) <= a; a < i 2147483648 ]
+            ())
+         (fun () -> N.load_read t ~w:(i (A.size ch)) ch))
+  in
+  let laid bs = many ~ranged:false ~chunk:int8u (EList bs) in
+  check "a load at the integer's own chunk is the integer"
+    (decode (laid bytes) int32 = [ Ok (N.RInt a) ]);
+  check "... and its wrap at a chunk that may not hold it"
+    (let ch = Chunk.Mint16unsigned in
+     decode (laid (A.bytes_of_int a ch)) ch = [ Ok (N.RInt (A.wrap ch a)) ]);
+  check "the wrap of an integer and the sum of its bytes are one number"
+    (List.for_all
+       (fun ch ->
+         List.for_all
+           (fun z ->
+             let e = Expr.int_z z in
+             Expr.equal (A.wrap ch e) (A.int_of_bytes (A.bytes_of_int e ch) ch))
+           (List.concat_map
+              (fun k ->
+                let p = Z.shift_left Z.one k in
+                Z.[ p; p - one; neg p; neg p - one; p + of_int 77 ])
+              [ 0; 7; 8; 15; 16; 31; 32; 63; 64 ]))
+       Chunk.[ Mint16signed; Mint16unsigned; Mint32; Mint64 ])
+
 let () =
   Fmt.pr "%d checks, %d failures@." !checks !failures;
   if !failures > 0 then exit 1

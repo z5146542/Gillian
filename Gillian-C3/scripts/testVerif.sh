@@ -101,7 +101,7 @@ for c in char_field_range global_points_to float_points_to array_window \
   loop_rounds zeros_any_size invariant copy_undefined \
   loop_copy fragments_load fragments_and_pointer fragments_half \
   fragments_overwritten nested_loops facts_word \
-  cut_array cut_element cut_pointer cut_float \
+  cut_array cut_element cut_pointer cut_float bytes_back lent_as_bytes \
   part_join part_away part_lent part_integer part_float part_invariant; do
   run "checks/$c" checks "$c.c"
 done
@@ -111,6 +111,7 @@ for c in address_moved_twice_false loop_rounds_false zeros_one_more_false \
   copy_one_less_false loop_copy_false fragments_call_false \
   fragments_half_false fragments_swapped_false fragments_overwritten_false \
   cut_array_false cut_element_false cut_pointer_false cut_float_false \
+  bytes_back_false lent_as_bytes_false \
   part_join_false part_away_false part_lent_false part_integer_false \
   part_float_false part_invariant_false; do
   refused "checks/$c" checks "$c.c"
