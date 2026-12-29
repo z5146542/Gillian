@@ -1092,19 +1092,21 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
   (** Whether the element [e] visibly is undefined or in [ch]'s range. *)
   let elem_visibly_ranged ch e = surely_in_range ch e || is_undef_lit e
 
-  (** Whether every element of the list [xs] visibly is undefined or lies in
-      [ch]'s range, with no solver call: a literal list, a join of such lists, a
-      repeat of such a value or a sublist of such a list, each value
-      [elem_visibly_ranged]. *)
-  let rec list_visibly_ranged ch (xs : Expr.t) =
+  (** Whether every element of the list [xs] visibly passes [elem], with no
+      solver call: a literal list, a join of such lists, a repeat of such a
+      value or a sublist of such a list. *)
+  let rec list_visibly elem (xs : Expr.t) =
     match xs with
-    | EList l -> List.for_all (elem_visibly_ranged ch) l
-    | Lit (LList l) ->
-        List.for_all (fun v -> elem_visibly_ranged ch (Expr.Lit v)) l
-    | NOp (LstCat, parts) -> List.for_all (list_visibly_ranged ch) parts
-    | BinOp (x, LstRepeat, _) -> elem_visibly_ranged ch x
-    | LstSub (l, _, _) -> list_visibly_ranged ch l
+    | EList l -> List.for_all elem l
+    | Lit (LList l) -> List.for_all (fun v -> elem (Expr.Lit v)) l
+    | NOp (LstCat, parts) -> List.for_all (list_visibly elem) parts
+    | BinOp (x, LstRepeat, _) -> elem x
+    | LstSub (l, _, _) -> list_visibly elem l
     | _ -> false
+
+  (** Whether every element of the list visibly is undefined or lies in [ch]'s
+      range. *)
+  let list_visibly_ranged ch = list_visibly (elem_visibly_ranged ch)
 
   (** Whether a run at [ch] visibly holds undefined values and integers in the
       chunk's range, with no solver call: a [ranged] array, an array whose list
@@ -1550,6 +1552,15 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
           | (RFloat _ | RUndef), Some _ -> None)
         reads (Some [])
 
+  (** What every element at [ch] of a run of zeros, or of undefined, is
+      ([F.uniform_literal]). *)
+  let run_element (run : t) ch =
+    match run with
+    | Zeros -> zero_of_chunk ch
+    | Undef -> Expr.Lit Undefined
+    | Single _ | Array _ | Merged _ | Sliced _ ->
+        invalid_arg "Node.run_element: not a run of zeros or of undefined"
+
   (** The values of a node [w] bytes wide as one list at [ch], where it is a run
       at [ch] ([Compact_Node.sarray_vals]): its own list; zeros, inside a merge,
       as zero values where [ch]'s width divides them; a merge of such pieces as
@@ -1574,9 +1585,9 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         if ranged || not (ranged_chunk ch) then Delayed.return (Some values)
         else ranged_list ch values
     | (Zeros | Undef) as u -> (
-        let elem = if u = Zeros then zero_of_chunk ch else Expr.Lit Undefined in
         let some () =
-          Delayed.return (Some (Expr.list_repeat elem (A.fdiv_nonneg w zsc)))
+          Delayed.return
+            (Some (Expr.list_repeat (run_element u ch) (A.fdiv_nonneg w zsc)))
         in
         match A.lit_int w with
         | Some z ->
@@ -1680,9 +1691,7 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
           else if A.is_float_chunk ch then
             match t with
             | (Zeros | Undef) as u ->
-                let elem =
-                  if u = Zeros then zero_of_chunk ch else Expr.Lit Undefined
-                in
+                let elem = run_element u ch in
                 ok [ Expr.EList (List.init (wn / A.size ch) (fun _ -> elem)) ]
             | _ -> decline "Node.consume: a float array read through cells"
           else
@@ -1888,21 +1897,153 @@ module Make (P : FragmentSingle.PAYLOAD) = struct
         | _ ->
             decline "Node.consume: a part whose class list is none of its own")
 
+  (** What has to hold for content to be a run, and what holds where it is not,
+      each in the form that the solver answers: [fails] says what the negation
+      of [holds] does, and need not be written as that. *)
+  type condition = { holds : Expr.t; fails : Expr.t }
+
+  let element_is v e =
+    { holds = Expr.Infix.(e == v); fails = Expr.Infix.(not (e == v)) }
+
+  (** What has to hold for every element of the list [xs], of [count] elements,
+      to be [v] ([CompactNode.v] [slist_is]): nothing where the list shows it,
+      and [None] where an element visibly is another value. A list that is
+      written out is asked element by element, a join part by part, since the
+      solver does not find that a join of repeats is a repeat, and a repeat by
+      its one element, which is more than an empty one needs. Any other list is
+      asked to be [v] repeated. That it is not is said of one element: of one of
+      those counted, or, where they are many or their number is not known, of
+      the one at some index, a variable of its own. *)
+  let rec list_is v (xs : Expr.t) ~(count : Expr.t) :
+      condition list option Delayed.t =
+    let elements es =
+      let element e =
+        if Expr.equal e v then Some []
+        else if Option.is_some (syntactic_kind e) then None
+        else Some [ element_is v e ]
+      in
+      Delayed.return (Option.map List.concat (all_some (List.map element es)))
+    in
+    match xs with
+    | xs when list_visibly (Expr.equal v) xs -> Delayed.return (Some [])
+    | EList es -> elements es
+    | Lit (LList l) -> elements (List.map (fun l -> Expr.Lit l) l)
+    | BinOp (e, LstRepeat, _) -> elements [ e ]
+    | NOp (LstCat, parts) ->
+        let part xs = list_is v xs ~count:(Expr.list_length xs) in
+        Delayed.map
+          (Delayed.all (List.map part parts))
+          (fun asked -> Option.map List.concat (all_some asked))
+    | _ -> (
+        let* count = Delayed.reduce count in
+        let holds = Expr.Infix.(xs == Expr.list_repeat v count) in
+        let differs j = (element_is v (nth_e xs j)).fails in
+        match A.lit_int_opt count with
+        | Some k when k < 100 ->
+            let fails =
+              Expr.disjunct (List.init k (fun j -> differs (Expr.int j)))
+            in
+            Delayed.return (Some [ { holds; fails } ])
+        | _ ->
+            let index = LVar.alloc () in
+            let j = Expr.LVar index in
+            let fails =
+              Expr.Infix.(Expr.zero_i <= j && j < count && differs j)
+            in
+            Delayed.return
+              ~learned_types:[ (index, IntType) ]
+              (Some [ { holds; fails } ]))
+
+  (** What has to hold for every byte of a node [w] bytes wide to be the one of
+      [run], zeros or undefined ([CompactNode.v] [suniform]). A run answers by
+      what it is, and a merge asks both its sides. A value or an array is read
+      as an array at its own chunk, and a slice at the byte chunk
+      ([consume_array]), and the list read is asked to be [run]'s element
+      repeated ([list_is]).
+
+      A slice of a float is undefined where the float is, since its cells do not
+      say which bytes they are ([value_cells]). A float is not read as zero
+      bytes: the engine takes [-0.0], whose last byte is not zero, for [0.0]
+      ([same_bytes]). *)
+  let rec run_conditions ~(run : t) (t : t) ~(w : Expr.t) :
+      (condition list, decline) DR.t =
+    let other () =
+      decline
+        (match run with
+        | Zeros -> "Node.consume: zeros over memory that is not all zero"
+        | _ -> "Node.consume: undef over memory that is not all undefined")
+    in
+    match (run, t) with
+    | Zeros, Zeros | Undef, Undef -> ok []
+    | _, (Zeros | Undef) -> other ()
+    | _, Merged { left; lwidth; right } ->
+        let** l = run_conditions ~run left ~w:lwidth in
+        let++ r = run_conditions ~run right ~w:Expr.Infix.(w - lwidth) in
+        l @ r
+    | Undef, _ when node_defined t -> other ()
+    | _, Sliced { base; _ } when A.is_float_chunk (value_chunk base) ->
+        run_conditions ~run base ~w:(Expr.int (value_width base))
+    | _, (Single _ | Array _ | Sliced _) -> (
+        let ch =
+          match t with
+          | Sliced _ -> A.byte_chunk
+          | _ -> value_chunk t
+        in
+        if run = Zeros && A.is_float_chunk ch then
+          decline
+            "Node.consume: zeros over a float, which may be -0.0 where it \
+             equals 0.0"
+        else
+          let** outs = consume_array t ~w ch in
+          let xs = List.hd outs and v = run_element run ch in
+          let* xs =
+            if list_visibly (Expr.equal v) xs then Delayed.return xs
+            else Delayed.reduce xs
+          in
+          let* conditions = list_is v xs ~count:(count_of w (A.size ch)) in
+          match conditions with
+          | Some conditions -> ok conditions
+          | None -> other ())
+
+  (** [zeros] and [undef] ([CompactNode.v] [compact_outs]): content every byte
+      of which is the one of [run], however it was written. Where the content
+      does not show it, it is asked under one condition, that of all its pieces
+      together, with an answer where it holds and a decline where it does not.
+      Where the solver cannot decide one of the two, that case is kept. *)
+  let consume_run (run : t) (t : t) ~(w : Expr.t) : (Expr.t list, decline) DR.t
+      =
+    let** conditions = run_conditions ~run t ~w in
+    if conditions = [] then ok []
+    else
+      let holds = Expr.conjunct (List.map (fun c -> c.holds) conditions) in
+      let fails = Expr.disjunct (List.map (fun c -> c.fails) conditions) in
+      let answer () =
+        own_type_env (Delayed.return ~learned:[ holds ] (Ok []))
+      in
+      let refuse () =
+        own_type_env
+          (Delayed.return ~learned:[ fails ]
+             (Error
+                (match run with
+                | Zeros ->
+                    "Node.consume: zeros over memory that may not be zero"
+                | _ ->
+                    "Node.consume: undef over memory that may not be undefined")))
+      in
+      let* may_fail = Delayed.may_hold fails in
+      if not may_fail then answer ()
+      else
+        let* may_hold = Delayed.may_hold holds in
+        if may_hold then Delayed.branches [ answer (); refuse () ]
+        else refuse ()
+
   let consume (pred : Sigs.node_pred) (t : t) ~lo ~hi ~(ins : Expr.t list) :
       (Expr.t list, decline) DR.t =
     let w = Expr.Infix.(hi - lo) in
     let t = rejoin t in
     match (pred, ins) with
-    | Hole, [ _ ] -> (
-        match t with
-        | Undef -> ok []
-        | _ ->
-            decline "Node.consume: undef over memory that is not all undefined")
-    | Zeros, [ _ ] -> (
-        match t with
-        | Zeros -> ok []
-        | _ ->
-            decline "Node.consume: zeros over a node that is not a zeros node")
+    | Hole, [ _ ] -> consume_run Undef t ~w
+    | Zeros, [ _ ] -> consume_run Zeros t ~w
     | Single, [ c ] -> (
         match chunk_of_ins_expr c with
         | Some ch -> consume_single t ~w ch

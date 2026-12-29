@@ -94,3 +94,5 @@ widths             verify  ok
 widths_twin        verify  postcondition
 zeros              verify  ok
 zeros_twin         verify  postcondition precondition in as_an_array clear fields last make one pointers second
+zeros_back         verify  ok
+zeros_back_twin    verify  postcondition in back fields tested undefs_lent zeros_lent

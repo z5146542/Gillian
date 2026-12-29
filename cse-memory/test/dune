@@ -60,3 +60,15 @@
  (alias runtest)
  (action
   (run %{exe:parts.exe})))
+
+; The runs of zeros and of undefined, consumed over content written another way.
+
+(executable
+ (name uniform)
+ (modules uniform)
+ (libraries cse-memory gillian fmt))
+
+(rule
+ (alias runtest)
+ (action
+  (run %{exe:uniform.exe})))

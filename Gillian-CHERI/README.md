@@ -81,10 +81,10 @@ Some of it needs care:
 - `calloc(n, size)` gives `NULL` if `n * size` is not below 2^64, as C's does, and otherwise a
   block. So a function that does not test what it gets needs a limit on `n` in its
   `requires`.
-- `ZEROS(p, n)` is what one store of zeros leaves, or several side by side. A function that
-  stores the number 0 in each element can claim them by `->` or `ARRAY`, not by `ZEROS`.
-  The other way round it works: with `ZEROS` one can call a function that asks for an
-  `ARRAY`.
+- `ZEROS(p, n)` is claimed of any `n` bytes that are zero, however they came to be: by one
+  store of zeros, by a 0 or a `NULL` in each element, or as an `ARRAY` given back by a
+  function. So is `UNDEFS(p, n)` of bytes that are undefined. Where the path does not say that
+  they are, the claim fails. With either one can call a function that asks for an `ARRAY`.
 - In `PART(p, T, i, j, v)`, `i` and `j` are numbers, and `T` is one of the types that `ARRAY`
   names, or `ptr`: `PART(p, ptr, 8, 16, #v)` is the upper half of a pointer. Bytes that a `T`
   does not have, a value written at another type, and a number that a `T` does not hold are

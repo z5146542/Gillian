@@ -422,20 +422,20 @@ let () =
   check "load_window_readings: zeros read 0 at the pointer chunk"
     (values (run (N.load z ~lo:slo ~hi:(s 8) ~chunk:int64))
     = [ Ok (tlong (i 0)) ]);
-  check "zeros are no array of zeros (consume zeros over an array declines)"
-    (List.for_all is_error
-       (values
-          (run
-             (N.consume Zeros
-                (N.Array
-                   {
-                     chunk = int8u;
-                     values = Expr.EList [ i 0; i 0 ];
-                     ranged = false;
-                     defined = false;
-                   })
-                ~lo:(i 0) ~hi:(i 2)
-                ~ins:[ i 2 ]))))
+  check "an array of zeros is zeros"
+    (values
+       (run
+          (N.consume Zeros
+             (N.Array
+                {
+                  chunk = int8u;
+                  values = Expr.EList [ i 0; i 0 ];
+                  ranged = false;
+                  defined = false;
+                })
+             ~lo:(i 0) ~hi:(i 2)
+             ~ins:[ i 2 ]))
+    = [ Ok [] ])
 
 (* load_merge_readings: zeros of symbolic width beside a 4-byte single,
    loaded at the pointer chunk *)

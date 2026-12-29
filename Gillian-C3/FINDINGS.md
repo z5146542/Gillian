@@ -688,7 +688,9 @@ list of bytes. A NaN is no rational either, and is not equal to itself under OCa
 
 - **This instance's memory** asks for the same bits where the pieces of a float are put together
   (`cse-memory/lib/cse_states/Node.ml`, `same_bytes`), so a program does not make one zero of
-  the two. A specification still can, as above.
+  the two. A specification still can, as above. For the same reason `ZEROS` is not claimed of a
+  float (`run_conditions`): a path that says `x == 0.0` does not say that the bytes of `x` are
+  zero.
 
 ## 2. Gillian-C
 

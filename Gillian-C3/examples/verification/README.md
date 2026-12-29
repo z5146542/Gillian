@@ -2,13 +2,13 @@
 
 The seven programs Gillian-C's `scripts/testVerif.sh` verifies and the pair its
 `scripts/testMultifile.sh` verifies, copied from `Gillian-C/examples/verification/` and
-`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds seventy-seven
+`Gillian-C/examples/multifile/verification/`, with the edits below. `checks/` holds eighty-three
 small programs for forms the copies do not use.
 
     Gillian-C3/scripts/testVerif.sh
 
 runs all of them. It fails if a run fails, or if a run obtains no symbolic test, which is how a
-specification with a false precondition passes vacuously. Thirty programs state a false
+specification with a false precondition passes vacuously. Thirty-four programs state a false
 specification, and the script fails if one is proved. Seven more state a specification that
 this instance refuses by name, and the script checks the message.
 
@@ -83,8 +83,13 @@ this instance refuses by name, and the script checks the message.
 - **An `ARRAY`'s elements may be undefined**, as CompCert's memory may hold undefined bytes.
   A specification that reads an array's values and needs them defined states
   `ints_in(list, lo, hi)`: every element of the list is an integer in `[lo, hi]`.
-  `../defined/README.md` says how it is carried and what it cannot be. `UNDEFS` describes
-  undefined bytes, and `ZEROS` zeros.
+  `../defined/README.md` says how it is carried and what it cannot be.
+- **`ZEROS` is claimed of any bytes that are zero, and `UNDEFS` of any that are undefined**,
+  however they came to be: stored one by one, or given back as an `ARRAY`. Where the path does
+  not say that they are, the claim fails. Two things that are true are not proved:
+  - `ZEROS` over a float. The engine takes `-0.0`, which has a byte that is not zero, for `0.0`
+    (`../../FINDINGS.md` §1.28).
+  - `ZEROS` over an `ARRAY` of which only `ints_in(list, 0, 0)` says that it is zero.
 - **`ARRAY`, `ZEROS` and `UNDEFS` of size 0 own nothing.**
 - **A float is a number to the engine**, so a specification takes `0.0` and `-0.0`, which are
   equal, for one value (`../../FINDINGS.md` §1.28).
@@ -207,6 +212,12 @@ byte-order conversions defined as the identity.
 | `checks/bytes_back_false.c` | two bytes of an int, each stored in the place of the other, stated to leave the int: refused at its postcondition |
 | `checks/lent_as_bytes.c` | an int, a long and four ints, each lent as bytes to a function that gives the same bytes back: each is what it was |
 | `checks/lent_as_bytes_false.c` | an int lent to a function that may give other bytes back: refused at its postcondition |
+| `checks/zeros_back.c` | `ZEROS` claimed of a zero loaded and stored back, of a byte that a test shows to be zero, of null pointers, and of zeros lent as an `ARRAY` |
+| `checks/zeros_back_false.c` | the byte after the zero that was loaded, stored in its place: refused at its postcondition |
+| `checks/zeros_tested_false.c` | a byte that may be zero, and may be another: refused at its postcondition |
+| `checks/undefs_lent.c` | undefined bytes lent as an `ARRAY` and given back |
+| `checks/undefs_lent_false.c` | the same, with a store to one of the bytes before: refused at its postcondition |
+| `checks/undefs_float_false.c` | the first half of a double of an array, copied, stated to be undefined: refused at its postcondition |
 | `checks/part_join.c` | two parts of one pointer, side by side, are the pointer |
 | `checks/part_join_false.c` | parts of two pointers, stated to be the first: refused at its postcondition |
 | `checks/part_away.c` | a part of a pointer kept elsewhere, also where no pointer could lie, and put back |

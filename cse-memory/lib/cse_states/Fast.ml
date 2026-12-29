@@ -13,6 +13,7 @@
 open Gil_syntax
 module Base = Monadic.Delayed
 module Pc = Monadic.Pc
+module Gillian_result = Gillian.Utils.Gillian_result
 
 let holds (pc : Pc.t) f =
   Expr.Set.mem f pc.Pc.learned || Pc.Pure_context.mem pc.Pc.pfs f
@@ -87,6 +88,17 @@ module Delayed = struct
         match decide curr_pc g with
         | Fails -> resolve ~curr_pc (return false)
         | Holds | Open -> resolve ~curr_pc (Base.check_sat g))
+
+  (** Whether the path admits [g], as it may where the solver cannot decide. *)
+  let may_hold g =
+    of_resolver (fun ~curr_pc ->
+        try resolve ~curr_pc (check_sat g)
+        with
+        | Smt.SMT_unknown
+        | Gillian_result.Exc.Gillian_error
+            (InternalError { msg = "SMT returned unknown"; _ })
+        ->
+          resolve ~curr_pc (return true))
 end
 
 module Ppx_sat_runtime = struct
