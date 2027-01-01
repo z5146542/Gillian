@@ -321,7 +321,7 @@ module Make (B : Sigs.STACK_BLOCK) :
         | Fix.Types tys -> Fix.Types tys)
       f
 
-  let bounds_fix () = lift_fix (B.bounds_fix ())
+  let bounds_fixes () = List.map lift_fix (B.bounds_fixes ())
 
   (* [BiAbductionFixes.v] [sub_miss_fixes]: the permission at a fresh level,
      and the block's own fixes *)

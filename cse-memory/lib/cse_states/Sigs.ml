@@ -208,6 +208,150 @@ module type STACK_BLOCK = sig
   val absent_window_fixes :
     lo:Expr.t -> hi:Expr.t -> pred Gillian.Combinators.Fix.t list
 
-  (** The bound, fresh. *)
-  val bounds_fix : unit -> pred Gillian.Combinators.Fix.t
+  (** The fixes of a bound that is not held. *)
+  val bounds_fixes : unit -> pred Gillian.Combinators.Fix.t list
+end
+
+(** A block with what the freeable entry ([FreeOverride]) asks of it beside
+    [STACK_BLOCK]. [FreeOverride.Cse] gives CSE's answers over any
+    [STACK_BLOCK]. *)
+module type FREE_BLOCK = sig
+  include STACK_BLOCK
+
+  (** [free]'s test of a live block, given [free]'s arguments besides the
+      block's location; [None] where [free] does not take these arguments. *)
+  val free_with :
+    Expr.t list -> (t -> (err_t, lack) free_answer Delayed.t) option
+
+  (** What a freed block answers to an action that is a query, and [None] for an
+      action that is not one. *)
+  val freed_answer : action -> Expr.t option
+
+  (** Whether producing [freed] on a live block is false. Where it is not, it
+      replaces the block. *)
+  val exclusive : bool
+end
+
+(** What an operation does at a window that it finds not wholly held. *)
+type use = Reading | Writing | Taking of node_pred
+
+(** What is there of such a window: the block holds nothing at all; it holds no
+    tree; the tree owns none of the window; the tree owns a part of it. *)
+type held = No_block | No_tree | None_of_it | Part_of_it
+
+(** What a block decides from its nodes, where a node carries a permission. A
+    permission is given by its name. *)
+type ('node, 'extent) permissions = {
+  exact : 'node -> string option;
+      (** the permission of every byte of the node, where they all have one *)
+  writable : 'node -> bool;
+  inherit_from : old:'node -> 'node -> 'node;
+      (** the node a store writes, with the permission of the one it replaces *)
+  freeable : 'node -> bool;
+  outside : 'extent -> Expr.t -> Expr.t;
+      (** an offset at which no pointer is weakly valid, whatever is held *)
+  whole : 'extent -> lo:Expr.t -> hi:Expr.t -> Expr.t;
+      (** [\[lo, hi)] is the whole block *)
+  drop : string -> 'node -> 'node;
+      (** the node with this permission on every byte *)
+  rejoin : 'node -> left:'node -> right:'node -> 'node;
+      (** a parent's node, its content kept, with the permissions that its two
+          children's give *)
+}
+
+(** What a block over a tree decides, beside what its nodes do ([BlockTree]).
+    [BlockTree.Cse_choices] is CSE's. *)
+module type BLOCK_CHOICES = sig
+  type node
+
+  (** {1 The bound} *)
+
+  (** Where a block starts and ends *)
+  type extent [@@deriving yojson]
+
+  val pp_extent : Format.formatter -> extent -> unit
+
+  (** The extent of a block of this size *)
+  val extent_of_size : Expr.t -> extent
+
+  (** The end of the block *)
+  val upper : extent -> Expr.t
+
+  (** The test an access and a produce under a bound make of their window *)
+  val within : extent -> lo:Expr.t -> hi:Expr.t -> Expr.t
+
+  (** The arguments of the resource [bounds]: an extent, or the statement that
+      there is none. [None] where they do not have the resource's shape. *)
+  val extent_of_args : Expr.t list -> extent option Delayed.t option
+
+  (** The out of [bounds] *)
+  val extent_out : extent -> Expr.t
+
+  (** The out of [bounds] on a block that holds cells and no bound; [None] where
+      consuming it then misses *)
+  val absent_extent_out : Expr.t option
+
+  (** Of an allocation that does not branch: the arguments' extent and the
+      window it allocates. [None] where they are ill-shaped. *)
+  val instantiate : Expr.t list -> (extent * (Expr.t * Expr.t)) option
+
+  val extent_lvars : extent -> SS.t
+  val extent_alocs : extent -> SS.t
+  val extent_is_concrete : extent -> bool
+  val extent_substitution : le_subst:(Expr.t -> Expr.t) -> extent -> extent
+
+  (** {1 The resources} *)
+
+  (** Whether a resource produced over a held one is false. Where it is not, it
+      replaces what is held. *)
+  val exclusive : bool
+
+  (** Whether a tree that owns nothing stays, with its span, until a resource is
+      produced into it *)
+  val keep_unowned_tree : bool
+
+  (** Whether the layers above have decided that a window is not empty. Where
+      they have not, the block tests it, and an empty window is false. *)
+  val windows_not_empty : bool
+
+  (** Whether a consume tests its window against the bound and grows the tree to
+      it, as an access does. Where it does not, a window outside the tree
+      misses. *)
+  val consume_as_access : bool
+
+  (** How many of a node resource's [given] arguments after its start are ins *)
+  val n_ins : node_pred -> given:int -> int
+
+  (** Whether a branch's node describes its whole window, so that the branch is
+      exported as one resource and not by its leaves *)
+  val describes : node -> bool
+
+  (** [None] where the nodes carry no permission: a store writes any node, a
+      validity query is answered from the bound, and [free] frees a block that
+      is wholly held *)
+  val permissions : (node, extent) permissions option
+
+  (** {1 The fixes of bi-abduction}
+
+      As the block's resources, a fix's leave out the location and have the
+      window's start as the first of their ins. *)
+
+  (** Whose fixes repair a window that is not wholly held: a load's, a store's,
+      or none. What is [Taking] a resource is fixed at the resource's chunk. *)
+  val fixed_as : use -> held -> [ `Load | `Store ] option
+
+  (** The fixes of an access at an offset and a chunk *)
+  val access_fixes :
+    [ `Load | `Store ] ->
+    ofs:Expr.t ->
+    Chunk.t ->
+    node_pred Gillian.Combinators.Fix.t list
+
+  (** The fixes of a window [\[lo, hi)] that a move or [free] lacks *)
+  val window_fixes :
+    lo:Expr.t -> hi:Expr.t -> node_pred Gillian.Combinators.Fix.t list
+
+  (** The fixes of a bound that is not held, each the out of [bounds] and the
+      types of its fresh variables *)
+  val extent_fixes : unit -> (Expr.t * (Expr.t * Type.t) list) list
 end

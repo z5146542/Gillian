@@ -22,8 +22,8 @@
 open Monadic
 module DR = Delayed_result
 
-module Make (B : Sigs.STACK_BLOCK) :
-  Sigs.STACK_BLOCK
+module Make (B : Sigs.FREE_BLOCK) :
+  Sigs.FREE_BLOCK
     with type t = B.t
      and type action = B.action
      and type pred = B.pred
@@ -90,25 +90,30 @@ module Make (B : Sigs.STACK_BLOCK) :
 
   type lack = B.lack [@@deriving show, yojson]
 
-  let free_test blk =
-    let open Delayed.Syntax in
-    let+ a = B.free_test blk in
-    match a with
-    | Sigs.Frees -> Sigs.Frees
-    | Sigs.Refuses e -> Sigs.Refuses (Sub e)
-    | Sigs.Lacks l -> Sigs.Lacks l
+  let lift_answer a =
+    Delayed.map a (function
+      | Sigs.Frees -> Sigs.Frees
+      | Sigs.Refuses e -> Sigs.Refuses (Sub e)
+      | Sigs.Lacks l -> Sigs.Lacks l)
 
+  let free_test blk = lift_answer (B.free_test blk)
+
+  let free_with args =
+    Option.map (fun test blk -> lift_answer (test blk)) (B.free_with args)
+
+  let freed_answer = B.freed_answer
+  let exclusive = B.exclusive
   let lack_fixes = B.lack_fixes
 
   let can_fix = function
     | Block_missing -> true
     | Sub e -> B.can_fix e
 
-  let bounds_fix = B.bounds_fix
+  let bounds_fixes = B.bounds_fixes
 
   (* [BiAbductionFixes.v]: the missing block's fix is the bound ([r_bounds]) *)
   let get_fixes = function
-    | Block_missing -> [ bounds_fix () ]
+    | Block_missing -> bounds_fixes ()
     | Sub e -> B.get_fixes e
 
   let get_recovery_tactic blk = function

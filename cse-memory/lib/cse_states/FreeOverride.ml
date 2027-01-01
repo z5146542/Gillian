@@ -7,12 +7,14 @@
     - [free] on a live block asks the block's [free_test]: it frees the block,
       or is the error the block refuses with, or misses, reporting what the
       block lacks. On an absent block it asks the empty block, which lacks
-      everything; on a freed block it is a double free. [free] takes no argument
-      besides the block's location.
+      everything; on a freed block it is a double free. The block says which
+      arguments [free] takes besides the block's location
+      ([Sigs.FREE_BLOCK.free_with]): for CSE, none ([Cse]).
     - every other action runs on the live block, or on the empty one where the
       entry is absent. On a freed block it runs on the empty one too: an error
       there stays that error, and a miss becomes a use-after-free error, except
-      the validity queries, which answer [false].
+      the queries the block answers for ([Sigs.FREE_BLOCK.freed_answer]): for
+      CSE, the validity queries, which answer [false].
 
     The predicate [perm] is the memory's, which the runtime's logic names
     ([<mem_perm>]); a block with no permission level does not hold it. Where the
@@ -80,7 +82,20 @@ module type S = sig
   val window_fixes : err_t -> lo:Expr.t -> hi:Expr.t -> pred Fix.t list
 end
 
-module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
+(** CSE's answers over any block: [free] takes no argument, a freed block is
+    valid nowhere, and [freed] is exclusive. *)
+module Cse (B : Sigs.STACK_BLOCK) = struct
+  include B
+
+  let free_with = function
+    | [] -> Some free_test
+    | _ -> None
+
+  let freed_answer a = if is_valid_pointer a then Some Expr.false_ else None
+  let exclusive = true
+end
+
+module Make (P : Sigs.FREE_BLOCK) : S with type subtree = P.subtree = struct
   type t = Absent | Live of P.t | Freed [@@deriving yojson]
 
   let pp fmt = function
@@ -96,7 +111,7 @@ module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
             ([CE_sub_r]) *)
     | Double_free  (** an error ([CE_free_r]) *)
     | Free_args of Expr.t list
-        (** an error: [free] takes no argument ([CE_free_len]) *)
+        (** an error: [free] does not take these arguments ([CE_free_len]) *)
     | Free_miss of P.lack
         (** a miss: [free] on a block that is not wholly held, reporting what it
             lacks ([OE_free_miss], [OE_free_absent], [Free_Block.lack_outs]) *)
@@ -182,9 +197,9 @@ module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
 
   (* [free] on a live block ([OE_free_refuse], [OE_free_ok], [OE_free_miss]):
      the block's refusal, then whether it is wholly held *)
-  let free_live p =
+  let free_live test p =
     let open Delayed.Syntax in
-    let+ a = P.free_test p in
+    let+ a = test p in
     match a with
     | Sigs.Frees -> Ok (Freed, [])
     | Sigs.Refuses e -> Error (Sub e)
@@ -193,33 +208,35 @@ module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
   let[@inline] execute_action action s args =
     let open Delayed.Syntax in
     match (action, s) with
-    | Free, _ when args <> [] -> DR.error (Free_args args)
-    | Free, Live p -> free_live p
-    | Free, Absent ->
-        (* [OE_free_absent]: [free] on the empty block, which lacks everything
-           ([Free_Block.absent_outs]) *)
-        free_live (P.empty ())
-    | Free, Freed -> DR.error Double_free
+    | Free, _ -> (
+        match (P.free_with args, s) with
+        | None, _ -> DR.error (Free_args args)
+        | Some test, Live p -> free_live test p
+        | Some test, Absent ->
+            (* [OE_free_absent]: [free] on the empty block, which lacks
+               everything ([Free_Block.absent_outs]) *)
+            free_live test (P.empty ())
+        | Some _, Freed -> DR.error Double_free)
     | Sub_action a, Live p ->
         let+ r = P.execute_action a p args in
         lift_live r
     | Sub_action a, Absent ->
         let+ r = P.execute_action a (P.empty ()) args in
         lift_live r
-    | Sub_action a, Freed when P.is_valid_pointer a -> (
-        (* [FV_freed]: a freed block is valid nowhere *)
-        match args with
-        | [ _ ] -> DR.ok (Freed, [ Expr.false_ ])
-        | _ -> DR.error (Freed_valid_pointer_args args))
     | Sub_action a, Freed -> (
-        (* [CE_sub_r_err], [CE_sub_r]: the action on the empty block; its
-           error is kept, its miss is a use after free. The empty block never
-           succeeds, since every action needs the level, the bound or a byte
-           the block holds. *)
-        let+ r = P.execute_action a (P.empty ()) args in
-        match r with
-        | Error e when P.classify e <> Sigs.Miss -> Error (Sub e)
-        | _ -> Error Use_after_free)
+        match (P.freed_answer a, args) with
+        (* [FV_freed]: a freed block is valid nowhere *)
+        | Some answer, [ _ ] -> DR.ok (Freed, [ answer ])
+        | Some _, _ -> DR.error (Freed_valid_pointer_args args)
+        | None, _ -> (
+            (* [CE_sub_r_err], [CE_sub_r]: the action on the empty block; its
+               error is kept, its miss is a use after free. The empty block
+               never succeeds, since every action needs the level, the bound or
+               a byte the block holds. *)
+            let+ r = P.execute_action a (P.empty ()) args in
+            match r with
+            | Error e when P.classify e <> Sigs.Miss -> Error (Sub e)
+            | _ -> Error Use_after_free))
 
   let[@inline] consume pred s ins =
     let open Delayed.Syntax in
@@ -245,8 +262,8 @@ module Make (P : Sigs.STACK_BLOCK) : S with type subtree = P.subtree = struct
           "FreeOverride: freed takes no argument besides the location, got %a"
           Fmt.(Dump.list Expr.pp)
           args
-    | Freed_pred, Absent -> Delayed.return Freed
-    | Freed_pred, (Live _ | Freed) -> Delayed.vanish ()
+    | Freed_pred, (Live _ | Freed) when P.exclusive -> Delayed.vanish ()
+    | Freed_pred, _ -> Delayed.return Freed
     | Sub_pred p, Freed ->
         (* False on a freed block; produced on the empty block first, where a
            resource without its shape raises as it does anywhere else. *)

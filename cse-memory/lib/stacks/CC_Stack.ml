@@ -22,7 +22,7 @@ module Make
     (P : Cse_states.FragmentSingle.PAYLOAD)
     (S : Cse_states.Sigs.STACK_BLOCK) =
 struct
-  module Zero = Cse_states.MissAtZero.Make (S)
+  module Zero = Cse_states.MissAtZero.Make (Cse_states.FreeOverride.Cse (S))
   module Entry = Cse_states.FreeOverride.Make (Zero)
   module Memory = Defined.Make (P) (Cse_states.CseMemory.Make (Genv) (Entry))
 end
