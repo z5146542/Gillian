@@ -1,0 +1,3 @@
+(executable
+ (name gillian_c_comb)
+ (libraries gc_comb_lib gillian-c.cgil_lib gillian))

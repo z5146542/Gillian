@@ -1,0 +1,15 @@
+; An instance for a comparison (README.md): no public name and no package.
+
+(library
+ (name gc_comb_lib)
+ (libraries
+  gillian
+  gillian-c.cgil_lib
+  cse-memory
+  compcert
+  gillian.ppx_sat.runtime
+  ppx_deriving_yojson.runtime)
+ (preprocess
+  (pps ppx_deriving.std ppx_deriving_yojson gillian.ppx_sat))
+ (instrumentation
+  (backend landmarks --auto)))
